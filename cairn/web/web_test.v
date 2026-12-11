@@ -103,7 +103,16 @@ fn test_setup_page_when_no_admin() {
 	resp := server.handle(get_request('/setup'))
 	assert resp.status_code == 200
 	assert resp.body.contains('Create the first administrator account')
+	assert resp.body.contains('href="/style.css"')
 	assert resp.header.get(.content_type)! == 'text/html; charset=utf-8'
+}
+
+fn test_stylesheet_is_embedded_and_served() {
+	mut server := new(auth.new(new_test_store(), 1))
+	resp := server.handle(get_request('/style.css'))
+	assert resp.status_code == 200
+	assert resp.header.get(.content_type)! == 'text/css; charset=utf-8'
+	assert resp.body.contains('font-family')
 }
 
 fn test_login_redirects_to_setup_when_no_admin() {

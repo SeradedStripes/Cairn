@@ -1,0 +1,16 @@
+<h1>Set up Cairn</h1>
+<p>Create the first administrator account.</p>
+<p class="error">{{error}}</p>
+<form method="post" action="/setup">
+	<label>Username
+		<input name="username" value="{{username}}" autocomplete="username" required>
+	</label>
+	<label>Password
+		<input type="password" name="password" autocomplete="new-password" required>
+	</label>
+	<label>Confirm password
+		<input type="password" name="confirm" autocomplete="new-password" required>
+	</label>
+	<p>Passwords must be at least {{min_length}} characters.</p>
+	<button type="submit">Create account</button>
+</form>

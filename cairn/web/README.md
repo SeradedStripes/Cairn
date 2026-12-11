@@ -1,6 +1,14 @@
 # Web
 
 The web module serves server-rendered HTML over `net.http`.
+HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$embed_file`.
+
+## Files
+
+- `web.v`: server setup, routing, landing page, and shared responses.
+- `auth.v`: web login, logout, and session lookup.
+- `setup.v`: first-run administrator setup.
+- `assets.v`: embedded templates, stylesheet, rendering, and escaping.
 
 ## Routes
 
@@ -10,6 +18,7 @@ The web module serves server-rendered HTML over `net.http`.
 - `GET /login`: sign-in form.
 - `POST /login`: verifies credentials and sets the session cookie.
 - `POST /logout`: deletes the session and clears the cookie.
+- `GET /style.css`: embedded stylesheet.
 
 ## Configuration
 

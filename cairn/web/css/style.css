@@ -1,0 +1,35 @@
+:root {
+	color-scheme: light dark;
+}
+
+body {
+	font-family: system-ui, sans-serif;
+	max-width: 40rem;
+	margin: 3rem auto;
+	padding: 0 1rem;
+	line-height: 1.5;
+}
+
+label {
+	display: block;
+	margin: 1rem 0;
+}
+
+input {
+	display: block;
+	width: 100%;
+	padding: 0.5rem;
+	box-sizing: border-box;
+}
+
+.error {
+	color: #b00020;
+}
+
+.error:empty {
+	display: none;
+}
+
+button {
+	padding: 0.5rem 1rem;
+}
