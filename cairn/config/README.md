@@ -17,6 +17,8 @@ Environment variables override values from the file.
 | `CAIRN_UPDATER_POLL_SECONDS` | `updater_poll_seconds` |
 | `CAIRN_SELF_UPDATE_POLL_SECONDS` | `self_update_poll_seconds` |
 | `CAIRN_SELF_UPDATE_MANIFEST_URL` | `self_update_manifest_url` |
+| `CAIRN_PROXY_DYNAMIC_DIR` | `proxy_dynamic_dir` |
+| `CAIRN_PROXY_NETWORK` | `proxy_network` |
 
 Example:
 
@@ -31,6 +33,8 @@ Example:
   "updater_poll_seconds": 5,
   "self_update_poll_seconds": 21600,
   "self_update_manifest_url": "",
+  "proxy_dynamic_dir": "/var/lib/cairn/traefik/dynamic",
+  "proxy_network": "cairn-traefik",
   "flags": {
     "auth": true,
     "proxy": true,
@@ -47,3 +51,5 @@ The app updater runs continuously and checks the DB for pending deployments.
 The self updater requires the `self_update` flag and an HTTPS manifest URL.
 `updater_poll_seconds` controls app deployment polling.
 `self_update_poll_seconds` controls the self-update check interval.
+The proxy flag enables Compose-aware Traefik cutovers for rolling services.
+Mount `proxy_dynamic_dir` into Traefik's file provider and attach Traefik to `proxy_network`.

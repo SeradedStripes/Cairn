@@ -9,12 +9,18 @@ The self updater updates the Cairn executable.
 The app updater polls for pending DB deployments every `updater_poll_seconds`.
 It claims each row by changing its status from `pending` to `running` only when it is still pending.
 It reads the app's stored Compose source and generates an override for the selected service's deployment image.
-It passes the Compose source and override to `nerdctl compose up`, which applies the app's existing ports, environment, volumes, networks, and other Compose settings.
+It passes the Compose source and image override to `nerdctl compose up`, preserving the app's Compose settings.
 The transformed Compose file is stored under `<data_dir>/apps/<app-uid>/compose.yaml` so relative paths resolve from a stable per-app directory.
 It records `succeeded` or `failed` and stores an error message on failure.
-The updater runs the Compose transformer before writing the source passed to nerdctl.
-The current transformer is an identity transform, so Traefik support can add its Compose edits at this boundary later.
-Compose recreates services as needed, but the current worker does not promise zero-downtime replacement.
+With the `proxy` flag enabled, rolling services are transformed before nerdctl receives the Compose file.
+Rolling services require `traefik.http.routers.<name>.rule` and either a Traefik backend port label or an `expose` port.
+Rolling services cannot publish host ports because candidates run alongside the current container.
+The transformer connects app services to a stable per-app network and the candidate to `proxy_network`.
+Traefik must be attached to `proxy_network` and watch `proxy_dynamic_dir` through its file provider.
+Nerdctl Compose waits for the service healthcheck when present and otherwise waits for the candidate to be running.
+Cairn atomically replaces the Traefik dynamic config, allows a two-second propagation grace period, and then retires the previous labeled containers.
+The two-second delay is a propagation grace period, not an acknowledgement from Traefik.
+TCP and UDP services remain manually configured and should not use the HTTP rolling route path.
 
 ## Self updater
 

@@ -15,6 +15,10 @@ pub enum Script {
 	nerdctl_version
 	nerdctl_ps
 	nerdctl_compose_up
+	nerdctl_service_containers
+	nerdctl_network_inspect
+	nerdctl_network_create
+	nerdctl_rm
 }
 
 // run executes an embedded script with the given arguments.
@@ -27,8 +31,7 @@ pub fn run(script Script, args []string) !Result {
 	}
 	stdout_path := os.join_path(work_dir, 'stdout')
 	stderr_path := os.join_path(work_dir, 'stderr')
-	mut command := [quote('/bin/sh'), '-c', quote(source(script)),
-		quote('cairn')]
+	mut command := [quote('/bin/sh'), '-c', quote(source(script)), quote('cairn')]
 	for arg in args {
 		command << quote(arg)
 	}
@@ -54,6 +57,12 @@ fn source(script Script) string {
 		.nerdctl_version { $embed_file('scripts/nerdctl_version.sh').to_string() }
 		.nerdctl_ps { $embed_file('scripts/nerdctl_ps.sh').to_string() }
 		.nerdctl_compose_up { $embed_file('scripts/nerdctl_compose_up.sh').to_string() }
+		.nerdctl_service_containers {
+			$embed_file('scripts/nerdctl_service_containers.sh').to_string()
+		}
+		.nerdctl_network_inspect { $embed_file('scripts/nerdctl_network_inspect.sh').to_string() }
+		.nerdctl_network_create { $embed_file('scripts/nerdctl_network_create.sh').to_string() }
+		.nerdctl_rm { $embed_file('scripts/nerdctl_rm.sh').to_string() }
 	}
 }
 

@@ -2,14 +2,19 @@ module containerd
 
 import db
 import os
+import proxy
 import shell
+import time
 import x.json2
 
 pub struct Client {
 pub:
-	nerdctl_bin string
-	socket      string
-	data_dir    string
+	nerdctl_bin       string
+	socket            string
+	data_dir          string
+	proxy_enabled     bool
+	proxy_dynamic_dir string
+	proxy_network     string
 }
 
 pub struct Container {
@@ -20,11 +25,14 @@ pub:
 	status string
 }
 
-pub fn new(nerdctl_bin string, socket string, data_dir string) Client {
+pub fn new(nerdctl_bin string, socket string, data_dir string, proxy_enabled bool, proxy_dynamic_dir string, proxy_network string) Client {
 	return Client{
-		nerdctl_bin: nerdctl_bin
-		socket:      socket
-		data_dir:    data_dir
+		nerdctl_bin:       nerdctl_bin
+		socket:            socket
+		data_dir:          data_dir
+		proxy_enabled:     proxy_enabled
+		proxy_dynamic_dir: proxy_dynamic_dir
+		proxy_network:     proxy_network
 	}
 }
 
@@ -67,6 +75,32 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	app_dir := os.join_path(c.data_dir, 'apps', service.app_uid)
 	os.mkdir_all(app_dir, mode: 0o700)!
 	os.chmod(app_dir, 0o700)!
+	candidate_deploy := c.proxy_enabled && service.rolling
+	manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network)
+	mut route := proxy.Route{}
+	mut old_ids := []string{}
+	mut first_app_deploy := false
+	if c.proxy_enabled {
+		first_app_deploy = c.ensure_network('cairn-app-${service.app_uid}', true)!
+	}
+	if candidate_deploy {
+		route = manager.route(compose, service)!
+		c.ensure_network(c.proxy_network, false)!
+		old_containers := shell.run(.nerdctl_service_containers, [
+			c.nerdctl_bin,
+			c.socket,
+			service.uid,
+		])!
+		if old_containers.exit_code != 0 {
+			return error('nerdctl service container lookup failed: ${old_containers.stderr.trim_space()}')
+		}
+		for line in old_containers.stdout.split_into_lines() {
+			id := line.trim_space()
+			if id != '' {
+				old_ids << id
+			}
+		}
+	}
 	compose_path := os.join_path(app_dir, 'compose.yaml')
 	staged_compose_path := '${compose_path}.new-${deployment.uid}'
 	override_path := os.join_path(app_dir, 'override-${deployment.uid}.yaml')
@@ -81,7 +115,12 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	override := 'services:\n  ${yaml_string(service.name)}:\n    image: ${yaml_string(deployment.image)}\n'
 	os.write_file(override_path, override)!
 	os.chmod(override_path, 0o600)!
-	project_name := 'cairn-${service.app_uid}'
+	project_name := if candidate_deploy {
+		'cairn-${service.app_uid}-${deployment.uid}'
+	} else {
+		'cairn-${service.app_uid}'
+	}
+	no_deps := candidate_deploy && !first_app_deploy
 	result := shell.run(.nerdctl_compose_up, [
 		c.nerdctl_bin,
 		c.socket,
@@ -89,10 +128,49 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 		compose_path,
 		override_path,
 		service.name,
+		no_deps.str(),
 	])!
 	if result.exit_code != 0 {
+		if candidate_deploy {
+			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, proxy.candidate_name(service,
+				deployment)]) or {}
+		}
 		return error('nerdctl compose up failed: ${result.stderr.trim_space()}')
 	}
+	if candidate_deploy {
+		candidate := proxy.candidate_name(service, deployment)
+		manager.publish(route, candidate) or {
+			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
+			return err
+		}
+		time.sleep(2 * time.second)
+		if old_ids.len > 0 {
+			mut args := [c.nerdctl_bin, c.socket]
+			args << old_ids
+			remove := shell.run(.nerdctl_rm, args) or {
+				eprintln('cairn app updater: new route is active but old containers could not be retired: ${err}')
+				return
+			}
+			if remove.exit_code != 0 {
+				eprintln('cairn app updater: new route is active but old containers could not be retired: ${remove.stderr.trim_space()}')
+			}
+		}
+	}
+}
+
+fn (c Client) ensure_network(name string, create bool) !bool {
+	result := shell.run(.nerdctl_network_inspect, [c.nerdctl_bin, c.socket, name])!
+	if result.exit_code == 0 {
+		return false
+	}
+	if !create {
+		return error('Traefik network ${name} does not exist')
+	}
+	created := shell.run(.nerdctl_network_create, [c.nerdctl_bin, c.socket, name])!
+	if created.exit_code != 0 {
+		return error('nerdctl network create failed: ${created.stderr.trim_space()}')
+	}
+	return true
 }
 
 fn yaml_string(value string) string {

@@ -2,7 +2,10 @@ module containerd
 
 import db
 import os
+import proxy
 import time
+
+const rolling_compose_source = 'services:\n  web:\n    image: nginx\n    expose: ["8080"]\n    labels:\n      traefik.http.routers.web.rule: "Host(`example.test`)"\n'
 
 fn test_deploy_sends_transformed_compose_and_image_override() {
 	log_path := os.join_path(os.temp_dir(), 'cairn-compose-test-${os.getpid()}-${time.now().unix_nano()}.log')
@@ -13,7 +16,7 @@ fn test_deploy_sends_transformed_compose_and_image_override() {
 		os.rm(log_path) or {}
 		os.rmdir_all(data_dir) or {}
 	}
-	client := new(fake, '/tmp/containerd.sock', data_dir)
+	client := new(fake, '/tmp/containerd.sock', data_dir, false, '/tmp/traefik', 'cairn-traefik')
 	client.deploy('services:\n  web:\n    labels:\n      - traefik.enable=true\n', db.Service{
 		uid:     'svc1'
 		app_uid: 'app1'
@@ -27,7 +30,7 @@ fn test_deploy_sends_transformed_compose_and_image_override() {
 	assert output.contains('traefik.enable=true')
 	assert output.contains('registry.example.test/web:release-2')
 	assert output.contains('  "web":')
-	assert output.contains('up --detach --pull always web')
+	assert output.contains('up --detach --wait --wait-timeout 120 --pull always web')
 }
 
 fn test_deploy_reports_nerdctl_compose_failure() {
@@ -39,7 +42,7 @@ fn test_deploy_reports_nerdctl_compose_failure() {
 		os.rm(log_path) or {}
 		os.rmdir_all(data_dir) or {}
 	}
-	client := new(fake, '/tmp/containerd.sock', data_dir)
+	client := new(fake, '/tmp/containerd.sock', data_dir, false, '/tmp/traefik', 'cairn-traefik')
 	client.deploy('services: {}\n', db.Service{
 		app_uid: 'app1'
 		name:    'web'
@@ -54,6 +57,82 @@ fn test_deploy_reports_nerdctl_compose_failure() {
 
 fn test_yaml_string_escapes_compose_scalars() {
 	assert yaml_string('nginx"\nlabels: injected') == '"nginx\\"\\nlabels: injected"'
+}
+
+fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() {
+	root := os.join_path(os.temp_dir(), 'cairn-rolling-test-${os.getpid()}-${time.now().unix_nano()}')
+	data_dir := os.join_path(root, 'data')
+	dynamic_dir := os.join_path(root, 'dynamic')
+	log_path := os.join_path(root, 'nerdctl.log')
+	os.mkdir_all(root)!
+	fake := fake_rolling_nerdctl(log_path)!
+	defer {
+		os.rm(fake) or {}
+		os.rmdir_all(root) or {}
+	}
+	service := db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+		rolling: true
+	}
+	deployment := db.Deployment{
+		uid:   'dep1'
+		image: 'nginx:2'
+	}
+	manager := proxy.new(dynamic_dir, 'cairn-traefik')
+	transformed := manager.transform(rolling_compose_source, db.App{
+		uid: 'app1'
+	}, service, deployment)!
+	client := new(fake, '/tmp/containerd.sock', data_dir, true, dynamic_dir, 'cairn-traefik')
+	client.deploy(transformed, service, deployment)!
+	log := os.read_file(log_path)!
+	compose_at := log.index('compose --project-name') or { -1 }
+	retire_at := log.index('rm --force old-container-id') or { -1 }
+	assert compose_at >= 0
+	assert retire_at > compose_at
+	assert log.contains('--no-deps --wait --wait-timeout 120')
+	assert log.contains('cairn-svc1-dep1')
+	assert log.contains('image: "nginx:2"')
+	route := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.json'))!
+	assert route.contains('http://cairn-svc1-dep1:8080')
+}
+
+fn test_rolling_deploy_removes_candidate_if_route_publish_fails() {
+	root := os.join_path(os.temp_dir(), 'cairn-rolling-fail-test-${os.getpid()}-${time.now().unix_nano()}')
+	data_dir := os.join_path(root, 'data')
+	dynamic_dir := os.join_path(root, 'dynamic')
+	log_path := os.join_path(root, 'nerdctl.log')
+	os.mkdir_all(root)!
+	os.write_file(dynamic_dir, 'not a directory')!
+	fake := fake_rolling_nerdctl(log_path)!
+	defer {
+		os.rm(fake) or {}
+		os.rmdir_all(root) or {}
+	}
+	service := db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+		rolling: true
+	}
+	deployment := db.Deployment{
+		uid:   'dep1'
+		image: 'nginx:2'
+	}
+	manager := proxy.new(dynamic_dir, 'cairn-traefik')
+	transformed := manager.transform(rolling_compose_source, db.App{
+		uid: 'app1'
+	}, service, deployment)!
+	client := new(fake, '/tmp/containerd.sock', data_dir, true, dynamic_dir, 'cairn-traefik')
+	client.deploy(transformed, service, deployment) or {
+		assert err.str().contains('dynamic')
+		log := os.read_file(log_path)!
+		assert log.contains('rm --force cairn-svc1-dep1')
+		assert !log.contains('rm --force old-container-id')
+		return
+	}
+	assert false, 'expected route publishing to fail'
 }
 
 fn fake_compose_nerdctl(log_path string, exit_code int) !string {
@@ -80,6 +159,51 @@ printf "args=%s\n" "$*" >> "__LOG_PATH__"
 exit __EXIT_CODE__
 '
 	script = script.replace('__LOG_PATH__', log_path).replace('__EXIT_CODE__', exit_code.str())
+	os.write_file(path, script)!
+	os.chmod(path, 0o755)!
+	return path
+}
+
+fn fake_rolling_nerdctl(log_path string) !string {
+	path := os.join_path(os.temp_dir(), 'cairn-fake-rolling-${os.getpid()}-${time.now().unix_nano()}.sh')
+	mut script := r'#!/bin/sh
+set -eu
+shift 2
+	if [ "$1" = network ]; then
+		if [ "$2" = inspect ]; then
+			exit 0
+		fi
+	if [ "$2" = create ]; then
+		printf "network create %s\n" "$3" >> "__LOG_PATH__"
+		exit 0
+	fi
+fi
+if [ "$1" = ps ]; then
+	printf "ps %s\n" "$*" >> "__LOG_PATH__"
+	printf "old-container-id\n"
+	exit 0
+fi
+if [ "$1" = compose ]; then
+	shift
+	project=$2
+	shift 2
+	base=$2
+	shift 2
+	override=$2
+	shift 2
+	printf "compose --project-name %s %s\n" "$project" "$*" >> "__LOG_PATH__"
+	cat "$base" >> "__LOG_PATH__"
+	cat "$override" >> "__LOG_PATH__"
+	exit 0
+fi
+if [ "$1" = rm ]; then
+	printf "rm --force %s\n" "$*" >> "__LOG_PATH__"
+	exit 0
+fi
+printf "unexpected nerdctl command: %s\n" "$*" >&2
+exit 2
+'
+	script = script.replace('__LOG_PATH__', log_path)
 	os.write_file(path, script)!
 	os.chmod(path, 0o755)!
 	return path

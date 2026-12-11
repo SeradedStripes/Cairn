@@ -1,10 +1,10 @@
 module updater
 
 import crypto.sha256
-import json
 import net.http
 import os
 import time
+import x.json2
 
 pub const cairn_version = '0.0.1'
 
@@ -84,7 +84,7 @@ fn (s HTTPReleaseSource) latest() !Release {
 	if response.status_code != 200 {
 		return error('release manifest request failed (${response.status_code})')
 	}
-	release := json.decode(Release, response.body)!
+	release := json2.decode[Release](response.body, json2.DecoderOptions{})!
 	validate_release(release)!
 	return release
 }

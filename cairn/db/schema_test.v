@@ -95,7 +95,11 @@ fn test_app_names_are_unique() {
 	conn.exec(migrations_table)!
 	apply_migrations(mut conn)!
 	conn.exec("INSERT INTO apps (uid, name) VALUES ('app1', 'demo')")!
-	conn.exec("INSERT INTO apps (uid, name) VALUES ('app2', 'demo')")!
+	conn.exec("INSERT INTO apps (uid, name) VALUES ('app2', 'demo')") or {
+		assert err.str().contains('UNIQUE constraint failed')
+		return
+	}
+	assert false, 'expected app name uniqueness constraint'
 	count := conn.q_int("SELECT count(*) FROM apps WHERE name = 'demo'")!
 	assert count == 1
 }
@@ -108,7 +112,11 @@ fn test_usernames_are_unique() {
 	conn.exec(migrations_table)!
 	apply_migrations(mut conn)!
 	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user1', 'admin', 'hash')")!
-	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user2', 'admin', 'hash')")!
+	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user2', 'admin', 'hash')") or {
+		assert err.str().contains('UNIQUE constraint failed')
+		return
+	}
+	assert false, 'expected username uniqueness constraint'
 	count := conn.q_int("SELECT count(*) FROM users WHERE username = 'admin'")!
 	assert count == 1
 }

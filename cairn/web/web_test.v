@@ -223,7 +223,7 @@ fn test_root_requires_login() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(get_request('/'))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/login'
+	assert required_header(resp, .location) == '/login'
 }
 
 fn test_setup_page_when_no_admin() {
@@ -232,14 +232,14 @@ fn test_setup_page_when_no_admin() {
 	assert resp.status_code == 200
 	assert resp.body.contains('Create the first administrator account')
 	assert resp.body.contains('href="/style.css"')
-	assert resp.header.get(.content_type)! == 'text/html; charset=utf-8'
+	assert required_header(resp, .content_type) == 'text/html; charset=utf-8'
 }
 
 fn test_stylesheet_is_embedded_and_served() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
 	resp := server.handle(get_request('/style.css'))
 	assert resp.status_code == 200
-	assert resp.header.get(.content_type)! == 'text/css; charset=utf-8'
+	assert required_header(resp, .content_type) == 'text/css; charset=utf-8'
 	assert resp.body.contains('font-family')
 }
 
@@ -247,7 +247,7 @@ fn test_login_redirects_to_setup_when_no_admin() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(get_request('/login'))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/setup'
+	assert required_header(resp, .location) == '/setup'
 }
 
 fn test_setup_rejects_mismatched_passwords() {
@@ -269,8 +269,8 @@ fn test_setup_creates_admin_and_signs_in() {
 	mut server := new(auth.new(store, 1), store, true)
 	resp := server.handle(post_request('/setup', 'username=admin&password=longpassword123&confirm=longpassword123'))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/'
-	token := cookie_value(resp.header.get(.set_cookie)!, auth.session_cookie)!
+	assert required_header(resp, .location) == '/'
+	token := cookie_value(required_header(resp, .set_cookie), auth.session_cookie)!
 	assert token.len == 26
 	index := server.handle(get_request_with_cookie('/', token))
 	assert index.status_code == 200
@@ -293,8 +293,8 @@ fn test_login_sets_session_cookie() {
 	server.auth.register_admin('admin', 'longpassword123')!
 	resp := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/'
-	token := cookie_value(resp.header.get(.set_cookie)!, auth.session_cookie)!
+	assert required_header(resp, .location) == '/'
+	token := cookie_value(required_header(resp, .set_cookie), auth.session_cookie)!
 	assert token.len == 26
 }
 
@@ -303,11 +303,11 @@ fn test_logout_clears_cookie() {
 	mut server := new(auth.new(store, 1), store, true)
 	server.auth.register_admin('admin', 'longpassword123')!
 	login := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
-	token := cookie_value(login.header.get(.set_cookie)!, auth.session_cookie)!
+	token := cookie_value(required_header(login, .set_cookie), auth.session_cookie)!
 	resp := server.handle(post_request_with_cookie('/logout', '', token))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/login'
-	assert resp.header.get(.set_cookie)!.contains('Max-Age=0')
+	assert required_header(resp, .location) == '/login'
+	assert required_header(resp, .set_cookie).contains('Max-Age=0')
 }
 
 fn test_auth_disabled_shows_dashboard() {
@@ -352,7 +352,7 @@ fn test_auth_disabled_login_redirects_home() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
 	resp := server.handle(get_request('/login'))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/'
+	assert required_header(resp, .location) == '/'
 }
 
 fn test_apps_page_empty_state() {
@@ -470,7 +470,7 @@ fn test_create_app_redirects_to_detail() {
 	mut server := new(auth.new(store, 1), store, false)
 	resp := server.handle(post_request('/apps', 'name=demo&compose=hello'))
 	assert resp.status_code == 303
-	location := resp.header.get(.location)!
+	location := required_header(resp, .location)
 	assert location.starts_with('/apps/')
 	uid := location.all_after('/apps/')
 	assert uid.len == 26
@@ -529,7 +529,7 @@ fn test_create_service_redirects_to_app() {
 	mut server := new(auth.new(store, 1), store, false)
 	resp := server.handle(post_request('/apps/app1/services', 'name=web&image=nginx&rolling=1'))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/apps/app1'
+	assert required_header(resp, .location) == '/apps/app1'
 	services := store.services('app1')!
 	assert services.len == 1
 	assert services[0].name == 'web'
@@ -578,7 +578,7 @@ fn test_deploy_service_queues_deployment() {
 	mut server := new(auth.new(store, 1), store, false)
 	resp := server.handle(post_request('/apps/app1/services/svc1/deploy', ''))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/apps/app1'
+	assert required_header(resp, .location) == '/apps/app1'
 	deployments := store.deployments('app1')!
 	assert deployments.len == 1
 	assert deployments[0].status == .pending
@@ -604,7 +604,7 @@ fn test_write_routes_require_login() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(post_request('/apps', 'name=demo&compose='))
 	assert resp.status_code == 303
-	assert resp.header.get(.location)! == '/login'
+	assert required_header(resp, .location) == '/login'
 }
 
 fn get_request(path string) http.Request {
@@ -646,4 +646,8 @@ fn cookie_value(header string, name string) !string {
 		return error('cookie ${name} not found')
 	}
 	return parts[1]
+}
+
+fn required_header(resp http.Response, key http.CommonHeader) string {
+	return resp.header.get(key) or { panic('missing response header') }
 }

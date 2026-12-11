@@ -1,6 +1,6 @@
 module config
 
-import json
+import json2
 import os
 
 const default_path = '/etc/cairn/config.json'
@@ -16,6 +16,8 @@ pub mut:
 	updater_poll_seconds     int    = 5
 	self_update_poll_seconds int    = 21600
 	self_update_manifest_url string
+	proxy_dynamic_dir        string          = '/var/lib/cairn/traefik/dynamic'
+	proxy_network            string          = 'cairn-traefik'
 	flags                    map[string]bool = map[string]bool{}
 }
 
@@ -28,9 +30,9 @@ pub fn load() !Config {
 		if !os.exists(path) {
 			return error('config file not found: ${path}')
 		}
-		cfg = json.decode(Config, os.read_file(path)!)!
+		cfg = json2.decode[Config](os.read_file(path)!)!
 	} else if os.exists(default_path) {
-		cfg = json.decode(Config, os.read_file(default_path)!)!
+		cfg = json2.decode[Config](os.read_file(default_path)!)!
 	}
 	cfg.containerd_socket = env_or('CAIRN_CONTAINERD_SOCKET', cfg.containerd_socket)
 	cfg.nerdctl_bin = env_or('CAIRN_NERDCTL', cfg.nerdctl_bin)
@@ -41,6 +43,8 @@ pub fn load() !Config {
 	cfg.updater_poll_seconds = env_int_or('CAIRN_UPDATER_POLL_SECONDS', cfg.updater_poll_seconds)
 	cfg.self_update_poll_seconds = env_int_or('CAIRN_SELF_UPDATE_POLL_SECONDS', cfg.self_update_poll_seconds)
 	cfg.self_update_manifest_url = env_or('CAIRN_SELF_UPDATE_MANIFEST_URL', cfg.self_update_manifest_url)
+	cfg.proxy_dynamic_dir = env_or('CAIRN_PROXY_DYNAMIC_DIR', cfg.proxy_dynamic_dir)
+	cfg.proxy_network = env_or('CAIRN_PROXY_NETWORK', cfg.proxy_network)
 	return cfg
 }
 
