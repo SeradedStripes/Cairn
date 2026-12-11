@@ -1,0 +1,12 @@
+<p class="crumbs"><a href="/">Apps</a> / New app</p>
+<h1>New app</h1>
+<p class="error">{{error}}</p>
+<form method="post" action="/apps">
+	<label>Name
+		<input name="name" value="{{name}}" required maxlength="64">
+	</label>
+	<label>Compose
+		<textarea name="compose" rows="12">{{compose}}</textarea>
+	</label>
+	<button type="submit">Create app</button>
+</form>

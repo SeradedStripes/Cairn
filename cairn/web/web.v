@@ -1,44 +1,92 @@
 module web
 
 import auth
+import db
 import net.http
+
+const recent_deployment_limit = 50
 
 pub struct Server {
 mut:
-	auth auth.Auth
+	auth         auth.Auth
+	store        Store
+	auth_enabled bool
 }
 
-pub fn new(auth_service auth.Auth) Server {
+pub fn new(auth_service auth.Auth, store Store, auth_enabled bool) Server {
 	return Server{
-		auth: auth_service
+		auth:         auth_service
+		store:        store
+		auth_enabled: auth_enabled
 	}
 }
 
-pub fn run(addr string, auth_service auth.Auth) {
+pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) {
 	mut server := http.Server{}
 	server.addr = addr
-	server.handler = new(auth_service)
+	server.handler = new(auth_service, store, auth_enabled)
 	server.listen_and_serve()
 }
 
 pub fn (mut s Server) handle(req http.Request) http.Response {
 	path := req.url.all_before('?')
+	if s.auth_enabled && !is_public_path(path) {
+		user := s.current_user(req) or { return redirect('/login') }
+		return s.route(req, path, user)
+	}
+	return s.route(req, path, db.User{})
+}
+
+fn (mut s Server) route(req http.Request, path string, user db.User) http.Response {
 	match req.method {
 		.get {
-			return match path {
-				'/' { s.index(req) }
-				'/login' { s.login_page(req) }
-				'/setup' { s.setup_page(req) }
-				'/style.css' { stylesheet_response() }
-				else { not_found() }
+			match path {
+				'/' {
+					return s.index(user)
+				}
+				'/login' {
+					return s.login_page(req)
+				}
+				'/setup' {
+					return s.setup_page(req)
+				}
+				'/deployments' {
+					return s.deployments_page(user)
+				}
+				'/apps/new' {
+					return s.new_app_page(user)
+				}
+				'/style.css' {
+					return stylesheet_response()
+				}
+				else {
+					if path.starts_with('/apps/') {
+						return s.app_page(path.all_after('/apps/'), user)
+					}
+					return not_found()
+				}
 			}
 		}
 		.post {
-			return match path {
-				'/login' { s.login(req) }
-				'/setup' { s.setup(req) }
-				'/logout' { s.logout(req) }
-				else { not_found() }
+			match path {
+				'/login' {
+					return s.login(req)
+				}
+				'/setup' {
+					return s.setup(req)
+				}
+				'/logout' {
+					return s.logout(req)
+				}
+				'/apps' {
+					return s.create_app(req, user)
+				}
+				else {
+					if path.starts_with('/apps/') {
+						return s.app_post(req, path.all_after('/apps/'), user)
+					}
+					return not_found()
+				}
 			}
 		}
 		else {
@@ -47,9 +95,36 @@ pub fn (mut s Server) handle(req http.Request) http.Response {
 	}
 }
 
-fn (mut s Server) index(req http.Request) http.Response {
-	user := s.current_user(req) or { return redirect('/login') }
-	return html_response(.ok, render_index(user.username))
+fn (mut s Server) index(user db.User) http.Response {
+	apps := s.store.app_summaries() or { return internal_error() }
+	return html_response(.ok, render_apps(apps, user.username, s.auth_enabled))
+}
+
+fn (mut s Server) app_page(uid string, user db.User) http.Response {
+	if uid == '' || uid.contains('/') {
+		return not_found()
+	}
+	app := s.store.app_by_uid(uid) or {
+		if err.str().contains('not found') {
+			return not_found()
+		}
+		return internal_error()
+	}
+	services := s.store.services(uid) or { return internal_error() }
+	deployments := s.store.deployments(uid) or { return internal_error() }
+	return html_response(.ok, render_app(app, services, deployments, '', user.username,
+		s.auth_enabled))
+}
+
+fn (mut s Server) deployments_page(user db.User) http.Response {
+	deployments := s.store.recent_deployments(recent_deployment_limit) or {
+		return internal_error()
+	}
+	return html_response(.ok, render_recent_deployments(deployments, user.username, s.auth_enabled))
+}
+
+fn is_public_path(path string) bool {
+	return path == '/login' || path == '/setup' || path == '/style.css'
 }
 
 fn stylesheet_response() http.Response {

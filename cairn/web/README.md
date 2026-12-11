@@ -5,14 +5,22 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 
 ## Files
 
-- `web.v`: server setup, routing, landing page, and shared responses.
+- `web.v`: server setup, routing, dashboard pages, and shared responses.
 - `auth.v`: web login, logout, and session lookup.
 - `setup.v`: first-run administrator setup.
+- `write.v`: app, service, and deployment form handlers with validation.
+- `store.v`: the DB surface the dashboard uses.
 - `assets.v`: embedded templates, stylesheet, rendering, and escaping.
 
 ## Routes
 
-- `GET /`: signed-in landing page.
+- `GET /`: app list with service counts.
+- `GET /apps/new`: form for a new app.
+- `POST /apps`: creates an app and redirects to its detail page.
+- `GET /apps/<uid>`: app detail with compose source, services, and deployments.
+- `POST /apps/<uid>/services`: adds a service to the app.
+- `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
+- `GET /deployments`: recent deployments across all apps.
 - `GET /setup`: first-run administrator setup.
 - `POST /setup`: creates the administrator and signs in.
 - `GET /login`: sign-in form.
@@ -20,12 +28,33 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 - `POST /logout`: deletes the session and clears the cookie.
 - `GET /style.css`: embedded stylesheet.
 
+## Writes
+
+Forms submit POST requests and redirect on success so a refresh does not resubmit.
+Invalid input re-renders the form with a message and never reaches the store.
+Deploying a service inserts a `pending` deployment with the service image.
+The updater is responsible for advancing that row through `running`, `succeeded`, or `failed`.
+State-changing forms rely on the session cookie's `SameSite=Lax` setting for cross-site protection.
+
+## Auth
+
+The web server always runs.
+When `flags.auth` is enabled, all pages except `/login`, `/setup`, and `/style.css` require a session.
+When the flag is disabled, the dashboard and write routes are public and login routes redirect to `/`.
+Only run without `auth` on a trusted network.
+
+## Templates
+
+`assets.v` supports escaped `{{placeholders}}` and repeated sections using `{{#name}}...{{/name}}`.
+Every substituted value is HTML-escaped.
+Nav and account fragments are rendered from embedded templates.
+
 ## Configuration
 
 Set `web_addr` in the config file or `CAIRN_WEB_ADDR` to change the listen address.
 The default is `:8080`.
-The server only starts when the `auth` feature flag is set, until the rest of the UI lands.
 
 ## Tests
 
-`web_test.v` drives the handler directly with synthetic requests and an in-memory auth store.
+`web_test.v` drives the handler directly with synthetic requests and an in-memory store.
+It covers auth, the dashboard, writes, validation, escaping, empty states, and rendering.

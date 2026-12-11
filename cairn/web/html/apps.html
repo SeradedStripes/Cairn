@@ -1,0 +1,12 @@
+<h1>Apps</h1>
+<p><a href="/apps/new">New app</a></p>
+<p class="empty">{{empty_apps}}</p>
+<ul class="apps">
+{{#apps}}
+	<li>
+		<a href="/apps/{{app_uid}}">{{app_name}}</a>
+		<span class="meta">{{service_count}}</span>
+		<span class="meta">updated {{updated_at}}</span>
+	</li>
+{{/apps}}
+</ul>

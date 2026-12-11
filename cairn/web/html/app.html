@@ -1,0 +1,66 @@
+<p class="crumbs"><a href="/">Apps</a> / {{app_name}}</p>
+<h1>{{app_name}}</h1>
+<p class="meta">updated {{updated_at}}</p>
+<details>
+	<summary>Compose</summary>
+	<pre>{{compose}}</pre>
+</details>
+
+<h2>Services</h2>
+<p class="empty">{{empty_services}}</p>
+<p class="error">{{service_error}}</p>
+<table class="services">
+	<thead>
+		<tr><th>Name</th><th>Image</th><th>Rolling</th><th>Desired state</th><th>Updated</th><th></th></tr>
+	</thead>
+	<tbody>
+{{#services}}
+		<tr>
+			<td>{{service_name}}</td>
+			<td>{{service_image}}</td>
+			<td>{{service_rolling}}</td>
+			<td>{{service_state}}</td>
+			<td>{{service_updated}}</td>
+			<td>
+				<form method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/deploy">
+					<button type="submit">Deploy</button>
+				</form>
+			</td>
+		</tr>
+{{/services}}
+	</tbody>
+</table>
+
+<h3>Add service</h3>
+<form class="stack" method="post" action="/apps/{{app_uid}}/services">
+	<label>Name
+		<input name="name" required maxlength="64">
+	</label>
+	<label>Image
+		<input name="image" required maxlength="255">
+	</label>
+	<label class="checkbox">
+		<input type="checkbox" name="rolling" value="1"> Rolling
+	</label>
+	<button type="submit">Add service</button>
+</form>
+
+<h2>Deployments</h2>
+<p class="empty">{{empty_deployments}}</p>
+<table class="deployments">
+	<thead>
+		<tr><th>Service</th><th>Image</th><th>Status</th><th>Error</th><th>Started</th><th>Finished</th></tr>
+	</thead>
+	<tbody>
+{{#deployments}}
+		<tr>
+			<td>{{deployment_service}}</td>
+			<td>{{deployment_image}}</td>
+			<td><span class="status {{deployment_status}}">{{deployment_status}}</span></td>
+			<td>{{deployment_error}}</td>
+			<td>{{deployment_started}}</td>
+			<td>{{deployment_finished}}</td>
+		</tr>
+{{/deployments}}
+	</tbody>
+</table>

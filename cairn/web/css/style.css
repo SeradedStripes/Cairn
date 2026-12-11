@@ -4,10 +4,42 @@
 
 body {
 	font-family: system-ui, sans-serif;
-	max-width: 40rem;
+	max-width: 60rem;
 	margin: 3rem auto;
 	padding: 0 1rem;
 	line-height: 1.5;
+}
+
+header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 1rem;
+	border-bottom: 1px solid #8884;
+	padding-bottom: 0.75rem;
+	margin-bottom: 1.5rem;
+}
+
+header .brand {
+	font-weight: 700;
+	font-size: 1.2rem;
+	text-decoration: none;
+}
+
+nav {
+	display: flex;
+	gap: 1rem;
+}
+
+.account {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	margin-left: auto;
+}
+
+.account form {
+	margin: 0;
 }
 
 label {
@@ -22,6 +54,34 @@ input {
 	box-sizing: border-box;
 }
 
+textarea {
+	display: block;
+	width: 100%;
+	padding: 0.5rem;
+	box-sizing: border-box;
+	font-family: ui-monospace, monospace;
+}
+
+label.checkbox {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+label.checkbox input {
+	display: inline;
+	width: auto;
+}
+
+td form {
+	margin: 0;
+}
+
+.crumbs {
+	font-size: 0.9rem;
+	opacity: 0.8;
+}
+
 .error {
 	color: #b00020;
 }
@@ -30,6 +90,71 @@ input {
 	display: none;
 }
 
+.empty {
+	font-style: italic;
+	opacity: 0.7;
+}
+
+.empty:empty {
+	display: none;
+}
+
 button {
 	padding: 0.5rem 1rem;
+}
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	margin-bottom: 1.5rem;
+}
+
+th,
+td {
+	text-align: left;
+	padding: 0.4rem 0.6rem;
+	border-bottom: 1px solid #8883;
+	vertical-align: top;
+}
+
+pre {
+	overflow-x: auto;
+	padding: 1rem;
+	background: #8881;
+}
+
+.meta {
+	opacity: 0.7;
+	font-size: 0.9rem;
+}
+
+.apps {
+	list-style: none;
+	padding: 0;
+}
+
+.apps li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	align-items: baseline;
+	padding: 0.5rem 0;
+	border-bottom: 1px solid #8883;
+}
+
+.status {
+	font-family: ui-monospace, monospace;
+	font-size: 0.9rem;
+}
+
+.status.failed {
+	color: #b00020;
+}
+
+.status.succeeded {
+	color: #16794b;
+}
+
+.status.running {
+	color: #8a5a00;
 }

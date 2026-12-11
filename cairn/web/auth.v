@@ -5,6 +5,9 @@ import db
 import net.http
 
 fn (mut s Server) login_page(req http.Request) http.Response {
+	if !s.auth_enabled {
+		return redirect('/')
+	}
 	needs_setup := s.auth.needs_setup() or { return internal_error() }
 	if needs_setup {
 		return redirect('/setup')
@@ -16,6 +19,9 @@ fn (mut s Server) login_page(req http.Request) http.Response {
 }
 
 fn (mut s Server) login(req http.Request) http.Response {
+	if !s.auth_enabled {
+		return redirect('/')
+	}
 	needs_setup := s.auth.needs_setup() or { return internal_error() }
 	if needs_setup {
 		return redirect('/setup')
@@ -29,6 +35,9 @@ fn (mut s Server) login(req http.Request) http.Response {
 }
 
 fn (mut s Server) logout(req http.Request) http.Response {
+	if !s.auth_enabled {
+		return redirect('/')
+	}
 	if cookie := req.cookie(auth.session_cookie) {
 		s.auth.logout(cookie.value) or {}
 	}

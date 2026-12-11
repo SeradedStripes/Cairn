@@ -42,7 +42,7 @@ pub:
 	finished_at string
 }
 
-pub fn (c Client) create_app(name string, compose string) !string {
+pub fn (mut c Client) create_app(name string, compose string) !string {
 	uid := new_uid()!
 	results := c.execute('INSERT INTO apps (uid, name, compose) VALUES (?, ?, ?)', [
 		Param(uid),
@@ -85,7 +85,7 @@ pub fn (c Client) apps() ![]App {
 	return apps
 }
 
-pub fn (c Client) create_service(app_uid string, name string, image string, rolling bool) !string {
+pub fn (mut c Client) create_service(app_uid string, name string, image string, rolling bool) !string {
 	uid := new_uid()!
 	results := c.execute('INSERT INTO services (uid, app_uid, name, image, rolling) VALUES (?, ?, ?, ?, ?)',
 		[
@@ -120,7 +120,7 @@ pub fn (c Client) services(app_uid string) ![]Service {
 	return services
 }
 
-pub fn (c Client) create_deployment(app_uid string, service_uid string, image string) !string {
+pub fn (mut c Client) create_deployment(app_uid string, service_uid string, image string) !string {
 	uid := new_uid()!
 	results := c.execute('INSERT INTO deployments (uid, app_uid, service_uid, image) VALUES (?, ?, ?, ?)',
 		[

@@ -94,3 +94,20 @@ fn test_user_and_session_row_mapping() {
 	assert session.created_at == '2026'
 	assert session.expires_at == '2030'
 }
+
+fn test_summary_row_mapping() {
+	app_row := json2.decode[[]json2.Any]('["app1","demo","", "2026","2026",3]', json2.DecoderOptions{})!
+	app := app_summary_from_row(app_row)!
+	assert app.uid == 'app1'
+	assert app.name == 'demo'
+	assert app.compose == ''
+	assert app.service_count == 3
+	deployment_row := json2.decode[[]json2.Any]('["dep1","app1","demo","svc1","web","nginx","failed","boom","2026","2026"]',
+		json2.DecoderOptions{})!
+	deployment := deployment_summary_from_row(deployment_row)!
+	assert deployment.uid == 'dep1'
+	assert deployment.app_name == 'demo'
+	assert deployment.service_name == 'web'
+	assert deployment.status == .failed
+	assert deployment.error == 'boom'
+}

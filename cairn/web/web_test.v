@@ -6,14 +6,20 @@ import net.http
 
 struct TestStore {
 mut:
-	users    map[string]db.User
-	sessions map[string]db.Session
+	users           map[string]db.User
+	sessions        map[string]db.Session
+	app_data        []db.AppSummary
+	service_data    map[string][]db.Service
+	deployment_data map[string][]db.Deployment
+	recent_data     []db.DeploymentSummary
 }
 
 fn new_test_store() TestStore {
 	return TestStore{
-		users:    map[string]db.User{}
-		sessions: map[string]db.Session{}
+		users:           map[string]db.User{}
+		sessions:        map[string]db.Session{}
+		service_data:    map[string][]db.Service{}
+		deployment_data: map[string][]db.Deployment{}
 	}
 }
 
@@ -78,6 +84,128 @@ fn (mut s TestStore) delete_session(token_hash string) ! {
 
 fn (mut s TestStore) delete_expired_sessions() ! {}
 
+fn (s TestStore) app_summaries() ![]db.AppSummary {
+	return s.app_data
+}
+
+fn (s TestStore) app_by_uid(uid string) !db.App {
+	for app in s.app_data {
+		if app.uid == uid {
+			return db.App{
+				uid:        app.uid
+				name:       app.name
+				compose:    app.compose
+				created_at: app.created_at
+				updated_at: app.updated_at
+			}
+		}
+	}
+	return error('app not found: ${uid}')
+}
+
+fn (s TestStore) services(app_uid string) ![]db.Service {
+	return s.service_data[app_uid] or { []db.Service{} }
+}
+
+fn (s TestStore) service_by_uid(uid string) !db.Service {
+	for _, services in s.service_data {
+		for service in services {
+			if service.uid == uid {
+				return service
+			}
+		}
+	}
+	return error('service not found: ${uid}')
+}
+
+fn (s TestStore) deployments(app_uid string) ![]db.Deployment {
+	return s.deployment_data[app_uid] or { []db.Deployment{} }
+}
+
+fn (mut s TestStore) create_app(name string, compose string) !string {
+	for app in s.app_data {
+		if app.name == name {
+			return error('UNIQUE constraint failed: apps.name')
+		}
+	}
+	uid := db.new_uid()!
+	s.app_data << db.AppSummary{
+		uid:        uid
+		name:       name
+		compose:    compose
+		created_at: '2026'
+		updated_at: '2026'
+	}
+	return uid
+}
+
+fn (mut s TestStore) create_service(app_uid string, name string, image string, rolling bool) !string {
+	if !s.has_app(app_uid) {
+		return error('FOREIGN KEY constraint failed')
+	}
+	uid := db.new_uid()!
+	mut services := s.service_data[app_uid] or { []db.Service{} }
+	services << db.Service{
+		uid:           uid
+		app_uid:       app_uid
+		name:          name
+		image:         image
+		rolling:       rolling
+		desired_state: 'running'
+		created_at:    '2026'
+		updated_at:    '2026'
+	}
+	s.service_data[app_uid] = services
+	for i in 0 .. s.app_data.len {
+		if s.app_data[i].uid == app_uid {
+			app := s.app_data[i]
+			s.app_data[i] = db.AppSummary{
+				uid:           app.uid
+				name:          app.name
+				compose:       app.compose
+				created_at:    app.created_at
+				updated_at:    app.updated_at
+				service_count: app.service_count + 1
+			}
+		}
+	}
+	return uid
+}
+
+fn (mut s TestStore) create_deployment(app_uid string, service_uid string, image string) !string {
+	uid := db.new_uid()!
+	mut deployments := s.deployment_data[app_uid] or { []db.Deployment{} }
+	deployments << db.Deployment{
+		uid:         uid
+		app_uid:     app_uid
+		service_uid: service_uid
+		image:       image
+		status:      .pending
+		created_at:  '2026'
+	}
+	s.deployment_data[app_uid] = deployments
+	return uid
+}
+
+fn (s TestStore) has_app(uid string) bool {
+	for app in s.app_data {
+		if app.uid == uid {
+			return true
+		}
+	}
+	return false
+}
+
+fn (s TestStore) recent_deployments(limit int) ![]db.DeploymentSummary {
+	if limit <= 0 {
+		return error('limit must be positive')
+	}
+	if s.recent_data.len <= limit {
+		return s.recent_data
+	}
+	return s.recent_data[..limit]
+}
+
 fn test_escape_html() {
 	assert escape_html('<script>alert("x")</script>') == '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;'
 	assert escape_html('a & b') == 'a &amp; b'
@@ -85,21 +213,21 @@ fn test_escape_html() {
 }
 
 fn test_unknown_path_returns_404() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
 	resp := server.handle(get_request('/missing'))
 	assert resp.status_code == 404
 	assert resp.body.contains('Not found')
 }
 
 fn test_root_requires_login() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(get_request('/'))
 	assert resp.status_code == 303
 	assert resp.header.get(.location)! == '/login'
 }
 
 fn test_setup_page_when_no_admin() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(get_request('/setup'))
 	assert resp.status_code == 200
 	assert resp.body.contains('Create the first administrator account')
@@ -108,7 +236,7 @@ fn test_setup_page_when_no_admin() {
 }
 
 fn test_stylesheet_is_embedded_and_served() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
 	resp := server.handle(get_request('/style.css'))
 	assert resp.status_code == 200
 	assert resp.header.get(.content_type)! == 'text/css; charset=utf-8'
@@ -116,28 +244,29 @@ fn test_stylesheet_is_embedded_and_served() {
 }
 
 fn test_login_redirects_to_setup_when_no_admin() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(get_request('/login'))
 	assert resp.status_code == 303
 	assert resp.header.get(.location)! == '/setup'
 }
 
 fn test_setup_rejects_mismatched_passwords() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(post_request('/setup', 'username=admin&password=longpassword123&confirm=otherpassword123'))
 	assert resp.status_code == 400
 	assert resp.body.contains('Passwords do not match.')
 }
 
 fn test_setup_rejects_short_password() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(post_request('/setup', 'username=admin&password=short&confirm=short'))
 	assert resp.status_code == 400
 	assert resp.body.contains('password must be 8 to 72 bytes')
 }
 
 fn test_setup_creates_admin_and_signs_in() {
-	mut server := new(auth.new(new_test_store(), 1))
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, true)
 	resp := server.handle(post_request('/setup', 'username=admin&password=longpassword123&confirm=longpassword123'))
 	assert resp.status_code == 303
 	assert resp.header.get(.location)! == '/'
@@ -146,11 +275,12 @@ fn test_setup_creates_admin_and_signs_in() {
 	index := server.handle(get_request_with_cookie('/', token))
 	assert index.status_code == 200
 	assert index.body.contains('Signed in as <strong>admin</strong>')
+	assert index.body.contains('<h1>Apps</h1>')
 }
 
 fn test_login_rejects_bad_password() {
 	mut store := new_test_store()
-	mut server := new(auth.new(store, 1))
+	mut server := new(auth.new(store, 1), store, true)
 	server.auth.register_admin('admin', 'longpassword123')!
 	resp := server.handle(post_request('/login', 'username=admin&password=wrongpassword'))
 	assert resp.status_code == 401
@@ -159,7 +289,7 @@ fn test_login_rejects_bad_password() {
 
 fn test_login_sets_session_cookie() {
 	mut store := new_test_store()
-	mut server := new(auth.new(store, 1))
+	mut server := new(auth.new(store, 1), store, true)
 	server.auth.register_admin('admin', 'longpassword123')!
 	resp := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
 	assert resp.status_code == 303
@@ -170,7 +300,7 @@ fn test_login_sets_session_cookie() {
 
 fn test_logout_clears_cookie() {
 	mut store := new_test_store()
-	mut server := new(auth.new(store, 1))
+	mut server := new(auth.new(store, 1), store, true)
 	server.auth.register_admin('admin', 'longpassword123')!
 	login := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
 	token := cookie_value(login.header.get(.set_cookie)!, auth.session_cookie)!
@@ -178,6 +308,303 @@ fn test_logout_clears_cookie() {
 	assert resp.status_code == 303
 	assert resp.header.get(.location)! == '/login'
 	assert resp.header.get(.set_cookie)!.contains('Max-Age=0')
+}
+
+fn test_auth_disabled_shows_dashboard() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:           'app1'
+			name:          'demo'
+			compose:       ''
+			created_at:    '2026'
+			updated_at:    '2026'
+			service_count: 2
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(get_request('/'))
+	assert resp.status_code == 200
+	assert resp.body.contains('<a href="/apps/app1">demo</a>')
+	assert resp.body.contains('2 services')
+	assert !resp.body.contains('Signed in as')
+}
+
+fn test_apps_page_uses_singular_service_count() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:           'app1'
+			name:          'demo'
+			created_at:    '2026'
+			updated_at:    '2026'
+			service_count: 1
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(get_request('/'))
+	assert resp.status_code == 200
+	assert resp.body.contains('1 service<')
+	assert !resp.body.contains('1 services')
+}
+
+fn test_auth_disabled_login_redirects_home() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/login'))
+	assert resp.status_code == 303
+	assert resp.header.get(.location)! == '/'
+}
+
+fn test_apps_page_empty_state() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/'))
+	assert resp.status_code == 200
+	assert resp.body.contains('No apps yet.')
+}
+
+fn test_apps_page_escapes_names() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:           'app1'
+			name:          '<script>alert(1)</script>'
+			created_at:    '2026'
+			updated_at:    '2026'
+			service_count: 0
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(get_request('/'))
+	assert resp.status_code == 200
+	assert !resp.body.contains('<script>alert(1)</script>')
+	assert resp.body.contains('&lt;script&gt;alert(1)&lt;/script&gt;')
+}
+
+fn test_app_detail_lists_services_and_deployments() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:           'app1'
+			name:          'demo'
+			compose:       'services: {}'
+			created_at:    '2026'
+			updated_at:    '2026'
+			service_count: 1
+		},
+	]
+	store.service_data['app1'] = [
+		db.Service{
+			uid:           'svc1'
+			app_uid:       'app1'
+			name:          'web'
+			image:         'nginx'
+			rolling:       true
+			desired_state: 'running'
+			created_at:    '2026'
+			updated_at:    '2026'
+		},
+	]
+	store.deployment_data['app1'] = [
+		db.Deployment{
+			uid:         'dep1'
+			app_uid:     'app1'
+			service_uid: 'svc1'
+			image:       'nginx'
+			status:      .succeeded
+			created_at:  '2026'
+			finished_at: '2026'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(get_request('/apps/app1'))
+	assert resp.status_code == 200
+	assert resp.body.contains('<h1>demo</h1>')
+	assert resp.body.contains('services: {}')
+	assert resp.body.contains('web')
+	assert resp.body.contains('nginx')
+	assert resp.body.contains('yes')
+	assert resp.body.contains('succeeded')
+}
+
+fn test_missing_app_returns_404() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(get_request('/apps/missing'))
+	assert resp.status_code == 404
+	assert resp.body.contains('Not found')
+}
+
+fn test_recent_deployments_page() {
+	mut store := new_test_store()
+	store.recent_data = [
+		db.DeploymentSummary{
+			uid:          'dep1'
+			app_uid:      'app1'
+			app_name:     'demo'
+			service_uid:  'svc1'
+			service_name: 'web'
+			image:        'nginx'
+			status:       .running
+			created_at:   '2026'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(get_request('/deployments'))
+	assert resp.status_code == 200
+	assert resp.body.contains('<a href="/apps/app1">demo</a>')
+	assert resp.body.contains('web')
+	assert resp.body.contains('running')
+	assert resp.body.contains('<td>-</td>')
+}
+
+fn test_new_app_page() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/apps/new'))
+	assert resp.status_code == 200
+	assert resp.body.contains('<h1>New app</h1>')
+	assert resp.body.contains('action="/apps"')
+}
+
+fn test_create_app_redirects_to_detail() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps', 'name=demo&compose=hello'))
+	assert resp.status_code == 303
+	location := resp.header.get(.location)!
+	assert location.starts_with('/apps/')
+	uid := location.all_after('/apps/')
+	assert uid.len == 26
+	detail := server.handle(get_request(location))
+	assert detail.status_code == 200
+	assert detail.body.contains('<h1>demo</h1>')
+	assert detail.body.contains('hello')
+}
+
+fn test_create_app_rejects_invalid_name() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps', 'name=bad+name&compose='))
+	assert resp.status_code == 400
+	assert resp.body.contains('Name must be')
+	assert store.app_data.len == 0
+}
+
+fn test_create_app_error_escapes_input() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps', 'name=%3Cscript%3E&compose=%3Cb%3E'))
+	assert resp.status_code == 400
+	assert !resp.body.contains('<script>')
+	assert resp.body.contains('&lt;script&gt;')
+	assert resp.body.contains('&lt;b&gt;')
+}
+
+fn test_create_app_rejects_duplicate_name() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps', 'name=demo&compose='))
+	assert resp.status_code == 400
+	assert resp.body.contains('An app with that name already exists.')
+	assert store.app_data.len == 1
+}
+
+fn test_create_service_redirects_to_app() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services', 'name=web&image=nginx&rolling=1'))
+	assert resp.status_code == 303
+	assert resp.header.get(.location)! == '/apps/app1'
+	services := store.services('app1')!
+	assert services.len == 1
+	assert services[0].name == 'web'
+	assert services[0].image == 'nginx'
+	assert services[0].rolling
+	detail := server.handle(get_request('/apps/app1'))
+	assert detail.status_code == 200
+	assert detail.body.contains('nginx')
+	assert detail.body.contains('/apps/app1/services/' + services[0].uid + '/deploy')
+}
+
+fn test_create_service_rejects_missing_image() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services', 'name=web&image='))
+	assert resp.status_code == 400
+	assert resp.body.contains('Image must be')
+}
+
+fn test_deploy_service_queues_deployment() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	store.service_data['app1'] = [
+		db.Service{
+			uid:     'svc1'
+			app_uid: 'app1'
+			name:    'web'
+			image:   'nginx'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services/svc1/deploy', ''))
+	assert resp.status_code == 303
+	assert resp.header.get(.location)! == '/apps/app1'
+	deployments := store.deployments('app1')!
+	assert deployments.len == 1
+	assert deployments[0].status == .pending
+	assert deployments[0].image == 'nginx'
+}
+
+fn test_deploy_service_rejects_wrong_app() {
+	mut store := new_test_store()
+	store.service_data['app1'] = [
+		db.Service{
+			uid:     'svc1'
+			app_uid: 'app1'
+			name:    'web'
+			image:   'nginx'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app2/services/svc1/deploy', ''))
+	assert resp.status_code == 404
+}
+
+fn test_write_routes_require_login() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
+	resp := server.handle(post_request('/apps', 'name=demo&compose='))
+	assert resp.status_code == 303
+	assert resp.header.get(.location)! == '/login'
 }
 
 fn get_request(path string) http.Request {

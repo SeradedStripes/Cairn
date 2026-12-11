@@ -3,6 +3,9 @@ module web
 import net.http
 
 fn (mut s Server) setup_page(req http.Request) http.Response {
+	if !s.auth_enabled {
+		return redirect('/')
+	}
 	needs_setup := s.auth.needs_setup() or { return internal_error() }
 	if !needs_setup {
 		return redirect('/login')
@@ -11,6 +14,9 @@ fn (mut s Server) setup_page(req http.Request) http.Response {
 }
 
 fn (mut s Server) setup(req http.Request) http.Response {
+	if !s.auth_enabled {
+		return redirect('/')
+	}
 	needs_setup := s.auth.needs_setup() or { return internal_error() }
 	if !needs_setup {
 		return redirect('/login')

@@ -1,9 +1,15 @@
 module web
 
 import auth
+import db
 
 const layout_template = $embed_file('html/layout.html').to_string()
-const index_template = $embed_file('html/index.html').to_string()
+const nav_template = $embed_file('html/nav.html').to_string()
+const account_template = $embed_file('html/account.html').to_string()
+const apps_template = $embed_file('html/apps.html').to_string()
+const app_template = $embed_file('html/app.html').to_string()
+const new_app_template = $embed_file('html/app_new.html').to_string()
+const deployments_template = $embed_file('html/deployments.html').to_string()
 const login_template = $embed_file('html/login.html').to_string()
 const setup_template = $embed_file('html/setup.html').to_string()
 const not_found_template = $embed_file('html/not_found.html').to_string()
@@ -18,16 +24,88 @@ fn render(template string, values map[string]string) string {
 	return output
 }
 
-fn render_layout(title string, content string) string {
-	return layout_template.replace('{{title}}', escape_html(title)).replace('{{content}}',
-		content)
+// render_section repeats a template block once per item.
+// Item values are escaped like normal placeholders.
+fn render_section(template string, section string, items []map[string]string) string {
+	open := '{{#' + section + '}}'
+	close := '{{/' + section + '}}'
+	start := template.index(open) or { return template }
+	end := template.index(close) or { return template }
+	if end < start {
+		return template
+	}
+	block := template[start + open.len..end]
+	mut rows := ''
+	for item in items {
+		rows += render(block, item)
+	}
+	return template[..start] + rows + template[end + close.len..]
 }
 
-fn render_index(username string) string {
-	content := render(index_template, {
+fn render_layout(title string, content string, nav string, account string) string {
+	return layout_template.replace('{{title}}', escape_html(title)).replace('{{nav}}',
+		nav).replace('{{account}}', account).replace('{{content}}', content)
+}
+
+fn render_navigation() string {
+	return nav_template
+}
+
+fn render_account(username string, auth_enabled bool) string {
+	if !auth_enabled {
+		return ''
+	}
+	return render(account_template, {
 		'username': username
 	})
-	return render_layout('Cairn', content)
+}
+
+fn render_apps(apps []db.AppSummary, username string, auth_enabled bool) string {
+	mut content := render_section(apps_template, 'apps', app_rows(apps))
+	content = render(content, {
+		'empty_apps': if apps.len == 0 { 'No apps yet.' } else { '' }
+	})
+	return render_layout('Apps', content, render_navigation(), render_account(username,
+		auth_enabled))
+}
+
+fn render_app(app db.App, services []db.Service, deployments []db.Deployment, service_error string, username string, auth_enabled bool) string {
+	mut service_names := map[string]string{}
+	for service in services {
+		service_names[service.uid] = service.name
+	}
+	mut content := render_section(app_template, 'services', service_rows(app.uid, services))
+	content = render_section(content, 'deployments', deployment_rows(deployments, service_names))
+	content = render(content, {
+		'app_uid':           app.uid
+		'app_name':          app.name
+		'compose':           app.compose
+		'updated_at':        app.updated_at
+		'service_error':     service_error
+		'empty_services':    if services.len == 0 { 'No services yet.' } else { '' }
+		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
+	})
+	return render_layout(app.name, content, render_navigation(), render_account(username,
+		auth_enabled))
+}
+
+fn render_new_app(name string, compose string, error_message string, username string, auth_enabled bool) string {
+	content := render(new_app_template, {
+		'name':    name
+		'compose': compose
+		'error':   error_message
+	})
+	return render_layout('New app', content, render_navigation(), render_account(username,
+		auth_enabled))
+}
+
+fn render_recent_deployments(deployments []db.DeploymentSummary, username string, auth_enabled bool) string {
+	mut content := render_section(deployments_template, 'deployments', summary_rows(deployments))
+	content = render(content, {
+		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
+	})
+	return render_layout('Deployments', content, render_navigation(), render_account(username,
+		auth_enabled))
 }
 
 fn render_login(username string, error_message string) string {
@@ -35,7 +113,7 @@ fn render_login(username string, error_message string) string {
 		'username': username
 		'error':    error_message
 	})
-	return render_layout('Sign in', content)
+	return render_layout('Sign in', content, '', '')
 }
 
 fn render_setup(username string, error_message string) string {
@@ -44,15 +122,87 @@ fn render_setup(username string, error_message string) string {
 		'error':      error_message
 		'min_length': auth.min_password_length.str()
 	})
-	return render_layout('Set up Cairn', content)
+	return render_layout('Set up Cairn', content, '', '')
 }
 
 fn render_not_found() string {
-	return render_layout('Not found', not_found_template)
+	return render_layout('Not found', not_found_template, '', '')
 }
 
 fn render_error() string {
-	return render_layout('Error', error_template)
+	return render_layout('Error', error_template, '', '')
+}
+
+fn app_rows(apps []db.AppSummary) []map[string]string {
+	mut rows := []map[string]string{cap: apps.len}
+	for app in apps {
+		rows << {
+			'app_uid':       app.uid
+			'app_name':      app.name
+			'service_count': service_count_label(app.service_count)
+			'updated_at':    app.updated_at
+		}
+	}
+	return rows
+}
+
+fn service_rows(app_uid string, services []db.Service) []map[string]string {
+	mut rows := []map[string]string{cap: services.len}
+	for service in services {
+		rolling := if service.rolling { 'yes' } else { 'no' }
+		rows << {
+			'app_uid':         app_uid
+			'service_uid':     service.uid
+			'service_name':    service.name
+			'service_image':   display(service.image)
+			'service_rolling': rolling
+			'service_state':   service.desired_state
+			'service_updated': service.updated_at
+		}
+	}
+	return rows
+}
+
+fn deployment_rows(deployments []db.Deployment, service_names map[string]string) []map[string]string {
+	mut rows := []map[string]string{cap: deployments.len}
+	for deployment in deployments {
+		rows << {
+			'deployment_service':  service_names[deployment.service_uid] or {
+				deployment.service_uid
+			}
+			'deployment_image':    display(deployment.image)
+			'deployment_status':   deployment.status.str()
+			'deployment_error':    display(deployment.error)
+			'deployment_started':  deployment.created_at
+			'deployment_finished': display(deployment.finished_at)
+		}
+	}
+	return rows
+}
+
+fn summary_rows(deployments []db.DeploymentSummary) []map[string]string {
+	mut rows := []map[string]string{cap: deployments.len}
+	for deployment in deployments {
+		rows << {
+			'deployment_app_uid':  deployment.app_uid
+			'deployment_app':      deployment.app_name
+			'deployment_service':  deployment.service_name
+			'deployment_image':    display(deployment.image)
+			'deployment_status':   deployment.status.str()
+			'deployment_error':    display(deployment.error)
+			'deployment_started':  deployment.created_at
+			'deployment_finished': display(deployment.finished_at)
+		}
+	}
+	return rows
+}
+
+fn display(value string) string {
+	return if value == '' { '-' } else { value }
+}
+
+fn service_count_label(count int) string {
+	return if count == 1 { '1 service' } else { '${count} services' }
 }
 
 fn escape_html(value string) string {
