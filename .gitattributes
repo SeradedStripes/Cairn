@@ -6,3 +6,6 @@
 *.vsh linguist-language=V
 v.mod linguist-language=V
 .vdocignore linguist-language=ignore
+
+*.sh linguist-language=Shell
+*.shell linguist-language=Shell
