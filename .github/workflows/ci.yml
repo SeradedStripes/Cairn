@@ -133,9 +133,10 @@ jobs:
           sudo install -m 0755 "${RUNNER_TEMP}/nerdctl/nerdctl" /usr/local/bin/nerdctl
           sudo apt-get update
           sudo apt-get install -y containernetworking-plugins
-          cni_source=$(dpkg -L containernetworking-plugins | grep '/bridge$' | head -n 1)
           sudo mkdir -p /opt/cni/bin /etc/cni/net.d
-          sudo cp "$(dirname "$cni_source")"/* /opt/cni/bin/
+          for plugin in bridge host-local loopback portmap; do
+            test -x "/opt/cni/bin/${plugin}"
+          done
       - name: Check containerd
         run: |
           if [ ! -S /run/containerd/containerd.sock ]; then
