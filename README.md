@@ -27,6 +27,11 @@ A guide for all this will be in docs/GUIDE.md
 - **Fault-Isolated Architecture:** Traefik and deployed applications run as independent sibling containers in `containerd`, if Cairn restarts or goes offline, running services stay unaffected.
 - **Fleet & Multi-Cluster Ready:** Designed to manage a single server today, built to scale into multi-node and mutli-cluster fleets.
 
+## First install
+
+See [deploy/README.md](deploy/README.md) for the GitHub Actions image publishing and first-install flow.
+Cairn's OCI image bundles a single-node rqlite process and expects the host containerd socket and nerdctl installation to be mounted.
+
 ## Stack/Languages
 
 Cairn is written in V, it utilizies embedded shell scripts (.sh files) for all its comamnds that are repeatedly run.  

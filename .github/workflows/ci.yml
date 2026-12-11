@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up V
+        uses: vlang/setup-v@v1
+        with:
+          check-latest: true
+          stable: true
+      - name: Verify formatting
+        run: v fmt -verify cairn/
+      - name: Check shell scripts
+        run: sh -n scripts/install.sh docker/cairn/entrypoint.sh
+      - name: Run tests
+        run: v -cc gcc test cairn/
+      - name: Build Cairn
+        run: |
+          mkdir -p dist
+          v -cc gcc -o dist/cairn cairn/main.v
+      - name: Upload Cairn binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: cairn-linux-amd64
+          path: dist/cairn
+          if-no-files-found: error
+
+  images:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Download Cairn binary
+        uses: actions/download-artifact@v4
+        with:
+          name: cairn-linux-amd64
+          path: dist
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cairn image metadata
+        id: cairn-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/seradedstripes/cairn
+          tags: |
+            type=ref,event=tag
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build Cairn OCI image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/cairn/Dockerfile
+          platforms: linux/amd64
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.cairn-meta.outputs.tags }}
+          labels: ${{ steps.cairn-meta.outputs.labels }}
+      - name: Traefik image metadata
+        id: traefik-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/seradedstripes/cairn-traefik
+          tags: |
+            type=ref,event=tag
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build Traefik OCI image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/traefik
+          file: docker/traefik/Dockerfile
+          platforms: linux/amd64
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.traefik-meta.outputs.tags }}
+          labels: ${{ steps.traefik-meta.outputs.labels }}

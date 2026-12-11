@@ -56,8 +56,8 @@ pub fn (mut c Client) create_app(name string, compose string) !string {
 pub fn (c Client) app_by_uid(uid string) !App {
 	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps WHERE uid = ?',
 		[
-		Param(uid),
-	])!
+			Param(uid),
+		])!
 	if rows.values.len == 0 {
 		return error('app not found: ${uid}')
 	}
@@ -67,8 +67,8 @@ pub fn (c Client) app_by_uid(uid string) !App {
 pub fn (c Client) app_by_name(name string) !App {
 	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps WHERE name = ?',
 		[
-		Param(name),
-	])!
+			Param(name),
+		])!
 	if rows.values.len == 0 {
 		return error('app not found: ${name}')
 	}
@@ -89,12 +89,12 @@ pub fn (mut c Client) create_service(app_uid string, name string, image string, 
 	uid := new_uid()!
 	results := c.execute('INSERT INTO services (uid, app_uid, name, image, rolling) VALUES (?, ?, ?, ?, ?)',
 		[
-		Param(uid),
-		Param(app_uid),
-		Param(name),
-		Param(image),
-		Param(rolling),
-	])!
+			Param(uid),
+			Param(app_uid),
+			Param(name),
+			Param(image),
+			Param(rolling),
+		])!
 	expect_one_affected(results, 'create service')!
 	return uid
 }
@@ -124,11 +124,11 @@ pub fn (mut c Client) create_deployment(app_uid string, service_uid string, imag
 	uid := new_uid()!
 	results := c.execute('INSERT INTO deployments (uid, app_uid, service_uid, image) VALUES (?, ?, ?, ?)',
 		[
-		Param(uid),
-		Param(app_uid),
-		Param(service_uid),
-		Param(image),
-	])!
+			Param(uid),
+			Param(app_uid),
+			Param(service_uid),
+			Param(image),
+		])!
 	expect_one_affected(results, 'create deployment')!
 	return uid
 }
@@ -151,8 +151,8 @@ pub fn (c Client) pending_deployments(limit int) ![]Deployment {
 pub fn (mut c Client) start_deployment(uid string) !bool {
 	results := c.execute("UPDATE deployments SET status = 'running' WHERE uid = ? AND status = 'pending'",
 		[
-		Param(uid),
-	])!
+			Param(uid),
+		])!
 	if results.len != 1 {
 		return error('start deployment returned ${results.len} results, expected 1')
 	}

@@ -1,0 +1,42 @@
+# First install and OCI images
+
+GitHub Actions runs formatting checks, tests, and a Cairn build on pull requests and pushes to `main`.
+On `v*` tags, CI publishes `ghcr.io/seradedstripes/cairn` and `ghcr.io/seradedstripes/cairn-traefik` with the version tag and `latest`.
+The initial OCI images target `linux/amd64`.
+Both GHCR packages must be public so the installer can pull them without registry credentials.
+
+## Host requirements
+
+The host must have containerd, nerdctl with Compose support, and its CNI plugin/config directories.
+The installer does not install or configure containerd.
+It mounts the containerd socket, nerdctl binary, and CNI directories into Cairn so its app updater can deploy sibling containers.
+Cairn needs write access to the CNI config directory because it creates stable per-app networks.
+
+## Install
+
+Check out the Cairn repository on the host and run:
+
+```sh
+sudo ./scripts/install.sh
+```
+
+The installer creates `/etc/cairn/config.json`, a persistent `/var/lib/cairn` directory, and the `cairn-traefik` network when they are missing.
+It starts Cairn and Traefik with `nerdctl compose`.
+Cairn's image starts its bundled single-node rqlite process before starting the Cairn server.
+The rqlite database is persisted under `/var/lib/cairn/rqlite`.
+The first-run administrator account is created through the web setup page on port `8080`.
+
+Set `CAIRN_VERSION` before running the installer to select a published version instead of `latest`.
+Set `CAIRN_HOST_CONTAINERD_SOCKET`, `CAIRN_HOST_DATA_DIR`, `CAIRN_HOST_CONFIG`, `CNI_BIN_DIR`, `CNI_CONF_DIR`, or `CAIRN_WEB_PORT` to override host paths and ports.
+The default host CNI paths are `/opt/cni/bin` and `/etc/cni/net.d`.
+Existing Cairn and Traefik config files are preserved by the installer.
+
+## Traefik configuration
+
+The Traefik OCI image includes a file provider watching `/var/lib/cairn/traefik/dynamic`.
+The installer bind-mounts Cairn's dynamic config directory into Traefik read-only.
+The default Traefik static config does not configure ACME certificate issuance.
+To use a certificate resolver, provide a custom `/etc/cairn/traefik.yml` before installation.
+
+The installer exposes ports `80` and `443` for Traefik and `8080` for Cairn's web UI.
+Keep the web UI on a trusted network until first-run setup and authentication configuration are complete.

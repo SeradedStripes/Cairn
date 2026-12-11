@@ -10,6 +10,7 @@ cairn
 
 # Ignore binary output folders
 bin/
+dist/
 
 # Ignore common editor/system specific metadata
 .DS_Store

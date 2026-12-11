@@ -34,12 +34,12 @@ pub fn (c Client) create_user(team string, username string, password_hash string
 	uid := new_uid()!
 	results := c.execute('INSERT INTO users (uid, team, username, password_hash, is_admin) VALUES (?, ?, ?, ?, ?)',
 		[
-		Param(uid),
-		Param(team),
-		Param(username),
-		Param(password_hash),
-		Param(is_admin),
-	])!
+			Param(uid),
+			Param(team),
+			Param(username),
+			Param(password_hash),
+			Param(is_admin),
+		])!
 	expect_one_affected(results, 'create user')!
 	return uid
 }
@@ -67,18 +67,18 @@ pub fn (c Client) user_by_username(username string) !User {
 pub fn (c Client) create_session(token_hash string, user_uid string, expires_at string) ! {
 	results := c.execute('INSERT INTO sessions (token_hash, user_uid, expires_at) VALUES (?, ?, ?)',
 		[
-		Param(token_hash),
-		Param(user_uid),
-		Param(expires_at),
-	])!
+			Param(token_hash),
+			Param(user_uid),
+			Param(expires_at),
+		])!
 	expect_one_affected(results, 'create session')!
 }
 
 pub fn (c Client) session_by_token_hash(token_hash string) !Session {
 	rows := c.query('SELECT token_hash, user_uid, created_at, expires_at FROM sessions WHERE token_hash = ?',
 		[
-		Param(token_hash),
-	])!
+			Param(token_hash),
+		])!
 	if rows.values.len == 0 {
 		return error('session not found')
 	}

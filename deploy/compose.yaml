@@ -1,0 +1,55 @@
+services:
+  cairn:
+    image: ${CAIRN_IMAGE}
+    container_name: cairn
+    restart: unless-stopped
+    ports:
+      - "${CAIRN_WEB_PORT}:8080"
+    volumes:
+      - type: bind
+        source: ${CONTAINERD_SOCKET}
+        target: /run/containerd/containerd.sock
+      - type: bind
+        source: ${CAIRN_DATA_DIR}
+        target: /var/lib/cairn
+      - type: bind
+        source: ${CAIRN_CONFIG}
+        target: /etc/cairn/config.json
+        read_only: true
+      - type: bind
+        source: ${NERDCTL_BIN}
+        target: /usr/local/bin/nerdctl
+        read_only: true
+      - type: bind
+        source: ${CNI_BIN_DIR}
+        target: /opt/cni/bin
+        read_only: true
+      - type: bind
+        source: ${CNI_CONF_DIR}
+        target: /etc/cni/net.d
+    networks:
+      - cairn-traefik
+
+  traefik:
+    image: ${TRAEFIK_IMAGE}
+    container_name: cairn-traefik
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: bind
+        source: ${CAIRN_DATA_DIR}/traefik/dynamic
+        target: /var/lib/cairn/traefik/dynamic
+        read_only: true
+      - type: bind
+        source: ${TRAEFIK_CONFIG}
+        target: /etc/traefik/traefik.yml
+        read_only: true
+    networks:
+      - cairn-traefik
+
+networks:
+  cairn-traefik:
+    external: true
+    name: cairn-traefik
