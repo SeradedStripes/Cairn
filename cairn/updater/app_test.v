@@ -6,10 +6,20 @@ struct TestAppStore {
 mut:
 	deployments []db.Deployment
 	services    map[string]db.Service
+	apps        map[string]db.App
 }
 
 struct TestAppRuntime {
-	fail bool
+	fail             bool
+	expected_compose string
+}
+
+struct TestComposeTransformer {
+	suffix string
+}
+
+fn (s TestAppStore) app_by_uid(uid string) !db.App {
+	return s.apps[uid] or { error('app not found: ${uid}') }
 }
 
 fn (s TestAppStore) pending_deployments(limit int) ![]db.Deployment {
@@ -56,13 +66,20 @@ fn (mut s TestAppStore) finish_deployment(uid string, status db.DeploymentStatus
 	return error('deployment not found: ${uid}')
 }
 
-fn (r TestAppRuntime) deploy(service db.Service, deployment db.Deployment) ! {
+fn (r TestAppRuntime) deploy(compose string, service db.Service, deployment db.Deployment) ! {
 	if r.fail {
 		return error('runtime failed')
+	}
+	if compose != r.expected_compose {
+		return error('unexpected transformed Compose source')
 	}
 	if service.uid != deployment.service_uid {
 		return error('service mismatch')
 	}
+}
+
+fn (t TestComposeTransformer) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
+	return compose + t.suffix
 }
 
 fn test_app_updater_completes_pending_deployment() {
@@ -83,8 +100,16 @@ fn test_app_updater_completes_pending_deployment() {
 				image:   'nginx'
 			}
 		}
+		apps:        {
+			'app1': db.App{
+				uid:     'app1'
+				compose: 'services: {}'
+			}
+		}
 	}
-	mut app_updater := new_app(mut store, TestAppRuntime{}, 1)
+	mut app_updater := new_app(mut store, TestAppRuntime{
+		expected_compose: 'services: {}'
+	}, 1)
 	assert app_updater.run_once()! == 1
 	assert store.deployments[0].status == .succeeded
 	assert store.deployments[0].error == ''
@@ -107,9 +132,16 @@ fn test_app_updater_records_runtime_failure() {
 				app_uid: 'app1'
 			}
 		}
+		apps:        {
+			'app1': db.App{
+				uid:     'app1'
+				compose: 'services: {}'
+			}
+		}
 	}
 	mut app_updater := new_app(mut store, TestAppRuntime{
-		fail: true
+		fail:             true
+		expected_compose: 'services: {}'
 	}, 1)
 	assert app_updater.run_once()! == 1
 	assert store.deployments[0].status == .failed
@@ -127,6 +159,7 @@ fn test_app_updater_fails_when_service_is_missing() {
 			},
 		]
 		services:    map[string]db.Service{}
+		apps:        map[string]db.App{}
 	}
 	mut app_updater := new_app(mut store, TestAppRuntime{}, 1)
 	assert app_updater.run_once()! == 1
@@ -145,7 +178,42 @@ fn test_app_updater_does_not_claim_completed_deployment() {
 			},
 		]
 		services:    map[string]db.Service{}
+		apps:        map[string]db.App{}
 	}
 	mut app_updater := new_app(mut store, TestAppRuntime{}, 1)
 	assert app_updater.run_once()! == 0
+}
+
+fn test_app_updater_transforms_compose_before_runtime() {
+	mut store := TestAppStore{
+		deployments: [
+			db.Deployment{
+				uid:         'dep1'
+				app_uid:     'app1'
+				service_uid: 'svc1'
+				image:       'nginx'
+				status:      .pending
+			},
+		]
+		services:    {
+			'svc1': db.Service{
+				uid:     'svc1'
+				app_uid: 'app1'
+				name:    'web'
+			}
+		}
+		apps:        {
+			'app1': db.App{
+				uid:     'app1'
+				compose: 'services: {}'
+			}
+		}
+	}
+	mut app_updater := new_app_with_transformer(mut store, TestAppRuntime{
+		expected_compose: 'services: {}\nlabels: traefik'
+	}, TestComposeTransformer{
+		suffix: '\nlabels: traefik'
+	}, 1)
+	assert app_updater.run_once()! == 1
+	assert store.deployments[0].status == .succeeded
 }

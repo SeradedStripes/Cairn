@@ -8,9 +8,13 @@ The self updater updates the Cairn executable.
 
 The app updater polls for pending DB deployments every `updater_poll_seconds`.
 It claims each row by changing its status from `pending` to `running` only when it is still pending.
-It pulls the recorded image with nerdctl, starts a labeled container, and removes previous containers for that service after the new container starts.
+It reads the app's stored Compose source and generates an override for the selected service's deployment image.
+It passes the Compose source and override to `nerdctl compose up`, which applies the app's existing ports, environment, volumes, networks, and other Compose settings.
+The transformed Compose file is stored under `<data_dir>/apps/<app-uid>/compose.yaml` so relative paths resolve from a stable per-app directory.
 It records `succeeded` or `failed` and stores an error message on failure.
-The current service model only provides an image and a name, so this worker does not yet apply Compose ports, environment, volumes, or networks.
+The updater runs the Compose transformer before writing the source passed to nerdctl.
+The current transformer is an identity transform, so Traefik support can add its Compose edits at this boundary later.
+Compose recreates services as needed, but the current worker does not promise zero-downtime replacement.
 
 ## Self updater
 

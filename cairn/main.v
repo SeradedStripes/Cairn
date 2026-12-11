@@ -18,7 +18,7 @@ fn run() ! {
 	cfg := config.load()!
 	database := db.new(cfg.rqlite_addr)
 	database.init()!
-	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket)
+	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket, cfg.data_dir)
 	go updater.run_app(&database, nerdctl, cfg.updater_poll_seconds)
 	if cfg.enabled('self_update') && cfg.self_update_manifest_url != '' {
 		go updater.run_self(cfg.self_update_manifest_url, cfg.self_update_poll_seconds)

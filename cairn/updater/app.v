@@ -9,6 +9,7 @@ const default_poll_seconds = 5
 
 pub interface AppStore {
 	pending_deployments(limit int) ![]db.Deployment
+	app_by_uid(uid string) !db.App
 	service_by_uid(uid string) !db.Service
 mut:
 	start_deployment(uid string) !bool
@@ -16,22 +17,39 @@ mut:
 }
 
 pub interface AppRuntime {
-	deploy(service db.Service, deployment db.Deployment) !
+	deploy(compose string, service db.Service, deployment db.Deployment) !
+}
+
+pub interface ComposeTransformer {
+	transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string
+}
+
+pub struct IdentityComposeTransformer {}
+
+fn (t IdentityComposeTransformer) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
+	return compose
 }
 
 // AppUpdater claims pending deployments, executes them, and records their outcome.
 pub struct AppUpdater {
 pub:
 	runtime      AppRuntime
+	transformer  ComposeTransformer
 	poll_seconds int = default_poll_seconds
 mut:
 	store AppStore
 }
 
 pub fn new_app(mut store AppStore, runtime AppRuntime, poll_seconds int) AppUpdater {
+	return new_app_with_transformer(mut store, runtime, IdentityComposeTransformer{},
+		poll_seconds)
+}
+
+pub fn new_app_with_transformer(mut store AppStore, runtime AppRuntime, transformer ComposeTransformer, poll_seconds int) AppUpdater {
 	return AppUpdater{
 		store:        store
 		runtime:      runtime
+		transformer:  transformer
 		poll_seconds: if poll_seconds > 0 { poll_seconds } else { default_poll_seconds }
 	}
 }
@@ -53,7 +71,15 @@ pub fn (mut a AppUpdater) run_once() !int {
 			a.store.finish_deployment(deployment.uid, .failed, 'deployment service belongs to another app')!
 			continue
 		}
-		a.runtime.deploy(service, deployment) or {
+		app := a.store.app_by_uid(deployment.app_uid) or {
+			a.store.finish_deployment(deployment.uid, .failed, err.str())!
+			continue
+		}
+		compose := a.transformer.transform(app.compose, app, service, deployment) or {
+			a.store.finish_deployment(deployment.uid, .failed, err.str())!
+			continue
+		}
+		a.runtime.deploy(compose, service, deployment) or {
 			a.store.finish_deployment(deployment.uid, .failed, err.str())!
 			continue
 		}
@@ -64,8 +90,14 @@ pub fn (mut a AppUpdater) run_once() !int {
 
 // run_app polls for queued deployments and logs transient failures.
 pub fn run_app(store &db.Client, runtime containerd.Client, poll_seconds int) {
+	run_app_with_transformer(store, runtime, IdentityComposeTransformer{}, poll_seconds)
+}
+
+// run_app_with_transformer runs the app worker with a Compose transformation stage.
+pub fn run_app_with_transformer(store &db.Client, runtime containerd.Client, transformer ComposeTransformer, poll_seconds int) {
 	mut store_copy := *store
-	mut app_updater := new_app(mut store_copy, runtime, poll_seconds)
+	mut app_updater := new_app_with_transformer(mut store_copy, runtime, transformer,
+		poll_seconds)
 	for {
 		app_updater.run_once() or { eprintln('cairn app updater: ${err}') }
 		time.sleep(time.second * app_updater.poll_seconds)

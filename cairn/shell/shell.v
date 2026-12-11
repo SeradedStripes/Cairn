@@ -14,10 +14,7 @@ pub:
 pub enum Script {
 	nerdctl_version
 	nerdctl_ps
-	nerdctl_pull
-	nerdctl_run
-	nerdctl_service_containers
-	nerdctl_rm
+	nerdctl_compose_up
 }
 
 // run executes an embedded script with the given arguments.
@@ -56,10 +53,7 @@ fn source(script Script) string {
 	return match script {
 		.nerdctl_version { $embed_file('scripts/nerdctl_version.sh').to_string() }
 		.nerdctl_ps { $embed_file('scripts/nerdctl_ps.sh').to_string() }
-		.nerdctl_pull { $embed_file('scripts/nerdctl_pull.sh').to_string() }
-		.nerdctl_run { $embed_file('scripts/nerdctl_run.sh').to_string() }
-		.nerdctl_service_containers { $embed_file('scripts/nerdctl_service_containers.sh').to_string() }
-		.nerdctl_rm { $embed_file('scripts/nerdctl_rm.sh').to_string() }
+		.nerdctl_compose_up { $embed_file('scripts/nerdctl_compose_up.sh').to_string() }
 	}
 }
 
