@@ -8,7 +8,7 @@ Cairn will run in containerd, and manager containerd as well. This will be done 
 Cairn deploys applications using nerdctl via simple shell scripts.
 
 Cairn supports zero downtime deployments (configurable) for all apps, it itself does not support it.  
-All infomration is stored in a rqlite db, each instance of cairn requires one, and it runs in the same container as Cairn itself.  
+All infomration is stored in a rqlite db, each instance of Cairn requires one, and it runs in the same container as Cairn itself.  
 Multi cluster support is planned.  
 
 You deploy to Cairn using docker compose files, as nerdctl supports it. In the flags of the compose file you can specify things such as "rrd = true", (in env), which is for rolling release deployments, and much more. The rrd variable is per service in a docker compose file.
