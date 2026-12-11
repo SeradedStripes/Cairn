@@ -11,7 +11,7 @@ pub enum DeploymentStatus {
 
 pub struct App {
 pub:
-	id         int
+	uid        string
 	name       string
 	compose    string
 	created_at string
@@ -20,8 +20,8 @@ pub:
 
 pub struct Service {
 pub:
-	id            int
-	app_id        int
+	uid           string
+	app_uid       string
 	name          string
 	image         string
 	rolling       bool
@@ -32,9 +32,9 @@ pub:
 
 pub struct Deployment {
 pub:
-	id          int
-	app_id      int
-	service_id  int
+	uid         string
+	app_uid     string
+	service_uid string
 	image       string
 	status      DeploymentStatus
 	error       string
@@ -42,16 +42,30 @@ pub:
 	finished_at string
 }
 
-pub fn (c Client) create_app(name string, compose string) !int {
-	results := c.execute('INSERT INTO apps (name, compose) VALUES (?, ?)', [
+pub fn (c Client) create_app(name string, compose string) !string {
+	uid := new_uid()!
+	results := c.execute('INSERT INTO apps (uid, name, compose) VALUES (?, ?, ?)', [
+		Param(uid),
 		Param(name),
 		Param(compose),
 	])!
-	return last_insert_id(results, 'create app')
+	expect_one_affected(results, 'create app')!
+	return uid
+}
+
+pub fn (c Client) app_by_uid(uid string) !App {
+	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps WHERE uid = ?',
+		[
+		Param(uid),
+	])!
+	if rows.values.len == 0 {
+		return error('app not found: ${uid}')
+	}
+	return app_from_row(rows.values[0])
 }
 
 pub fn (c Client) app_by_name(name string) !App {
-	rows := c.query('SELECT id, name, compose, created_at, updated_at FROM apps WHERE name = ?',
+	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps WHERE name = ?',
 		[
 		Param(name),
 	])!
@@ -62,7 +76,7 @@ pub fn (c Client) app_by_name(name string) !App {
 }
 
 pub fn (c Client) apps() ![]App {
-	rows := c.query('SELECT id, name, compose, created_at, updated_at FROM apps ORDER BY name',
+	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps ORDER BY name',
 		[])!
 	mut apps := []App{cap: rows.values.len}
 	for row in rows.values {
@@ -71,31 +85,34 @@ pub fn (c Client) apps() ![]App {
 	return apps
 }
 
-pub fn (c Client) create_service(app_id int, name string, image string, rolling bool) !int {
-	results := c.execute('INSERT INTO services (app_id, name, image, rolling) VALUES (?, ?, ?, ?)',
+pub fn (c Client) create_service(app_uid string, name string, image string, rolling bool) !string {
+	uid := new_uid()!
+	results := c.execute('INSERT INTO services (uid, app_uid, name, image, rolling) VALUES (?, ?, ?, ?, ?)',
 		[
-		Param(app_id),
+		Param(uid),
+		Param(app_uid),
 		Param(name),
 		Param(image),
 		Param(rolling),
 	])!
-	return last_insert_id(results, 'create service')
+	expect_one_affected(results, 'create service')!
+	return uid
 }
 
-pub fn (c Client) service_by_name(app_id int, name string) !Service {
-	rows := c.query('SELECT id, app_id, name, image, rolling, desired_state, created_at, updated_at
-		FROM services WHERE app_id = ? AND name = ?',
-		[Param(app_id), Param(name)])!
+pub fn (c Client) service_by_uid(uid string) !Service {
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at
+		FROM services WHERE uid = ?',
+		[Param(uid)])!
 	if rows.values.len == 0 {
-		return error('service not found: ${name}')
+		return error('service not found: ${uid}')
 	}
 	return service_from_row(rows.values[0])
 }
 
-pub fn (c Client) services(app_id int) ![]Service {
-	rows := c.query('SELECT id, app_id, name, image, rolling, desired_state, created_at, updated_at
-		FROM services WHERE app_id = ? ORDER BY name',
-		[Param(app_id)])!
+pub fn (c Client) services(app_uid string) ![]Service {
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at
+		FROM services WHERE app_uid = ? ORDER BY name',
+		[Param(app_uid)])!
 	mut services := []Service{cap: rows.values.len}
 	for row in rows.values {
 		services << service_from_row(row)!
@@ -103,49 +120,45 @@ pub fn (c Client) services(app_id int) ![]Service {
 	return services
 }
 
-pub fn (c Client) create_deployment(app_id int, service_id int, image string) !int {
-	results := c.execute('INSERT INTO deployments (app_id, service_id, image) VALUES (?, ?, ?)',
+pub fn (c Client) create_deployment(app_uid string, service_uid string, image string) !string {
+	uid := new_uid()!
+	results := c.execute('INSERT INTO deployments (uid, app_uid, service_uid, image) VALUES (?, ?, ?, ?)',
 		[
-		Param(app_id),
-		Param(service_id),
+		Param(uid),
+		Param(app_uid),
+		Param(service_uid),
 		Param(image),
 	])!
-	return last_insert_id(results, 'create deployment')
+	expect_one_affected(results, 'create deployment')!
+	return uid
 }
 
-pub fn (c Client) start_deployment(id int) ! {
-	results := c.execute("UPDATE deployments SET status = 'running' WHERE id = ?", [
-		Param(id),
+pub fn (c Client) start_deployment(uid string) ! {
+	results := c.execute("UPDATE deployments SET status = 'running' WHERE uid = ?", [
+		Param(uid),
 	])!
 	expect_one_affected(results, 'start deployment')!
 }
 
-pub fn (c Client) finish_deployment(id int, status DeploymentStatus, message string) ! {
+pub fn (c Client) finish_deployment(uid string, status DeploymentStatus, message string) ! {
 	if status !in [.succeeded, .failed] {
 		return error('deployment can only finish as succeeded or failed')
 	}
 	results := c.execute("UPDATE deployments SET status = ?, error = ?, finished_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-		WHERE id = ?",
-		[Param(status.str()), Param(message), Param(id)])!
+		WHERE uid = ?",
+		[Param(status.str()), Param(message), Param(uid)])!
 	expect_one_affected(results, 'finish deployment')!
 }
 
-pub fn (c Client) deployments(app_id int) ![]Deployment {
-	rows := c.query('SELECT id, app_id, service_id, image, status, error, created_at, finished_at
-		FROM deployments WHERE app_id = ? ORDER BY id DESC',
-		[Param(app_id)])!
+pub fn (c Client) deployments(app_uid string) ![]Deployment {
+	rows := c.query('SELECT uid, app_uid, service_uid, image, status, error, created_at, finished_at
+		FROM deployments WHERE app_uid = ? ORDER BY rowid DESC',
+		[Param(app_uid)])!
 	mut deployments := []Deployment{cap: rows.values.len}
 	for row in rows.values {
 		deployments << deployment_from_row(row)!
 	}
 	return deployments
-}
-
-fn last_insert_id(results []ExecResult, action string) !int {
-	if results.len != 1 {
-		return error('${action} returned ${results.len} results, expected 1')
-	}
-	return int(results[0].last_insert_id)
 }
 
 fn expect_one_affected(results []ExecResult, action string) ! {
@@ -162,7 +175,7 @@ fn app_from_row(row []json2.Any) !App {
 		return error('app row has ${row.len} columns, expected 5')
 	}
 	return App{
-		id:         row[0].int()
+		uid:        text(row[0])
 		name:       text(row[1])
 		compose:    text(row[2])
 		created_at: text(row[3])
@@ -175,8 +188,8 @@ fn service_from_row(row []json2.Any) !Service {
 		return error('service row has ${row.len} columns, expected 8')
 	}
 	return Service{
-		id:            row[0].int()
-		app_id:        row[1].int()
+		uid:           text(row[0])
+		app_uid:       text(row[1])
 		name:          text(row[2])
 		image:         text(row[3])
 		rolling:       row[4].int() != 0
@@ -191,9 +204,9 @@ fn deployment_from_row(row []json2.Any) !Deployment {
 		return error('deployment row has ${row.len} columns, expected 8')
 	}
 	return Deployment{
-		id:          row[0].int()
-		app_id:      row[1].int()
-		service_id:  row[2].int()
+		uid:         text(row[0])
+		app_uid:     text(row[1])
+		service_uid: text(row[2])
 		image:       text(row[3])
 		status:      deployment_status(text(row[4]))!
 		error:       text(row[5])

@@ -1,0 +1,101 @@
+module db
+
+import strings
+
+const migrations_table = "CREATE TABLE IF NOT EXISTS schema_migrations (
+	version INTEGER PRIMARY KEY,
+	applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+)"
+
+struct Migration {
+	version int
+	name    string
+	source  string
+}
+
+fn migrations() []Migration {
+	return [
+		Migration{
+			version: 1
+			name:    'initial'
+			source:  $embed_file('migrations/0001_initial.sql').to_string()
+		},
+	]
+}
+
+// split_sql_statements splits a migration into statements.
+// It ignores semicolons inside strings and comments.
+fn split_sql_statements(source string) []string {
+	mut statements := []string{}
+	mut current := strings.new_builder(source.len)
+	mut in_string := false
+	mut in_line_comment := false
+	mut in_block_comment := false
+	mut i := 0
+	for i < source.len {
+		ch := source[i]
+		next := if i + 1 < source.len { source[i + 1] } else { u8(0) }
+		if in_line_comment {
+			if ch == `\n` {
+				in_line_comment = false
+				current.write_u8(ch)
+			}
+			i++
+			continue
+		}
+		if in_block_comment {
+			if ch == `*` && next == `/` {
+				in_block_comment = false
+				i += 2
+			} else {
+				i++
+			}
+			continue
+		}
+		if in_string {
+			current.write_u8(ch)
+			if ch == `'` {
+				if next == `'` {
+					current.write_u8(next)
+					i += 2
+					continue
+				}
+				in_string = false
+			}
+			i++
+			continue
+		}
+		if ch == `-` && next == `-` {
+			in_line_comment = true
+			i += 2
+			continue
+		}
+		if ch == `/` && next == `*` {
+			in_block_comment = true
+			i += 2
+			continue
+		}
+		if ch == `'` {
+			in_string = true
+			current.write_u8(ch)
+			i++
+			continue
+		}
+		if ch == `;` {
+			statement := current.str().trim_space()
+			if statement != '' {
+				statements << statement
+			}
+			current = strings.new_builder(source.len)
+			i++
+			continue
+		}
+		current.write_u8(ch)
+		i++
+	}
+	statement := current.str().trim_space()
+	if statement != '' {
+		statements << statement
+	}
+	return statements
+}

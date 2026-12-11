@@ -1,20 +1,28 @@
 # DB
 
 Cairn stores state in rqlite and talks to it over the HTTP API.
-`Client.init()` creates the migration table and applies any pending schema migrations.
+`Client.init()` creates the migration table and applies any pending migrations.
+
+## Migrations
+
+SQL migrations live in `migrations/` and are embedded into the binary.
+Add a numbered `.sql` file and register it in the `migrations()` list in `migrations.v`.
+
+## UIDs
+
+Rows are identified by a UID.
+A UID is 26 characters of Crockford base32, excluding `i`, `l`, `o`, and `u`, giving 128 bits of randomness.
+Generate one with `new_uid()`.
 
 ## Tables
 
-- `apps`: a deployed application and its compose source.
-- `services`: services parsed from an app's compose file.
-- `deployments`: rollout history for a service.
+- `apps`: `uid`, unique `name`, and the compose source.
+- `services`: `uid`, `app_uid`, and a `name` that is not unique.
+- `deployments`: `uid`, `app_uid`, `service_uid`, image, status, and timestamps.
 - `schema_migrations`: applied schema versions.
-
-`apps.name` is unique.
-Service names are unique per app.
-Deployments move from `pending` to `running`, then `succeeded` or `failed`.
 
 ## Tests
 
-`db_test.v` covers request encoding and response parsing.
-`schema_test.v` applies the migrations to an in-memory SQLite database and checks the resulting schema.
+`db_test.v` covers request encoding, response parsing, and row mapping.
+`uid_test.v` checks the UID alphabet, length, and uniqueness.
+`schema_test.v` applies the embedded migrations to an in-memory SQLite database and checks the resulting schema.

@@ -12,9 +12,8 @@ pub:
 
 pub struct ExecResult {
 pub:
-	last_insert_id i64
-	rows_affected  i64
-	error          string
+	rows_affected i64
+	error         string
 }
 
 pub struct Rows {
@@ -41,17 +40,28 @@ pub fn (c Client) init() ! {
 		}
 		applied[row[0].int()] = true
 	}
-	for index, statements in migrations {
-		version := index + 1
-		if applied[version] {
+	migration_list := migrations()
+	mut previous := 0
+	for migration in migration_list {
+		if migration.version <= previous {
+			return error('migration versions must increase: ${migration.version} after ${previous}')
+		}
+		previous = migration.version
+	}
+	for migration in migration_list {
+		if applied[migration.version] {
 			continue
+		}
+		statements := split_sql_statements(migration.source)
+		if statements.len == 0 {
+			return error('migration ${migration.version} (${migration.name}) has no statements')
 		}
 		mut batch := [][]json2.Any{}
 		for query in statements {
 			batch << statement(query, [])
 		}
 		batch << statement('INSERT INTO schema_migrations (version) VALUES (?)', [
-			Param(version),
+			Param(migration.version),
 		])
 		c.execute_batch(batch, true)!
 	}

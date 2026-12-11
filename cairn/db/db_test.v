@@ -14,9 +14,8 @@ fn test_endpoint_adds_transaction_flag() {
 }
 
 fn test_parse_execute_response() {
-	results := parse_execute_response(200, '{"results":[{"last_insert_id":42,"rows_affected":1}]}')!
+	results := parse_execute_response(200, '{"results":[{"rows_affected":1}]}')!
 	assert results.len == 1
-	assert results[0].last_insert_id == 42
 	assert results[0].rows_affected == 1
 }
 
@@ -37,11 +36,11 @@ fn test_parse_error_response() {
 }
 
 fn test_parse_query_response() {
-	rows := parse_query_response(200, '{"results":[{"columns":["id","name"],"types":["integer","text"],"values":[[1,"demo"],[2,"other"]]}]}')!
-	assert rows.columns == ['id', 'name']
-	assert rows.types == ['integer', 'text']
+	rows := parse_query_response(200, '{"results":[{"columns":["uid","name"],"types":["text","text"],"values":[["app1","demo"],["app2","other"]]}]}')!
+	assert rows.columns == ['uid', 'name']
+	assert rows.types == ['text', 'text']
 	assert rows.values.len == 2
-	assert rows.values[0][0].int() == 1
+	assert rows.values[0][0].str() == 'app1'
 	assert rows.values[0][1].str() == 'demo'
 }
 
@@ -57,4 +56,24 @@ fn test_deployment_status_roundtrip() {
 	for status in [DeploymentStatus.pending, .running, .succeeded, .failed] {
 		assert deployment_status(status.str())! == status
 	}
+}
+
+fn test_row_mapping_uses_uids() {
+	app_row := json2.decode[[]json2.Any]('["app1","demo","","2026","2026"]', json2.DecoderOptions{})!
+	app := app_from_row(app_row)!
+	assert app.uid == 'app1'
+	assert app.name == 'demo'
+	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026"]',
+		json2.DecoderOptions{})!
+	service := service_from_row(service_row)!
+	assert service.uid == 'svc1'
+	assert service.app_uid == 'app1'
+	assert service.rolling
+	deployment_row := json2.decode[[]json2.Any]('["dep1","app1","svc1","nginx","succeeded","","2026","2026"]',
+		json2.DecoderOptions{})!
+	deployment := deployment_from_row(deployment_row)!
+	assert deployment.uid == 'dep1'
+	assert deployment.app_uid == 'app1'
+	assert deployment.service_uid == 'svc1'
+	assert deployment.status == .succeeded
 }
