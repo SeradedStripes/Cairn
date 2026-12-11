@@ -31,7 +31,9 @@ jobs:
       - name: Build Cairn
         run: |
           mkdir -p dist
-          v -cc gcc -o dist/cairn cairn/main.v
+          v -cc gcc -cflags -static -o dist/cairn cairn/main.v
+          file dist/cairn | grep -q 'statically linked'
+          file dist/cairn | grep -q 'statically linked'
       - name: Upload Cairn binary
         uses: actions/upload-artifact@v4
         with:
@@ -132,10 +134,12 @@ jobs:
           fi
           test -S /run/containerd/containerd.sock
           sudo nerdctl --address /run/containerd/containerd.sock info
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
       - name: Build integration images
         run: |
-          docker build --platform linux/amd64 -t cairn:ci -f docker/cairn/Dockerfile .
-          docker build --platform linux/amd64 -t cairn-traefik:ci -f docker/traefik/Dockerfile docker/traefik
+          docker buildx build --load --platform linux/amd64 -t cairn:ci -f docker/cairn/Dockerfile .
+          docker buildx build --load --platform linux/amd64 -t cairn-traefik:ci -f docker/traefik/Dockerfile docker/traefik
           docker pull nginx:alpine
           docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn-traefik:ci nginx:alpine
           sudo nerdctl --address /run/containerd/containerd.sock load -i "${RUNNER_TEMP}/cairn-images.tar"

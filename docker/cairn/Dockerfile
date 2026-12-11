@@ -1,12 +1,10 @@
-FROM ubuntu:24.04 AS rqlite
+FROM alpine:3.25.0 AS rqlite
 
 ARG TARGETARCH
 ARG RQLITE_VERSION=10.10.0
-ARG RQLITE_SHA256=e213f94be7a6740f8f2f4375c23e8b2dcf4d92f22aaf4fc9b01ef3cea50358b0
+ARG RQLITE_SHA256=f7491c7f45e67bbfaebae88a96e77e1463346d3688f51ac2f85335525db6cf18
 
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates curl tar \
-	&& rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache ca-certificates curl tar
 
 RUN mkdir -p /tmp/rqlite \
 	&& curl -fsSL -o /tmp/rqlite.tar.gz "https://github.com/rqlite/rqlite/releases/download/v${RQLITE_VERSION}/rqlite-v${RQLITE_VERSION}-linux-${TARGETARCH}.tar.gz" \
@@ -14,11 +12,9 @@ RUN mkdir -p /tmp/rqlite \
 	&& tar -xzf /tmp/rqlite.tar.gz --strip-components=1 -C /tmp/rqlite \
 	&& test -x /tmp/rqlite/rqlited
 
-FROM ubuntu:24.04
+FROM alpine:3.25.0
 
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates curl \
-	&& rm -rf /var/lib/apt/lists/* \
+RUN apk add --no-cache ca-certificates curl libgcc \
 	&& mkdir -p /etc/cairn /var/lib/cairn
 
 COPY dist/cairn /usr/local/bin/cairn
