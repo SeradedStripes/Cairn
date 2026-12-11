@@ -2,6 +2,7 @@ module main
 
 import config
 import containerd
+import db
 
 fn main() {
 	run() or {
@@ -12,6 +13,9 @@ fn main() {
 
 fn run() ! {
 	cfg := config.load()!
+	database := db.new(cfg.rqlite_addr)
+	database.init()!
+	println('database ready')
 	client := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket)
 	println(client.version()!)
 	containers := client.containers()!
