@@ -28,6 +28,8 @@ The first-run administrator account is created through the web setup page on por
 
 Set `CAIRN_VERSION` before running the installer to select a published version instead of `latest`.
 Set `CAIRN_HOST_CONTAINERD_SOCKET`, `CAIRN_HOST_DATA_DIR`, `CAIRN_HOST_CONFIG`, `CNI_BIN_DIR`, `CNI_CONF_DIR`, or `CAIRN_WEB_PORT` to override host paths and ports.
+Set `TRAEFIK_HTTP_PORT` and `TRAEFIK_HTTPS_PORT` to change Traefik's host ports.
+Set `CAIRN_PULL_POLICY=never` only when both images have already been loaded into the host containerd image store.
 The default host CNI paths are `/opt/cni/bin` and `/etc/cni/net.d`.
 Existing Cairn and Traefik config files are preserved by the installer.
 

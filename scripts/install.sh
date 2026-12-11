@@ -22,8 +22,18 @@ cairn_config=${CAIRN_HOST_CONFIG:-/etc/cairn/config.json}
 traefik_config=${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}
 cairn_version=${CAIRN_VERSION:-latest}
 cairn_web_port=${CAIRN_WEB_PORT:-8080}
+cairn_pull_policy=${CAIRN_PULL_POLICY:-always}
+cairn_traefik_http_port=${TRAEFIK_HTTP_PORT:-80}
+cairn_traefik_https_port=${TRAEFIK_HTTPS_PORT:-443}
 cairn_image=${CAIRN_IMAGE:-ghcr.io/seradedstripes/cairn:${cairn_version}}
 traefik_image=${TRAEFIK_IMAGE:-ghcr.io/seradedstripes/cairn-traefik:${cairn_version}}
+case "$cairn_pull_policy" in
+	always | missing | never) ;;
+	*)
+		echo 'cairn installer: CAIRN_PULL_POLICY must be always, missing, or never' >&2
+		exit 1
+		;;
+esac
 
 if [ ! -S "$containerd_socket" ]; then
 	echo "cairn installer: containerd socket not found: ${containerd_socket}" >&2
@@ -80,8 +90,11 @@ export CAIRN_DATA_DIR="$cairn_data_dir"
 export CAIRN_CONFIG="$cairn_config"
 export TRAEFIK_CONFIG="$traefik_config"
 export CAIRN_WEB_PORT="$cairn_web_port"
+export CAIRN_PULL_POLICY="$cairn_pull_policy"
+export TRAEFIK_HTTP_PORT="$cairn_traefik_http_port"
+export TRAEFIK_HTTPS_PORT="$cairn_traefik_https_port"
 export CAIRN_IMAGE="$cairn_image"
 export TRAEFIK_IMAGE="$traefik_image"
 
 nerdctl --address "$containerd_socket" compose --project-name cairn \
-	-f "${project_dir}/deploy/compose.yaml" up -d --pull always
+	-f "${project_dir}/deploy/compose.yaml" up -d --pull "$cairn_pull_policy"

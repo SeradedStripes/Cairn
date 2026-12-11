@@ -1,0 +1,106 @@
+#!/bin/sh
+set -eu
+
+web_addr=${CAIRN_CI_WEB_URL:-http://127.0.0.1:18081}
+traefik_addr=${CAIRN_CI_TRAEFIK_URL:-http://127.0.0.1:18080}
+cookie_file=${RUNNER_TEMP:-/tmp}/cairn-ci-cookies.txt
+headers_file=${RUNNER_TEMP:-/tmp}/cairn-ci-headers.txt
+
+wait_for_setup() {
+	attempt=0
+	while [ "$attempt" -lt 60 ]; do
+		status=$(curl -sS -o /dev/null -w '%{http_code}' "${web_addr}/setup" || true)
+		if [ "$status" = 200 ]; then
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	echo 'cairn integration: web setup page did not become ready' >&2
+	return 1
+}
+
+wait_for_deployment() {
+	app_url=$1
+	attempt=0
+	while [ "$attempt" -lt 120 ]; do
+		body=$(curl -fsS -b "$cookie_file" "${web_addr}${app_url}" || true)
+		if printf '%s' "$body" | grep -q 'status succeeded'; then
+			return 0
+		fi
+		if printf '%s' "$body" | grep -q 'status failed'; then
+			echo 'cairn integration: deployment failed' >&2
+			printf '%s\n' "$body" >&2
+			return 1
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	echo 'cairn integration: deployment did not succeed in time' >&2
+	return 1
+}
+
+wait_for_traefik_route() {
+	attempt=0
+	while [ "$attempt" -lt 30 ]; do
+		body=$(curl -sS -H 'Host: cairn-ci.local' "${traefik_addr}/" || true)
+		if printf '%s' "$body" | grep -q 'Welcome to nginx'; then
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	echo 'cairn integration: Traefik did not route to the candidate' >&2
+	return 1
+}
+
+wait_for_setup
+curl -sS -c "$cookie_file" -b "$cookie_file" -D "$headers_file" -o /dev/null \
+	-X POST "${web_addr}/setup" \
+	--data-urlencode 'username=ciadmin' \
+	--data-urlencode 'password=ci-password-123' \
+	--data-urlencode 'confirm=ci-password-123'
+
+app_compose='services:
+  web:
+    image: nginx:alpine
+    expose:
+      - "80"
+    labels:
+      traefik.http.routers.web.rule: "Host(`cairn-ci.local`)"
+      traefik.http.routers.web.entrypoints: web'
+curl -sS -b "$cookie_file" -D "$headers_file" -o /dev/null \
+	-X POST "${web_addr}/apps" \
+	--data-urlencode 'name=ci-smoke' \
+	--data-urlencode "compose=${app_compose}"
+app_location=$(awk 'tolower($1) == "location:" { gsub("\r", ""); print $2 }' "$headers_file" | tail -n 1)
+app_uid=${app_location##*/}
+if [ "$app_uid" = "$app_location" ] || [ "$app_uid" = '' ]; then
+	echo 'cairn integration: app creation did not redirect to an app' >&2
+	exit 1
+fi
+
+curl -sS -b "$cookie_file" -D "$headers_file" -o /dev/null \
+	-X POST "${web_addr}/apps/${app_uid}/services" \
+	--data-urlencode 'name=web' \
+	--data-urlencode 'image=nginx:alpine' \
+	--data-urlencode 'rolling=1'
+app_page=$(curl -fsS -b "$cookie_file" "${web_addr}/apps/${app_uid}")
+service_path=$(printf '%s' "$app_page" | grep -oE "/apps/${app_uid}/services/[a-z0-9]{26}/deploy" | head -n 1)
+service_uid=$(printf '%s' "$service_path" | sed -E 's#^.*/services/([^/]+)/deploy$#\1#')
+if [ "$service_path" = '' ] || [ "$service_uid" = '' ]; then
+	echo 'cairn integration: service was not rendered on the app page' >&2
+	exit 1
+fi
+
+curl -sS -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
+wait_for_deployment "/apps/${app_uid}"
+wait_for_traefik_route
+
+route_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/traefik/dynamic/cairn-${service_uid}.json"
+if [ ! -s "$route_file" ]; then
+	echo "cairn integration: Traefik route file was not created: ${route_file}" >&2
+	exit 1
+fi
+
+echo 'Cairn containerd and Traefik integration passed.'
