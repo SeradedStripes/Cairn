@@ -1,3 +1,48 @@
 module config
 
-// Loads Cairn configuration and manages feature flags.
+import json
+import os
+
+const default_path = '/etc/cairn/config.json'
+
+pub struct Config {
+pub mut:
+	containerd_socket string          = '/run/containerd/containerd.sock'
+	nerdctl_bin       string          = 'nerdctl'
+	data_dir          string          = '/var/lib/cairn'
+	rqlite_addr       string          = 'http://127.0.0.1:4001'
+	flags             map[string]bool = map[string]bool{}
+}
+
+// load reads the config file, then applies environment overrides.
+// A missing default config file is fine, but a missing file named by CAIRN_CONFIG is an error.
+pub fn load() !Config {
+	path := os.getenv('CAIRN_CONFIG')
+	mut cfg := Config{}
+	if path != '' {
+		if !os.exists(path) {
+			return error('config file not found: ${path}')
+		}
+		cfg = json.decode(Config, os.read_file(path)!)!
+	} else if os.exists(default_path) {
+		cfg = json.decode(Config, os.read_file(default_path)!)!
+	}
+	cfg.containerd_socket = env_or('CAIRN_CONTAINERD_SOCKET', cfg.containerd_socket)
+	cfg.nerdctl_bin = env_or('CAIRN_NERDCTL', cfg.nerdctl_bin)
+	cfg.data_dir = env_or('CAIRN_DATA_DIR', cfg.data_dir)
+	cfg.rqlite_addr = env_or('CAIRN_RQLITE_ADDR', cfg.rqlite_addr)
+	return cfg
+}
+
+// enabled reports whether a feature flag is set.
+pub fn (c Config) enabled(flag string) bool {
+	return c.flags[flag]
+}
+
+fn env_or(name string, fallback string) string {
+	value := os.getenv(name)
+	if value == '' {
+		return fallback
+	}
+	return value
+}

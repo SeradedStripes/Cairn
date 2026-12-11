@@ -1,0 +1,60 @@
+module shell
+
+import os
+import time
+
+pub struct Result {
+pub:
+	stdout    string
+	stderr    string
+	exit_code int
+}
+
+// Script identifies a shell script embedded in the binary.
+pub enum Script {
+	nerdctl_version
+	nerdctl_ps
+}
+
+// run executes an embedded script with the given arguments.
+// The script runs under sh with a clean argument list, and its stdout and stderr are captured separately.
+pub fn run(script Script, args []string) !Result {
+	work_dir := os.join_path(os.temp_dir(), 'cairn-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir(work_dir, mode: 0o700)!
+	defer {
+		os.rmdir_all(work_dir) or {}
+	}
+	stdout_path := os.join_path(work_dir, 'stdout')
+	stderr_path := os.join_path(work_dir, 'stderr')
+	mut command := [quote('/bin/sh'), '-c', quote(source(script)),
+		quote('cairn')]
+	for arg in args {
+		command << quote(arg)
+	}
+	command << '>'
+	command << quote(stdout_path)
+	command << '2>'
+	command << quote(stderr_path)
+	process := os.execute(command.join(' '))
+	stdout := os.read_file(stdout_path) or { '' }
+	mut stderr := os.read_file(stderr_path) or { '' }
+	if process.exit_code != 0 && stderr == '' {
+		stderr = process.output
+	}
+	return Result{
+		stdout:    stdout
+		stderr:    stderr
+		exit_code: process.exit_code
+	}
+}
+
+fn source(script Script) string {
+	return match script {
+		.nerdctl_version { $embed_file('scripts/nerdctl_version.sh').to_string() }
+		.nerdctl_ps { $embed_file('scripts/nerdctl_ps.sh').to_string() }
+	}
+}
+
+fn quote(value string) string {
+	return "'" + value.replace("'", "'\\''") + "'"
+}

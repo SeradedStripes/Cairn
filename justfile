@@ -1,5 +1,8 @@
 run:
-  v run cairn/main.v
+  v -cc gcc run cairn/main.v
 
 build:
-  v cairn/main.v
+  v -cc gcc cairn/main.v
+
+test:
+  v -cc gcc test cairn/
