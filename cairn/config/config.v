@@ -7,13 +7,16 @@ const default_path = '/etc/cairn/config.json'
 
 pub struct Config {
 pub mut:
-	containerd_socket      string          = '/run/containerd/containerd.sock'
-	nerdctl_bin            string          = 'nerdctl'
-	data_dir               string          = '/var/lib/cairn'
-	rqlite_addr            string          = 'http://127.0.0.1:4001'
-	web_addr               string          = ':8080'
-	auth_session_ttl_hours int             = 168
-	flags                  map[string]bool = map[string]bool{}
+	containerd_socket        string = '/run/containerd/containerd.sock'
+	nerdctl_bin              string = 'nerdctl'
+	data_dir                 string = '/var/lib/cairn'
+	rqlite_addr              string = 'http://127.0.0.1:4001'
+	web_addr                 string = ':8080'
+	auth_session_ttl_hours   int    = 168
+	updater_poll_seconds     int    = 5
+	self_update_poll_seconds int    = 21600
+	self_update_manifest_url string
+	flags                    map[string]bool = map[string]bool{}
 }
 
 // load reads the config file, then applies environment overrides.
@@ -35,6 +38,9 @@ pub fn load() !Config {
 	cfg.rqlite_addr = env_or('CAIRN_RQLITE_ADDR', cfg.rqlite_addr)
 	cfg.web_addr = env_or('CAIRN_WEB_ADDR', cfg.web_addr)
 	cfg.auth_session_ttl_hours = env_int_or('CAIRN_AUTH_SESSION_TTL_HOURS', cfg.auth_session_ttl_hours)
+	cfg.updater_poll_seconds = env_int_or('CAIRN_UPDATER_POLL_SECONDS', cfg.updater_poll_seconds)
+	cfg.self_update_poll_seconds = env_int_or('CAIRN_SELF_UPDATE_POLL_SECONDS', cfg.self_update_poll_seconds)
+	cfg.self_update_manifest_url = env_or('CAIRN_SELF_UPDATE_MANIFEST_URL', cfg.self_update_manifest_url)
 	return cfg
 }
 

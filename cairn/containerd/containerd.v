@@ -1,6 +1,7 @@
 module containerd
 
 import shell
+import db
 
 pub struct Client {
 pub:
@@ -55,4 +56,47 @@ pub fn (c Client) containers() ![]Container {
 		}
 	}
 	return containers
+}
+
+// deploy pulls the image and starts a replacement before removing older service containers.
+pub fn (c Client) deploy(service db.Service, deployment db.Deployment) ! {
+	old_containers := shell.run(.nerdctl_service_containers, [
+		c.nerdctl_bin,
+		c.socket,
+		service.uid,
+	])!
+	if old_containers.exit_code != 0 {
+		return error('nerdctl service container lookup failed: ${old_containers.stderr.trim_space()}')
+	}
+	pull := shell.run(.nerdctl_pull, [c.nerdctl_bin, c.socket, deployment.image])!
+	if pull.exit_code != 0 {
+		return error('nerdctl pull failed: ${pull.stderr.trim_space()}')
+	}
+	name := 'cairn-${service.uid}-${deployment.uid}'
+	start := shell.run(.nerdctl_run, [
+		c.nerdctl_bin,
+		c.socket,
+		name,
+		service.uid,
+		deployment.uid,
+		deployment.image,
+	])!
+	if start.exit_code != 0 {
+		return error('nerdctl run failed: ${start.stderr.trim_space()}')
+	}
+	mut old_ids := []string{}
+	for line in old_containers.stdout.split_into_lines() {
+		id := line.trim_space()
+		if id != '' {
+			old_ids << id
+		}
+	}
+	if old_ids.len > 0 {
+		mut args := [c.nerdctl_bin, c.socket]
+		args << old_ids
+		remove := shell.run(.nerdctl_rm, args)!
+		if remove.exit_code != 0 {
+			return error('new container started but old service containers could not be removed: ${remove.stderr.trim_space()}')
+		}
+	}
 }

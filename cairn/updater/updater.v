@@ -1,3 +1,3 @@
 module updater
 
-// Handles automatic Cairn updates and rolling releases.
+// The app and self updaters are implemented in app.v and self.v.

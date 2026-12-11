@@ -56,6 +56,31 @@ fn test_env_overrides_web_and_session_ttl() {
 	assert cfg.auth_session_ttl_hours == 12
 }
 
+fn test_env_overrides_updater_settings() {
+	path := os.join_path(os.temp_dir(), 'cairn-config-updater-test-${os.getpid()}.json')
+	os.write_file(path, '{}')!
+	old_config := os.getenv('CAIRN_CONFIG')
+	old_poll := os.getenv('CAIRN_UPDATER_POLL_SECONDS')
+	old_self_poll := os.getenv('CAIRN_SELF_UPDATE_POLL_SECONDS')
+	old_manifest := os.getenv('CAIRN_SELF_UPDATE_MANIFEST_URL')
+	defer {
+		restore_env('CAIRN_CONFIG', old_config)
+		restore_env('CAIRN_UPDATER_POLL_SECONDS', old_poll)
+		restore_env('CAIRN_SELF_UPDATE_POLL_SECONDS', old_self_poll)
+		restore_env('CAIRN_SELF_UPDATE_MANIFEST_URL', old_manifest)
+		os.rm(path) or {}
+	}
+	os.setenv('CAIRN_CONFIG', path, true)
+	os.setenv('CAIRN_UPDATER_POLL_SECONDS', '9', true)
+	os.setenv('CAIRN_SELF_UPDATE_POLL_SECONDS', '120', true)
+	os.setenv('CAIRN_SELF_UPDATE_MANIFEST_URL', 'https://updates.example.test/latest.json',
+		true)
+	cfg := load()!
+	assert cfg.updater_poll_seconds == 9
+	assert cfg.self_update_poll_seconds == 120
+	assert cfg.self_update_manifest_url == 'https://updates.example.test/latest.json'
+}
+
 fn restore_env(name string, value string) {
 	if value == '' {
 		os.unsetenv(name)

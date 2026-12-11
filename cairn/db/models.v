@@ -133,14 +133,33 @@ pub fn (mut c Client) create_deployment(app_uid string, service_uid string, imag
 	return uid
 }
 
-pub fn (c Client) start_deployment(uid string) ! {
-	results := c.execute("UPDATE deployments SET status = 'running' WHERE uid = ?", [
-		Param(uid),
-	])!
-	expect_one_affected(results, 'start deployment')!
+pub fn (c Client) pending_deployments(limit int) ![]Deployment {
+	if limit <= 0 {
+		return error('limit must be positive')
+	}
+	rows := c.query("SELECT uid, app_uid, service_uid, image, status, error, created_at, finished_at
+		FROM deployments WHERE status = 'pending' ORDER BY rowid LIMIT ?",
+		[Param(limit)])!
+	mut deployments := []Deployment{cap: rows.values.len}
+	for row in rows.values {
+		deployments << deployment_from_row(row)!
+	}
+	return deployments
 }
 
-pub fn (c Client) finish_deployment(uid string, status DeploymentStatus, message string) ! {
+// start_deployment atomically claims a pending deployment for one worker.
+pub fn (mut c Client) start_deployment(uid string) !bool {
+	results := c.execute("UPDATE deployments SET status = 'running' WHERE uid = ? AND status = 'pending'",
+		[
+		Param(uid),
+	])!
+	if results.len != 1 {
+		return error('start deployment returned ${results.len} results, expected 1')
+	}
+	return results[0].rows_affected == 1
+}
+
+pub fn (mut c Client) finish_deployment(uid string, status DeploymentStatus, message string) ! {
 	if status !in [.succeeded, .failed] {
 		return error('deployment can only finish as succeeded or failed')
 	}

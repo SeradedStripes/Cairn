@@ -14,6 +14,9 @@ Environment variables override values from the file.
 | `CAIRN_RQLITE_ADDR` | `rqlite_addr` |
 | `CAIRN_WEB_ADDR` | `web_addr` |
 | `CAIRN_AUTH_SESSION_TTL_HOURS` | `auth_session_ttl_hours` |
+| `CAIRN_UPDATER_POLL_SECONDS` | `updater_poll_seconds` |
+| `CAIRN_SELF_UPDATE_POLL_SECONDS` | `self_update_poll_seconds` |
+| `CAIRN_SELF_UPDATE_MANIFEST_URL` | `self_update_manifest_url` |
 
 Example:
 
@@ -25,9 +28,13 @@ Example:
   "rqlite_addr": "http://127.0.0.1:4001",
   "web_addr": ":8080",
   "auth_session_ttl_hours": 168,
+  "updater_poll_seconds": 5,
+  "self_update_poll_seconds": 21600,
+  "self_update_manifest_url": "",
   "flags": {
     "auth": true,
-    "proxy": true
+    "proxy": true,
+    "self_update": false
   }
 }
 ```
@@ -35,3 +42,8 @@ Example:
 Feature flags are a boolean map.
 Read them with `Config.enabled(name)`.
 An unset flag is disabled.
+
+The app updater runs continuously and checks the DB for pending deployments.
+The self updater requires the `self_update` flag and an HTTPS manifest URL.
+`updater_poll_seconds` controls app deployment polling.
+`self_update_poll_seconds` controls the self-update check interval.
