@@ -12,6 +12,8 @@ Environment variables override values from the file.
 | `CAIRN_NERDCTL` | `nerdctl_bin` |
 | `CAIRN_DATA_DIR` | `data_dir` |
 | `CAIRN_RQLITE_ADDR` | `rqlite_addr` |
+| `CAIRN_WEB_ADDR` | `web_addr` |
+| `CAIRN_AUTH_SESSION_TTL_HOURS` | `auth_session_ttl_hours` |
 
 Example:
 
@@ -21,7 +23,10 @@ Example:
   "nerdctl_bin": "nerdctl",
   "data_dir": "/var/lib/cairn",
   "rqlite_addr": "http://127.0.0.1:4001",
+  "web_addr": ":8080",
+  "auth_session_ttl_hours": 168,
   "flags": {
+    "auth": true,
     "proxy": true
   }
 }

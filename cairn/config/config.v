@@ -7,11 +7,13 @@ const default_path = '/etc/cairn/config.json'
 
 pub struct Config {
 pub mut:
-	containerd_socket string          = '/run/containerd/containerd.sock'
-	nerdctl_bin       string          = 'nerdctl'
-	data_dir          string          = '/var/lib/cairn'
-	rqlite_addr       string          = 'http://127.0.0.1:4001'
-	flags             map[string]bool = map[string]bool{}
+	containerd_socket      string          = '/run/containerd/containerd.sock'
+	nerdctl_bin            string          = 'nerdctl'
+	data_dir               string          = '/var/lib/cairn'
+	rqlite_addr            string          = 'http://127.0.0.1:4001'
+	web_addr               string          = ':8080'
+	auth_session_ttl_hours int             = 168
+	flags                  map[string]bool = map[string]bool{}
 }
 
 // load reads the config file, then applies environment overrides.
@@ -31,6 +33,8 @@ pub fn load() !Config {
 	cfg.nerdctl_bin = env_or('CAIRN_NERDCTL', cfg.nerdctl_bin)
 	cfg.data_dir = env_or('CAIRN_DATA_DIR', cfg.data_dir)
 	cfg.rqlite_addr = env_or('CAIRN_RQLITE_ADDR', cfg.rqlite_addr)
+	cfg.web_addr = env_or('CAIRN_WEB_ADDR', cfg.web_addr)
+	cfg.auth_session_ttl_hours = env_int_or('CAIRN_AUTH_SESSION_TTL_HOURS', cfg.auth_session_ttl_hours)
 	return cfg
 }
 
@@ -45,4 +49,16 @@ fn env_or(name string, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+fn env_int_or(name string, fallback int) int {
+	value := os.getenv(name)
+	if value == '' {
+		return fallback
+	}
+	parsed := value.int()
+	if parsed <= 0 {
+		return fallback
+	}
+	return parsed
 }

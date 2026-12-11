@@ -19,6 +19,8 @@ Generate one with `new_uid()`.
 - `apps`: `uid`, unique `name`, and the compose source.
 - `services`: `uid`, `app_uid`, and a `name` that is not unique.
 - `deployments`: `uid`, `app_uid`, `service_uid`, image, status, and timestamps.
+- `users`: `uid`, team group, unique `username`, bcrypt `password_hash`, and admin flag.
+- `sessions`: SHA-256 `token_hash`, `user_uid`, and expiry.
 - `schema_migrations`: applied schema versions.
 
 ## Tests

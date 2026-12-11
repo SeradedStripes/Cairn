@@ -12,15 +12,21 @@ fn test_migrations_create_schema() {
 	assert table_exists(conn, 'apps')!
 	assert table_exists(conn, 'services')!
 	assert table_exists(conn, 'deployments')!
+	assert table_exists(conn, 'users')!
+	assert table_exists(conn, 'sessions')!
 	assert table_exists(conn, 'schema_migrations')!
 }
 
-fn test_migration_file_is_embedded() {
+fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 1
+	assert list.len == 2
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
+	assert list[1].version == 2
+	assert list[1].name == 'auth'
+	assert list[1].source.contains('CREATE TABLE IF NOT EXISTS users')
+	assert list[1].source.contains('CREATE TABLE IF NOT EXISTS sessions')
 }
 
 fn test_split_sql_statements() {
@@ -55,6 +61,16 @@ fn test_schema_defaults() {
 	assert deployment.vals[0] == 'pending'
 	assert deployment.vals[1] == ''
 	assert deployment.vals[2] == ''
+	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user1', 'admin', 'hash')")!
+	user := conn.exec_one("SELECT team, is_admin, created_at, updated_at FROM users WHERE uid = 'user1'")!
+	assert user.vals[0] == ''
+	assert user.vals[1] == '0'
+	assert user.vals[2] != ''
+	assert user.vals[3] != ''
+	conn.exec("INSERT INTO sessions (token_hash, user_uid, expires_at) VALUES ('hash1', 'user1', '2030-01-01T00:00:00.000Z')")!
+	session := conn.exec_one("SELECT created_at, expires_at FROM sessions WHERE token_hash = 'hash1'")!
+	assert session.vals[0] != ''
+	assert session.vals[1] == '2030-01-01T00:00:00.000Z'
 }
 
 fn test_service_names_are_not_unique() {
@@ -81,6 +97,19 @@ fn test_app_names_are_unique() {
 	conn.exec("INSERT INTO apps (uid, name) VALUES ('app1', 'demo')")!
 	conn.exec("INSERT INTO apps (uid, name) VALUES ('app2', 'demo')")!
 	count := conn.q_int("SELECT count(*) FROM apps WHERE name = 'demo'")!
+	assert count == 1
+}
+
+fn test_usernames_are_unique() {
+	mut conn := sqlite.connect(':memory:')!
+	defer {
+		conn.close() or {}
+	}
+	conn.exec(migrations_table)!
+	apply_migrations(mut conn)!
+	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user1', 'admin', 'hash')")!
+	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user2', 'admin', 'hash')")!
+	count := conn.q_int("SELECT count(*) FROM users WHERE username = 'admin'")!
 	assert count == 1
 }
 

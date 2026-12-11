@@ -20,6 +20,11 @@ fn migrations() []Migration {
 			name:    'initial'
 			source:  $embed_file('migrations/0001_initial.sql').to_string()
 		},
+		Migration{
+			version: 2
+			name:    'auth'
+			source:  $embed_file('migrations/0002_auth.sql').to_string()
+		},
 	]
 }
 

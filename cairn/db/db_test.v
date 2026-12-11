@@ -77,3 +77,20 @@ fn test_row_mapping_uses_uids() {
 	assert deployment.service_uid == 'svc1'
 	assert deployment.status == .succeeded
 }
+
+fn test_user_and_session_row_mapping() {
+	user_row := json2.decode[[]json2.Any]('["user1","team1","admin","bcrypt-hash",1,"2026","2026"]',
+		json2.DecoderOptions{})!
+	user := user_from_row(user_row)!
+	assert user.uid == 'user1'
+	assert user.team == 'team1'
+	assert user.username == 'admin'
+	assert user.password_hash == 'bcrypt-hash'
+	assert user.is_admin
+	session_row := json2.decode[[]json2.Any]('["hash1","user1","2026","2030"]', json2.DecoderOptions{})!
+	session := session_from_row(session_row)!
+	assert session.token_hash == 'hash1'
+	assert session.user_uid == 'user1'
+	assert session.created_at == '2026'
+	assert session.expires_at == '2030'
+}

@@ -36,6 +36,26 @@ fn test_missing_explicit_config_is_error() {
 	assert false, 'expected load to fail'
 }
 
+fn test_env_overrides_web_and_session_ttl() {
+	path := os.join_path(os.temp_dir(), 'cairn-config-auth-test-${os.getpid()}.json')
+	os.write_file(path, '{}')!
+	old_config := os.getenv('CAIRN_CONFIG')
+	old_web := os.getenv('CAIRN_WEB_ADDR')
+	old_ttl := os.getenv('CAIRN_AUTH_SESSION_TTL_HOURS')
+	defer {
+		restore_env('CAIRN_CONFIG', old_config)
+		restore_env('CAIRN_WEB_ADDR', old_web)
+		restore_env('CAIRN_AUTH_SESSION_TTL_HOURS', old_ttl)
+		os.rm(path) or {}
+	}
+	os.setenv('CAIRN_CONFIG', path, true)
+	os.setenv('CAIRN_WEB_ADDR', '127.0.0.1:9090', true)
+	os.setenv('CAIRN_AUTH_SESSION_TTL_HOURS', '12', true)
+	cfg := load()!
+	assert cfg.web_addr == '127.0.0.1:9090'
+	assert cfg.auth_session_ttl_hours == 12
+}
+
 fn restore_env(name string, value string) {
 	if value == '' {
 		os.unsetenv(name)
