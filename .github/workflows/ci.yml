@@ -17,11 +17,16 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+      - name: Cache V installation
+        uses: actions/cache@v4
+        with:
+          path: ~/vlang/vlang_linux_x64
+          key: vlang-${{ runner.os }}-${{ runner.arch }}-0.5.3
       - name: Set up V
-        uses: vlang/setup-v@v1
+        uses: vlang/setup-v@v1.7
         with:
           version: 0.5.3
-          cache: true
+          cache: false
       - name: Verify formatting
         run: v fmt -verify cairn/
       - name: Check shell scripts
