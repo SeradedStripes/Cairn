@@ -7,7 +7,7 @@ ARG RQLITE_SHA256=f7491c7f45e67bbfaebae88a96e77e1463346d3688f51ac2f85335525db6cf
 RUN apk add --no-cache ca-certificates curl tar
 
 RUN mkdir -p /tmp/rqlite \
-	&& curl -fsSL -o /tmp/rqlite.tar.gz "https://github.com/rqlite/rqlite/releases/download/v${RQLITE_VERSION}/rqlite-v${RQLITE_VERSION}-linux-${TARGETARCH}.tar.gz" \
+	&& curl -fsSL -o /tmp/rqlite.tar.gz "https://github.com/rqlite/rqlite/releases/download/v${RQLITE_VERSION}/rqlite-v${RQLITE_VERSION}-linux-${TARGETARCH}-musl.tar.gz" \
 	&& echo "${RQLITE_SHA256}  /tmp/rqlite.tar.gz" | sha256sum -c - \
 	&& tar -xzf /tmp/rqlite.tar.gz --strip-components=1 -C /tmp/rqlite \
 	&& test -x /tmp/rqlite/rqlited
