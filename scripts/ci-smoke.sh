@@ -51,6 +51,8 @@ wait_for_server_update() {
 		if printf '%s' "$body" | grep -q 'Update failed'; then
 			echo 'cairn integration: server update failed' >&2
 			printf '%s\n' "$body" >&2
+			sudo nerdctl --address "${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}" \
+				logs cairn-update-runner >&2 || true
 			return 1
 		fi
 		attempt=$((attempt + 1))
@@ -58,6 +60,8 @@ wait_for_server_update() {
 	done
 	echo "cairn integration: server update did not reach status: ${expected}" >&2
 	printf '%s\n' "$body" >&2
+	sudo nerdctl --address "${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}" \
+		logs cairn-update-runner >&2 || true
 	return 1
 }
 

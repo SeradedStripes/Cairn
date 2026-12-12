@@ -33,6 +33,10 @@ write_state() {
 	mv "$tmp_file" "$state_file"
 }
 
+flatten_error() {
+	printf '%s' "$1" | tr '\n' ' ' | cut -c 1-240
+}
+
 persist_image() {
 	image=$1
 	tmp_file="${state_file}.compose-env-${job_id}"
@@ -66,10 +70,14 @@ wait_for_web() {
 rollback_update() {
 	reason=$1
 	echo "cairn update failed: ${reason}. Restoring the previous image." >&2
-	if ! CAIRN_IMAGE="$rollback_image" "$nerdctl" --address "$socket" compose \
+	if rollback_output=$(CAIRN_IMAGE="$rollback_image" "$nerdctl" --address "$socket" compose \
 		--project-name cairn -f "$compose_file" up \
-		--detach --no-deps --force-recreate --pull never cairn; then
-		write_state failed "$latest_version" 'Update failed, and automatic rollback could not start.'
+		--detach --no-deps --force-recreate --pull never cairn 2>&1); then
+		:
+	else
+		printf '%s\n' "$rollback_output" >&2
+		message=$(flatten_error "$rollback_output")
+		write_state failed "$latest_version" "Automatic rollback could not start: ${message}"
 		exit 1
 	fi
 	if wait_for_web 60; then
@@ -145,10 +153,13 @@ rollback_image="cairn-rollback:${job_id}"
 }
 write_state updating "$latest_version" 'Updating Cairn and its bundled database. Traefik and application containers will remain running.'
 
-if ! CAIRN_IMAGE="$latest_image" "$nerdctl" --address "$socket" compose \
+if update_output=$(CAIRN_IMAGE="$latest_image" "$nerdctl" --address "$socket" compose \
 	--project-name cairn -f "$compose_file" up \
-	--detach --no-deps --force-recreate --pull never cairn; then
-	rollback_update 'the Cairn service could not be recreated'
+	--detach --no-deps --force-recreate --pull never cairn 2>&1); then
+	:
+else
+	printf '%s\n' "$update_output" >&2
+	rollback_update "the Cairn service could not be recreated: $(flatten_error "$update_output")"
 fi
 
 if ! wait_for_web 120; then
