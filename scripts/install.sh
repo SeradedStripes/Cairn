@@ -157,5 +157,31 @@ export TRAEFIK_HTTPS_PORT="$cairn_traefik_https_port"
 export CAIRN_IMAGE="$cairn_image"
 export TRAEFIK_IMAGE="$traefik_image"
 
-nerdctl --address "$containerd_socket" compose --project-name cairn \
-	-f "$cairn_compose_file" up -d --pull "$cairn_pull_policy"
+if [ "$cairn_pull_policy" = always ]; then
+	nerdctl --address "$containerd_socket" compose --project-name cairn \
+		-f "$cairn_compose_file" pull
+fi
+compose_up_pull_policy=$cairn_pull_policy
+if [ "$cairn_pull_policy" = always ]; then
+	compose_up_pull_policy=never
+fi
+
+ensure_service() {
+	service=$1
+	container=$2
+	image=$3
+	current_image_id=$(nerdctl --address "$containerd_socket" inspect \
+		--format '{{.Image}}' "$container" 2>/dev/null || true)
+	target_image_id=$(nerdctl --address "$containerd_socket" image inspect \
+		--format '{{.Id}}' "$image" 2>/dev/null || true)
+	if [ -z "$current_image_id" ] || [ "$current_image_id" != "$target_image_id" ]; then
+		nerdctl --address "$containerd_socket" compose --project-name cairn \
+			-f "$cairn_compose_file" up -d --force-recreate --pull "$compose_up_pull_policy" "$service"
+	else
+		nerdctl --address "$containerd_socket" compose --project-name cairn \
+			-f "$cairn_compose_file" up -d --pull "$compose_up_pull_policy" "$service"
+	fi
+}
+
+ensure_service cairn cairn "$cairn_image"
+ensure_service traefik cairn-traefik "$traefik_image"
