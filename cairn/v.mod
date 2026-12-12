@@ -1,7 +1,7 @@
 Module {
 	name: 'cairn'
 	description: 'simple fleet and singular deployment management'
-	version: '0.0.3'
+	version: '0.0.4'
 	license: 'Apache 2.0'
 	dependencies: []
 }
