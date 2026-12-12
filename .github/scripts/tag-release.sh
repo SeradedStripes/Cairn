@@ -37,4 +37,5 @@ fi
 
 git tag --annotate "$tag" --message "Release ${tag}"
 echo "Created local tag ${tag} at $(git rev-parse --short HEAD)."
-echo "Push it manually when ready: git push origin ${tag}"
+git push origin "refs/tags/${tag}"
+echo "Pushed tag ${tag} to origin."
