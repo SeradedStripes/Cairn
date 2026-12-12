@@ -7,6 +7,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 tag=$1
+remote=main
 case "$tag" in
 	v*) ;;
 	*)
@@ -37,5 +38,5 @@ fi
 
 git tag --annotate "$tag" --message "Release ${tag}"
 echo "Created local tag ${tag} at $(git rev-parse --short HEAD)."
-git push origin "refs/tags/${tag}"
-echo "Pushed tag ${tag} to origin."
+git push "$remote" "refs/tags/${tag}"
+echo "Pushed tag ${tag} to ${remote}."
