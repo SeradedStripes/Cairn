@@ -3,8 +3,11 @@ services:
     image: ${CAIRN_IMAGE}
     container_name: cairn
     restart: unless-stopped
-    ports:
-      - "${CAIRN_WEB_PORT}:8080"
+    network_mode: host
+    pid: host
+    privileged: true
+    environment:
+      CAIRN_WEB_ADDR: ":${CAIRN_WEB_PORT:-8080}"
     volumes:
       - type: bind
         source: ${CONTAINERD_SOCKET}
@@ -17,6 +20,9 @@ services:
         target: /etc/cairn/config.json
         read_only: true
       - type: bind
+        source: ${NERDCTL_DATA_DIR}
+        target: /var/lib/nerdctl
+      - type: bind
         source: ${NERDCTL_BIN}
         target: /usr/local/bin/nerdctl
         read_only: true
@@ -27,8 +33,9 @@ services:
       - type: bind
         source: ${CNI_CONF_DIR}
         target: /etc/cni/net.d
-    networks:
-      - cairn-traefik
+      - type: bind
+        source: ${CNI_DATA_DIR}
+        target: /var/lib/cni
 
   traefik:
     image: ${TRAEFIK_IMAGE}

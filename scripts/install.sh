@@ -17,7 +17,9 @@ containerd_socket=${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.soc
 nerdctl_bin=$(readlink -f "$(command -v nerdctl)")
 cni_bin_dir=${CNI_BIN_DIR:-/opt/cni/bin}
 cni_conf_dir=${CNI_CONF_DIR:-/etc/cni/net.d}
+cni_data_dir=${CNI_DATA_DIR:-/var/lib/cni}
 cairn_data_dir=${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}
+nerdctl_data_dir=${NERDCTL_DATA_DIR:-/var/lib/nerdctl}
 cairn_config=${CAIRN_HOST_CONFIG:-/etc/cairn/config.json}
 traefik_config=${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}
 cairn_version=${CAIRN_VERSION:-latest}
@@ -48,7 +50,7 @@ nerdctl --address "$containerd_socket" info >/dev/null
 nerdctl --address "$containerd_socket" compose version >/dev/null
 
 mkdir -p "$(dirname -- "$cairn_config")" "$(dirname -- "$traefik_config")"
-mkdir -p "${cairn_data_dir}/traefik/dynamic"
+mkdir -p "$nerdctl_data_dir" "$cni_data_dir" "${cairn_data_dir}/traefik/dynamic"
 chmod 0755 "${cairn_data_dir}/traefik" "${cairn_data_dir}/traefik/dynamic"
 
 if [ ! -f "$cairn_config" ]; then
@@ -86,7 +88,9 @@ export CONTAINERD_SOCKET="$containerd_socket"
 export NERDCTL_BIN="$nerdctl_bin"
 export CNI_BIN_DIR="$cni_bin_dir"
 export CNI_CONF_DIR="$cni_conf_dir"
+export CNI_DATA_DIR="$cni_data_dir"
 export CAIRN_DATA_DIR="$cairn_data_dir"
+export NERDCTL_DATA_DIR="$nerdctl_data_dir"
 export CAIRN_CONFIG="$cairn_config"
 export TRAEFIK_CONFIG="$traefik_config"
 export CAIRN_WEB_PORT="$cairn_web_port"

@@ -14,7 +14,7 @@ RUN mkdir -p /tmp/rqlite \
 
 FROM alpine:3.25.0
 
-RUN apk add --no-cache ca-certificates curl libgcc \
+RUN apk add --no-cache ca-certificates curl iptables libgcc \
 	&& mkdir -p /etc/cairn /var/lib/cairn
 
 COPY dist/cairn /usr/local/bin/cairn
@@ -30,4 +30,4 @@ VOLUME ["/var/lib/cairn"]
 ENTRYPOINT ["/usr/local/bin/cairn-entrypoint"]
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=6 \
-	CMD curl -fsS http://127.0.0.1:8080/ >/dev/null || exit 1
+	CMD addr="${CAIRN_WEB_ADDR:-:8080}"; curl -fsS "http://127.0.0.1:${addr#:}/" >/dev/null || exit 1

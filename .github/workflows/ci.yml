@@ -124,17 +124,21 @@ jobs:
           path: dist
       - name: Install nerdctl and CNI plugins
         run: |
-          version=2.4.3
-          archive="nerdctl-${version}-linux-amd64.tar.gz"
-          curl -fsSL "https://github.com/containerd/nerdctl/releases/download/v${version}/${archive}" -o "${RUNNER_TEMP}/${archive}"
-          echo "d1a82bae6efc4f69bc00e891d958ff7b477b51d4b3c07ea257c00f35acfa1ddd  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+          nerdctl_version=2.4.3
+          nerdctl_archive="nerdctl-${nerdctl_version}-linux-amd64.tar.gz"
+          curl -fsSL "https://github.com/containerd/nerdctl/releases/download/v${nerdctl_version}/${nerdctl_archive}" -o "${RUNNER_TEMP}/${nerdctl_archive}"
+          echo "d1a82bae6efc4f69bc00e891d958ff7b477b51d4b3c07ea257c00f35acfa1ddd  ${RUNNER_TEMP}/${nerdctl_archive}" | sha256sum -c -
           mkdir -p "${RUNNER_TEMP}/nerdctl"
-          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/nerdctl" nerdctl
+          tar -xzf "${RUNNER_TEMP}/${nerdctl_archive}" -C "${RUNNER_TEMP}/nerdctl" nerdctl
           sudo install -m 0755 "${RUNNER_TEMP}/nerdctl/nerdctl" /usr/local/bin/nerdctl
-          sudo apt-get update
-          sudo apt-get install -y containernetworking-plugins
-          sudo mkdir -p /opt/cni/bin /etc/cni/net.d
-          for plugin in bridge host-local loopback portmap; do
+          cni_version=1.10.0
+          cni_archive="cni-plugins-linux-amd64-v${cni_version}.tgz"
+          curl -fsSL "https://github.com/containernetworking/plugins/releases/download/v${cni_version}/${cni_archive}" -o "${RUNNER_TEMP}/${cni_archive}"
+          echo "ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853  ${RUNNER_TEMP}/${cni_archive}" | sha256sum -c -
+          sudo rm -rf /opt/cni
+          sudo mkdir -p /opt/cni/bin /etc/cni/net.d /var/lib/cni
+          sudo tar -xzf "${RUNNER_TEMP}/${cni_archive}" -C /opt/cni/bin
+          for plugin in bridge host-local loopback portmap firewall; do
             test -x "/opt/cni/bin/${plugin}"
           done
       - name: Check containerd
@@ -187,3 +191,5 @@ jobs:
           sudo nerdctl --address /run/containerd/containerd.sock ps -a || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn-traefik || true
+          sudo ls -l /opt/cni/bin /etc/cni/net.d /var/lib/cni || true
+          sudo nerdctl --address /run/containerd/containerd.sock exec cairn ls -l /opt/cni/bin /etc/cni/net.d || true
