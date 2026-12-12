@@ -2,6 +2,8 @@ services:
   cairn:
     image: ${CAIRN_IMAGE}
     container_name: cairn
+    entrypoint:
+      - /usr/local/bin/cairn-entrypoint
     restart: unless-stopped
     network_mode: host
     pid: host

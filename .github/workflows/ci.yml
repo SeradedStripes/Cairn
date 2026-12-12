@@ -160,6 +160,18 @@ jobs:
           docker pull nginx:alpine
           docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn:update-ci cairn-traefik:ci nginx:alpine
           sudo nerdctl --address /run/containerd/containerd.sock load -i "${RUNNER_TEMP}/cairn-images.tar"
+          for image in cairn:ci cairn:update-ci; do
+            entrypoint=$(sudo nerdctl --address /run/containerd/containerd.sock image inspect --format '{{.Config.Entrypoint}}' "$image")
+            echo "${image} entrypoint: ${entrypoint}"
+            echo "$entrypoint" | grep -q 'cairn-entrypoint'
+          done
+          for image in cairn:ci cairn:update-ci; do
+            entrypoint=$(sudo nerdctl --address /run/containerd/containerd.sock image inspect --format '{{.Config.Entrypoint}}' "$image")
+            case "$entrypoint" in
+              *cairn-entrypoint*) ;;
+              *) echo "unexpected Cairn image entrypoint for ${image}: ${entrypoint}" >&2; exit 1 ;;
+            esac
+          done
       - name: First-install and rolling-deploy smoke test
         env:
           CAIRN_HOST_CONTAINERD_SOCKET: /run/containerd/containerd.sock
