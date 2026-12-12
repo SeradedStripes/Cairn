@@ -1,42 +1,42 @@
 # Cairn
 
-A simple fleet/singular server deployment management system.
+Cairn is a self-hosted web app for deploying and managing applications on a containerd server.
+It uses `nerdctl` and standard Compose files to run and update applications.
 
-## Overview
+## Status
 
-Cairn will run in containerd, and manager containerd as well. This will be done using nerdctl.  
-Cairn deploys applications using nerdctl via simple shell scripts.
+Cairn is in early development but is production usable for single-server deployments.  
+The core install, app deployment, authentication, and HTTP rolling-update workflows are implemented.
+Expect rough edges and breaking changes while the project matures.
+Multi-server cluster management is not available yet.
 
-Cairn supports zero downtime deployments (configurable) for all apps, it itself does not support it.  
-All infomration is stored in a rqlite db, each instance of Cairn requires one, and it runs in the same container as Cairn itself.  
-Multi cluster support is planned.  
+## What it does
 
-You deploy to Cairn using docker compose files, as nerdctl supports it. In the flags of the compose file you can specify things such as "rrd = true", (in env), which is for rolling release deployments, and much more. The rrd variable is per service in a docker compose file.
+- Manage Compose applications and their services from a web interface.
+- Deploy service images through the host's containerd and nerdctl installation.
+- Perform rolling updates for supported HTTP services through Traefik.
+- Keep Traefik and application containers running independently of Cairn.
 
-Cairn builds in a reverse proxy, traefik, which runs on its own in containerd. Traefik support is mostly automated. 
-Certain things like deploying using udp/53, tcp/53 or udp/123, will require some manual config, but it is minimal and easy to do.  
-A guide for all this will be in docs/GUIDE.md
+Rolling updates require a Traefik router rule and a backend port for the service.
+Other workloads can be deployed without rolling updates.
 
-## Features
+## Install
 
-- **Lightweight & Self-Contained:** Built in V with server-rendered HTML and an embedded `rqlite` database.
-- **Direct `containerd` Orchestration:** Manages containers over the host socket, avoiding heavy daemon overhead.
-- **Docker Compose Native:** Deploy single services or multi-service stacks using standard `compose.yml` files.
-- **Per-Service Zero-Downtime Deployments:** Configure rolling/blue-green swaps per service using simple `environment` flags (such as `RRD=true`), while stateful or background services can restart in place.
-- **Automated Traefik Integration:** Automatically generates and atomically swaps Traefik dynamic routing configs for HTTP/HTTPS services, with straightforward manual configuration support for Layer 4 TCP/UDP workloads (e.g., DNS on `53/tcp` & `53/udp`, NTP on `123/udp`).
-- **Fault-Isolated Architecture:** Traefik and deployed applications run as independent sibling containers in `containerd`, if Cairn restarts or goes offline, running services stay unaffected.
-- **Fleet & Multi-Cluster Ready:** Designed to manage a single server today, built to scale into multi-node and mutli-cluster fleets.
+The host must have Linux amd64, containerd, nerdctl with Compose support, and CNI plugins.
+The installer does not install containerd or nerdctl.
 
-## First install
+Clone the repository and run the installer:
 
-See [deploy/README.md](deploy/README.md) for the GitHub Actions image publishing and first-install flow.
-Cairn's OCI image bundles a single-node rqlite process and expects the host containerd socket and nerdctl installation to be mounted.
+```sh
+sudo ./scripts/install.sh
+```
 
-## Stack/Languages
+The web panel listens on port `8080` by default.
+Open `http://<server-ip>:8080` and create the first administrator through the setup page.
 
-Cairn is written in V, it utilizies embedded shell scripts (.sh files) for all its comamnds that are repeatedly run.  
-Other languages such as php, rust, or assembly may be added in future depending on needs.
+See [deploy/README.md](deploy/README.md) for host setup, image publishing, and installation details.
 
 ## License
 
-Apache 2.0, see [LICENSE.md](LICENSE.md) for more details
+Cairn is licensed under Apache 2.0.
+See [LICENSE.md](LICENSE.md) for details.
