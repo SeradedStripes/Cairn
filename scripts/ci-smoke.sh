@@ -6,6 +6,27 @@ traefik_addr=${CAIRN_CI_TRAEFIK_URL:-http://127.0.0.1:18080}
 cookie_file=${RUNNER_TEMP:-/tmp}/cairn-ci-cookies.txt
 headers_file=${RUNNER_TEMP:-/tmp}/cairn-ci-headers.txt
 
+verify_update_images() {
+	containerd_socket=${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
+	for image in "${CAIRN_IMAGE:-}" "${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}"; do
+		if [ "$image" = '' ]; then
+			continue
+		fi
+		entrypoint=$(sudo nerdctl --address "$containerd_socket" image inspect \
+			--format '{{.Config.Entrypoint}}' "$image")
+		echo "cairn integration: ${image} entrypoint is ${entrypoint}"
+		case "$entrypoint" in
+			*cairn-entrypoint*) ;;
+			*)
+				echo "cairn integration: unexpected Cairn image entrypoint: ${entrypoint}" >&2
+				return 1
+				;;
+		esac
+		sudo nerdctl --address "$containerd_socket" run --rm --pull never --net host \
+			--entrypoint /usr/local/bin/cairn-nerdctl "$image" --version
+	done
+}
+
 wait_for_setup() {
 	attempt=0
 	while [ "$attempt" -lt 60 ]; do
@@ -95,6 +116,7 @@ wait_for_traefik_route() {
 	return 1
 }
 
+verify_update_images
 wait_for_setup
 curl -sS --max-time 10 -c "$cookie_file" -b "$cookie_file" -D "$headers_file" -o /dev/null \
 	-X POST "${web_addr}/setup" \
