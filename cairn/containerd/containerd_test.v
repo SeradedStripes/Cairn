@@ -95,7 +95,7 @@ fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() 
 	assert log.contains('cairn-svc1-dep1')
 	assert log.contains('image: "nginx:2"')
 	route := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.json'))!
-	assert route.contains('http://cairn-svc1-dep1:8080')
+	assert route.contains('http://10.4.0.9:8080')
 }
 
 fn test_rolling_deploy_removes_candidate_if_route_publish_fails() {
@@ -136,10 +136,12 @@ fn test_rolling_deploy_removes_candidate_if_route_publish_fails() {
 }
 
 fn test_inspect_state_reads_health_and_healthcheck_config() {
-	healthy := inspect_state('[{"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Healthcheck":{"Test":["CMD","true"]}}}]')!
+	healthy := inspect_state('[{"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Healthcheck":{"Test":["CMD","true"]}},"NetworkSettings":{"Networks":{"cairn-traefik":{"IPAddress":"10.4.0.9"}}}}]')!
 	assert healthy.status == 'running'
 	assert healthy.has_health
 	assert healthy.health == 'healthy'
+	assert healthy.network_ips['cairn-traefik'] or { '' } == '10.4.0.9'
+	assert healthy.proxy_ip('cairn-traefik', 'candidate')! == '10.4.0.9'
 
 	starting := inspect_state('[{"State":{"Status":"running"},"Config":{"Healthcheck":{"Test":["CMD","true"]}}}]')!
 	assert starting.status == 'running'
@@ -151,6 +153,10 @@ fn test_inspect_state_reads_health_and_healthcheck_config() {
 	assert plain.status == 'running'
 	assert !plain.has_health
 	assert !plain.expects_health
+	assert plain.proxy_ip('cairn-traefik', 'candidate') or {
+		assert err.str().contains('no IPv4 address')
+		''
+	} == ''
 }
 
 fn test_rolling_deploy_removes_candidate_when_healthcheck_fails() {
@@ -221,9 +227,9 @@ exit __EXIT_CODE__
 fn fake_rolling_nerdctl(log_path string, unhealthy bool) !string {
 	path := os.join_path(os.temp_dir(), 'cairn-fake-rolling-${os.getpid()}-${time.now().unix_nano()}.sh')
 	state_json := if unhealthy {
-		'[{"State":{"Status":"running","Health":{"Status":"unhealthy"}},"Config":{"Healthcheck":{"Test":["CMD","false"]}}}]'
+		'[{"State":{"Status":"running","Health":{"Status":"unhealthy"}},"Config":{"Healthcheck":{"Test":["CMD","false"]}},"NetworkSettings":{"Networks":{"cairn-traefik":{"IPAddress":"10.4.0.9"}}}}]'
 	} else {
-		'[{"State":{"Status":"running"},"Config":{}}]'
+		'[{"State":{"Status":"running"},"Config":{},"NetworkSettings":{"Networks":{"cairn-traefik":{"IPAddress":"10.4.0.9"}}}}]'
 	}
 	mut script := r'#!/bin/sh
 set -eu

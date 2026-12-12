@@ -143,11 +143,11 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	}
 	if candidate_deploy {
 		candidate := proxy.candidate_name(service, deployment)
-		c.wait_ready(candidate) or {
+		backend := c.wait_ready(candidate) or {
 			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
 			return err
 		}
-		manager.publish(route, candidate) or {
+		manager.publish(route, backend) or {
 			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
 			return err
 		}
@@ -167,7 +167,8 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 }
 
 // wait_ready blocks until the container is running and, when nerdctl reports health, healthy.
-fn (c Client) wait_ready(name string) ! {
+// It returns the container IPv4 address on the proxy network.
+fn (c Client) wait_ready(name string) !string {
 	deadline := time.now().add(ready_timeout_seconds * time.second)
 	health_deadline := time.now().add(health_status_grace_seconds * time.second)
 	mut last := 'container not found'
@@ -182,13 +183,13 @@ fn (c Client) wait_ready(name string) ! {
 				'running' {
 					if state.has_health {
 						if state.health == 'healthy' {
-							return
+							return state.proxy_ip(c.proxy_network, name)
 						}
 						if state.health == 'unhealthy' {
 							return error('container ${name} failed its healthcheck')
 						}
 					} else if !state.expects_health || time.now() >= health_deadline {
-						return
+						return state.proxy_ip(c.proxy_network, name)
 					}
 				}
 			}
@@ -231,6 +232,15 @@ mut:
 	health         string
 	has_health     bool
 	expects_health bool
+	network_ips    map[string]string
+}
+
+fn (s ReadyState) proxy_ip(network string, name string) !string {
+	ip := s.network_ips[network] or { '' }
+	if ip == '' {
+		return error('container ${name} has no IPv4 address on network ${network}')
+	}
+	return ip
 }
 
 fn inspect_state(output string) !ReadyState {
@@ -241,7 +251,8 @@ fn inspect_state(output string) !ReadyState {
 	container := containers[0].as_map()
 	state := (container['State'] or { return error('nerdctl inspect output has no State') }).as_map()
 	mut result := ReadyState{
-		status: (state['Status'] or { json2.Any('') }).str()
+		status:      (state['Status'] or { json2.Any('') }).str()
+		network_ips: map[string]string{}
 	}
 	if health := state['Health'] {
 		result.has_health = true
@@ -250,6 +261,15 @@ fn inspect_state(output string) !ReadyState {
 	config := (container['Config'] or { json2.null }).as_map()
 	if healthcheck := config['Healthcheck'] {
 		result.expects_health = healthcheck !is json2.Null
+	}
+	if network_settings := container['NetworkSettings'] {
+		networks := (network_settings.as_map()['Networks'] or { json2.null }).as_map()
+		for network, endpoint in networks {
+			ip := (endpoint.as_map()['IPAddress'] or { json2.Any('') }).str()
+			if ip != '' {
+				result.network_ips[network] = ip
+			}
+		}
 	}
 	return result
 }
