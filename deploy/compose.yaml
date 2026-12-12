@@ -8,6 +8,8 @@ services:
     privileged: true
     environment:
       CAIRN_WEB_ADDR: ":${CAIRN_WEB_PORT:-8080}"
+      CAIRN_UPDATE_IMAGE: ${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
+      CAIRN_UPDATE_PULL_POLICY: ${CAIRN_UPDATE_PULL_POLICY:-always}
     volumes:
       - type: bind
         source: ${CONTAINERD_SOCKET}
@@ -19,6 +21,13 @@ services:
         source: ${CAIRN_CONFIG}
         target: /etc/cairn/config.json
         read_only: true
+      - type: bind
+        source: ${CAIRN_COMPOSE_FILE}
+        target: /etc/cairn/compose.yaml
+        read_only: true
+      - type: bind
+        source: ${CAIRN_COMPOSE_ENV}
+        target: /etc/cairn/compose.env
       - type: bind
         source: ${NERDCTL_DATA_DIR}
         target: /var/lib/nerdctl

@@ -28,6 +28,7 @@ sudo ./scripts/install.sh
 
 The installer creates `/etc/cairn/config.json`, a persistent `/var/lib/cairn` directory, and the `cairn-traefik` network when they are missing.
 It starts Cairn and Traefik with `nerdctl compose`.
+It saves the Compose file and resolved install settings under `/etc/cairn` for future Cairn-only image updates.
 Cairn's image starts its bundled single-node rqlite process before starting the Cairn server.
 The rqlite database is persisted under `/var/lib/cairn/rqlite`.
 The first-run administrator account is created through the web setup page on `CAIRN_WEB_PORT`, which defaults to `8080`.

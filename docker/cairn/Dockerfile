@@ -20,8 +20,10 @@ RUN apk add --no-cache ca-certificates curl iptables libgcc \
 COPY dist/cairn /usr/local/bin/cairn
 COPY --from=rqlite /tmp/rqlite/rqlited /usr/local/bin/rqlited
 COPY docker/cairn/entrypoint.sh /usr/local/bin/cairn-entrypoint
+COPY docker/cairn/update-helper.sh /usr/local/bin/cairn-update-helper
 
-RUN chmod 0755 /usr/local/bin/cairn /usr/local/bin/rqlited /usr/local/bin/cairn-entrypoint
+RUN chmod 0755 /usr/local/bin/cairn /usr/local/bin/rqlited /usr/local/bin/cairn-entrypoint \
+	/usr/local/bin/cairn-update-helper
 
 ENV CAIRN_CONFIG=/etc/cairn/config.json
 

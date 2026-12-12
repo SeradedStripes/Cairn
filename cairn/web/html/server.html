@@ -1,0 +1,58 @@
+<h1>Server</h1>
+<p class="meta">Cairn cluster overview.</p>
+
+<section class="server-grid" aria-label="Cairn servers">
+	<article class="server-card">
+		<div class="server-heading">
+			<span class="server-indicator" aria-hidden="true"></span>
+			<div>
+				<p class="server-kicker">Current server</p>
+				<h2>{{server_name}}</h2>
+			</div>
+		</div>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>Version</span>
+				<strong>{{version}}</strong>
+			</div>
+			<div class="server-metric">
+				<span>Uptime</span>
+				<strong>{{uptime}}</strong>
+			</div>
+			<div class="server-metric">
+				<span>CPU average</span>
+				<strong>{{cpu_percent}}</strong>
+			</div>
+			<div class="server-metric">
+				<span>Memory</span>
+				<strong>{{memory_used}}</strong>
+				<small>{{memory_percent}} of host RAM ({{memory_total}} total)</small>
+			</div>
+		</div>
+	</article>
+
+	<article class="server-card update-card">
+		<div>
+			<p class="server-kicker">Software</p>
+			<h2>Cairn updates</h2>
+		</div>
+		<p class="update-message">{{update_message}}</p>
+		<div class="version-row">
+			<span>Current version</span>
+			<strong>{{current_version}}</strong>
+		</div>
+		<div class="version-row">
+			<span>Available version</span>
+			<strong>{{available_version}}</strong>
+		</div>
+		<div class="update-actions">
+			<form class="{{check_form_class}}" method="post" action="/server/check-update">
+				<button type="submit">Check for updates</button>
+			</form>
+			<form class="{{update_form_class}}" method="post" action="/server/update">
+				<button class="update-button" type="submit">Update Cairn</button>
+			</form>
+		</div>
+		<p class="update-note">Updating restarts Cairn and its bundled database. Traefik and application containers stay running.</p>
+	</article>
+</section>

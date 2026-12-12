@@ -226,6 +226,35 @@ fn test_root_requires_login() {
 	assert required_header(resp, .location) == '/login'
 }
 
+fn test_server_page_requires_login() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
+	resp := server.handle(get_request('/server'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/login'
+}
+
+fn test_server_page_displays_current_server_metrics_and_update_controls() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/server'))
+	assert resp.status_code == 200
+	assert resp.body.contains('<h1>Server</h1>')
+	assert resp.body.contains('Current server')
+	assert resp.body.contains('Version')
+	assert resp.body.contains('Uptime')
+	assert resp.body.contains('CPU average')
+	assert resp.body.contains('Memory')
+	assert resp.body.contains('Check for updates')
+	assert resp.body.contains('href="/server" aria-current="page"')
+	assert resp.body.contains('action="/server/check-update"')
+	assert resp.body.contains('class="update-action-hidden" method="post" action="/server/check-update"')
+}
+
+fn test_server_update_action_requires_authentication() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(post_request('/server/check-update', ''))
+	assert resp.status_code == 403
+}
+
 fn test_setup_page_when_no_admin() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(get_request('/setup'))

@@ -2,6 +2,7 @@ module web
 
 import auth
 import db
+import updater
 
 const layout_template = $embed_file('html/layout.html').to_string()
 const nav_template = $embed_file('html/nav.html').to_string()
@@ -10,6 +11,7 @@ const apps_template = $embed_file('html/apps.html').to_string()
 const app_template = $embed_file('html/app.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
+const server_template = $embed_file('html/server.html').to_string()
 const login_template = $embed_file('html/login.html').to_string()
 const setup_template = $embed_file('html/setup.html').to_string()
 const not_found_template = $embed_file('html/not_found.html').to_string()
@@ -54,8 +56,9 @@ fn render_navigation(current string) string {
 	} else {
 		''
 	}
+	server_active := if current == 'server' { 'aria-current="page"' } else { '' }
 	return nav_template.replace('{{apps_active}}', apps_active).replace('{{deployments_active}}',
-		deployments_active)
+		deployments_active).replace('{{server_active}}', server_active)
 }
 
 fn render_account(username string, auth_enabled bool) string {
@@ -113,6 +116,36 @@ fn render_recent_deployments(deployments []db.DeploymentSummary, username string
 	})
 	return render_layout('Deployments', content, render_navigation('deployments'),
 		render_account(username, auth_enabled))
+}
+
+fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username string, auth_enabled bool) string {
+	available_version := if status.available_version == '' { '-' } else { status.available_version }
+	check_form_class := if !auth_enabled || status.status in ['checking', 'updating'] {
+		'update-action-hidden'
+	} else {
+		''
+	}
+	update_form_class := if auth_enabled && status.status == 'available' {
+		''
+	} else {
+		'update-action-hidden'
+	}
+	content := render(server_template, {
+		'server_name':       info.name
+		'version':           info.version
+		'uptime':            info.uptime
+		'cpu_percent':       info.cpu_percent
+		'memory_used':       info.memory_used
+		'memory_total':      info.memory_total
+		'memory_percent':    info.memory_percent
+		'current_version':   status.current_version
+		'available_version': available_version
+		'update_message':    status.message
+		'check_form_class':  check_form_class
+		'update_form_class': update_form_class
+	})
+	return render_layout('Server', content, render_navigation('server'), render_account(username,
+		auth_enabled))
 }
 
 fn render_login(username string, error_message string) string {

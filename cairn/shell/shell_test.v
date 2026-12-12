@@ -25,6 +25,36 @@ fn test_run_captures_stderr_and_exit_code() {
 	assert result.stderr.trim_space() == 'version-bad'
 }
 
+fn test_update_start_runs_helper_in_detached_container_with_shared_mounts() {
+	log_path := os.join_path(os.temp_dir(), 'cairn-update-start-test-${os.getpid()}-${time.now().unix_nano()}.log')
+	fake := os.join_path(os.temp_dir(), 'cairn-fake-update-nerdctl-${os.getpid()}-${time.now().unix_nano()}.sh')
+	defer {
+		os.rm(fake) or {}
+		os.rm(log_path) or {}
+	}
+	os.write_file(fake, '#!/bin/sh\nprintf "%s\\n" "$*" >> "${log_path}"\nif [ "$3" = inspect ]; then printf "false\\n"; fi\n')!
+	os.chmod(fake, 0o755)!
+	result := run(.nerdctl_update_start, [
+		fake,
+		'/tmp/containerd.sock',
+		'ghcr.io/seradedstripes/cairn:v0.0.1',
+		'check',
+		'v0.0.1',
+		'/var/lib/cairn',
+		'8080',
+		'12345',
+		'ghcr.io/seradedstripes/cairn:latest',
+		'always',
+	])!
+	assert result.exit_code == 0
+	log := os.read_file(log_path)!
+	assert log.contains('run --detach')
+	assert log.contains('--volumes-from cairn')
+	assert log.contains('--env CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:latest')
+	assert log.contains('/usr/local/bin/cairn-update-helper')
+	assert log.contains('ghcr.io/seradedstripes/cairn:v0.0.1 check /var/lib/cairn/server-update.state v0.0.1 8080 12345')
+}
+
 fn fake_nerdctl(body string) !string {
 	path := os.join_path(os.temp_dir(), 'cairn-fake-nerdctl-${os.getpid()}-${time.now().unix_nano()}.sh')
 	os.write_file(path, '#!/bin/sh\n${body}')!

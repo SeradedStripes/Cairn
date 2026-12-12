@@ -3,28 +3,44 @@ module web
 import auth
 import db
 import net.http
+import time
+import updater
 
 const recent_deployment_limit = 50
 
 pub struct Server {
 mut:
-	auth         auth.Auth
-	store        Store
-	auth_enabled bool
+	auth            auth.Auth
+	store           Store
+	auth_enabled    bool
+	update_manager  updater.ServerUpdateManager
+	started_at      time.Time
+	start_cpu_ticks u64
 }
 
 pub fn new(auth_service auth.Auth, store Store, auth_enabled bool) Server {
+	return new_with_update_manager(auth_service, store, auth_enabled, updater.ServerUpdateManager{})
+}
+
+pub fn new_with_update_manager(auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager) Server {
 	return Server{
-		auth:         auth_service
-		store:        store
-		auth_enabled: auth_enabled
+		auth:            auth_service
+		store:           store
+		auth_enabled:    auth_enabled
+		update_manager:  update_manager
+		started_at:      time.now()
+		start_cpu_ticks: process_cpu_ticks() or { 0 }
 	}
 }
 
 pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) {
+	run_with_update_manager(addr, auth_service, store, auth_enabled, updater.ServerUpdateManager{})
+}
+
+pub fn run_with_update_manager(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager) {
 	mut server := http.Server{}
 	server.addr = addr
-	server.handler = new(auth_service, store, auth_enabled)
+	server.handler = new_with_update_manager(auth_service, store, auth_enabled, update_manager)
 	server.listen_and_serve()
 }
 
@@ -53,6 +69,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/deployments' {
 					return s.deployments_page(user)
 				}
+				'/server' {
+					return s.server_page(user)
+				}
 				'/apps/new' {
 					return s.new_app_page(user)
 				}
@@ -77,6 +96,12 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				}
 				'/logout' {
 					return s.logout(req)
+				}
+				'/server/check-update' {
+					return s.check_server_update()
+				}
+				'/server/update' {
+					return s.update_server()
 				}
 				'/apps' {
 					return s.create_app(req, user)
@@ -121,6 +146,28 @@ fn (mut s Server) deployments_page(user db.User) http.Response {
 		return internal_error()
 	}
 	return html_response(.ok, render_recent_deployments(deployments, user.username, s.auth_enabled))
+}
+
+fn (s Server) server_page(user db.User) http.Response {
+	info := s.server_info()
+	status := s.update_manager.status()
+	return html_response(.ok, render_server(info, status, user.username, s.auth_enabled))
+}
+
+fn (s Server) check_server_update() http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'server updates require authentication')
+	}
+	s.update_manager.start_check() or { return internal_error() }
+	return redirect('/server')
+}
+
+fn (s Server) update_server() http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'server updates require authentication')
+	}
+	s.update_manager.start_update() or { return internal_error() }
+	return redirect('/server')
 }
 
 fn is_public_path(path string) bool {

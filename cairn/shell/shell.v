@@ -19,6 +19,7 @@ pub enum Script {
 	nerdctl_network_inspect
 	nerdctl_network_create
 	nerdctl_inspect
+	nerdctl_update_start
 	nerdctl_rm
 }
 
@@ -59,6 +60,7 @@ fn source(script Script) string {
 		.nerdctl_network_inspect { $embed_file('scripts/nerdctl_network_inspect.sh').to_string() }
 		.nerdctl_network_create { $embed_file('scripts/nerdctl_network_create.sh').to_string() }
 		.nerdctl_inspect { $embed_file('scripts/nerdctl_inspect.sh').to_string() }
+		.nerdctl_update_start { $embed_file('scripts/nerdctl_update_start.sh').to_string() }
 		.nerdctl_rm { $embed_file('scripts/nerdctl_rm.sh').to_string() }
 	}
 }

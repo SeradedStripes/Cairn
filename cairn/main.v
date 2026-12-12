@@ -32,5 +32,8 @@ fn run() ! {
 		go updater.run_self(cfg.self_update_manifest_url, cfg.self_update_poll_seconds)
 	}
 	auth_service := auth.new(database, cfg.auth_session_ttl_hours)
-	web.run(cfg.web_addr, auth_service, database, cfg.enabled('auth'))
+	update_manager := updater.new_server_update_manager(cfg.nerdctl_bin, cfg.containerd_socket,
+		cfg.data_dir, cfg.web_addr.all_after_last(':'))
+	web.run_with_update_manager(cfg.web_addr, auth_service, database, cfg.enabled('auth'),
+		update_manager)
 }

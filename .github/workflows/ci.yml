@@ -34,7 +34,9 @@ jobs:
       - name: Verify formatting
         run: v fmt -verify cairn/
       - name: Check shell scripts
-        run: sh -n scripts/install.sh scripts/ci-smoke.sh docker/cairn/entrypoint.sh
+        run: sh -n scripts/install.sh scripts/ci-smoke.sh docker/cairn/entrypoint.sh docker/cairn/update-helper.sh cairn/shell/scripts/*.sh
+      - name: Test container update helper
+        run: ./scripts/test-update-helper.sh
       - name: Run tests
         run: v -cc gcc test cairn/
       - name: Build Cairn
@@ -153,9 +155,10 @@ jobs:
       - name: Build integration images
         run: |
           docker buildx build --load --platform linux/amd64 -t cairn:ci -f docker/cairn/Dockerfile .
+          docker buildx build --load --platform linux/amd64 -t cairn:update-ci --label org.opencontainers.image.version=ci-update -f docker/cairn/Dockerfile .
           docker buildx build --load --platform linux/amd64 -t cairn-traefik:ci -f docker/traefik/Dockerfile docker/traefik
           docker pull nginx:alpine
-          docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn-traefik:ci nginx:alpine
+          docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn:update-ci cairn-traefik:ci nginx:alpine
           sudo nerdctl --address /run/containerd/containerd.sock load -i "${RUNNER_TEMP}/cairn-images.tar"
       - name: First-install and rolling-deploy smoke test
         env:
@@ -164,6 +167,8 @@ jobs:
           CAIRN_HOST_CONFIG: ${{ runner.temp }}/cairn-config/config.json
           TRAEFIK_CONFIG: ${{ runner.temp }}/cairn-config/traefik.yml
           CAIRN_IMAGE: cairn:ci
+          CAIRN_UPDATE_IMAGE: cairn:update-ci
+          CAIRN_UPDATE_PULL_POLICY: never
           TRAEFIK_IMAGE: cairn-traefik:ci
           CAIRN_PULL_POLICY: never
           CAIRN_WEB_PORT: "18081"
@@ -178,6 +183,8 @@ jobs:
             CAIRN_HOST_CONFIG="$CAIRN_HOST_CONFIG" \
             TRAEFIK_CONFIG="$TRAEFIK_CONFIG" \
             CAIRN_IMAGE="$CAIRN_IMAGE" \
+            CAIRN_UPDATE_IMAGE="$CAIRN_UPDATE_IMAGE" \
+            CAIRN_UPDATE_PULL_POLICY="$CAIRN_UPDATE_PULL_POLICY" \
             TRAEFIK_IMAGE="$TRAEFIK_IMAGE" \
             CAIRN_PULL_POLICY="$CAIRN_PULL_POLICY" \
             CAIRN_WEB_PORT="$CAIRN_WEB_PORT" \

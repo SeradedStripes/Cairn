@@ -41,3 +41,12 @@ The updater downloads the binary, verifies its SHA-256 checksum, stages it besid
 It then replaces the running process with the updated executable.
 If the process replacement fails, it restores the prior executable.
 The current version is `updater.cairn_version` and must match `cairn/v.mod`.
+
+## Container updater
+
+The Server page checks the public GHCR `latest` image against the image currently running as Cairn.
+The check and update operations run in a detached helper container so the updater remains alive while Cairn is recreated.
+It recreates only the Cairn Compose service and does not touch Traefik or application containers.
+The helper waits for the new Cairn web endpoint to respond and restores the previous image if it does not become ready.
+The installer saves the Compose file and its environment under `/etc/cairn` so updates do not depend on the source checkout.
+Existing installations must run the matching installer once to save these files before using container updates.

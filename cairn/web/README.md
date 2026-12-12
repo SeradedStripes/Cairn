@@ -21,6 +21,9 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 - `POST /apps/<uid>/services`: adds a service to the app.
 - `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
 - `GET /deployments`: recent deployments across all apps.
+- `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
+- `POST /server/check-update`: starts a background check of the configured Cairn image.
+- `POST /server/update`: starts a Cairn-only image update when one is available.
 - `GET /setup`: first-run administrator setup.
 - `POST /setup`: creates the administrator and signs in.
 - `GET /login`: sign-in form.
@@ -41,6 +44,7 @@ State-changing forms rely on the session cookie's `SameSite=Lax` setting for cro
 The web server always runs.
 When `flags.auth` is enabled, all pages except `/login`, `/setup`, and `/style.css` require a session.
 When the flag is disabled, the dashboard and write routes are public and login routes redirect to `/`.
+Server update actions remain disabled unless authentication is enabled.
 Only run without `auth` on a trusted network.
 
 ## Templates

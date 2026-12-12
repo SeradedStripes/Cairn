@@ -40,6 +40,27 @@ wait_for_deployment() {
 	return 1
 }
 
+wait_for_server_update() {
+	expected=$1
+	attempt=0
+	while [ "$attempt" -lt 120 ]; do
+		body=$(curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}/server" 2>/dev/null || true)
+		if printf '%s' "$body" | grep -q "$expected"; then
+			return 0
+		fi
+		if printf '%s' "$body" | grep -q 'Update failed'; then
+			echo 'cairn integration: server update failed' >&2
+			printf '%s\n' "$body" >&2
+			return 1
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	echo "cairn integration: server update did not reach status: ${expected}" >&2
+	printf '%s\n' "$body" >&2
+	return 1
+}
+
 wait_for_traefik_route() {
 	attempt=0
 	response_file="${RUNNER_TEMP:-/tmp}/cairn-ci-traefik-response.txt"
@@ -73,6 +94,13 @@ curl -sS --max-time 10 -c "$cookie_file" -b "$cookie_file" -D "$headers_file" -o
 	--data-urlencode 'username=ciadmin' \
 	--data-urlencode 'password=ci-password-123' \
 	--data-urlencode 'confirm=ci-password-123'
+
+server_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/server")
+if ! printf '%s' "$server_page" | grep -q '<h1>Server</h1>' \
+	|| ! printf '%s' "$server_page" | grep -q 'CPU average'; then
+	echo 'cairn integration: server page did not render its runtime metrics' >&2
+	exit 1
+fi
 
 app_compose='services:
   web:
@@ -115,4 +143,17 @@ if [ ! -s "$route_file" ]; then
 fi
 wait_for_traefik_route
 
-echo 'Cairn containerd and Traefik integration passed.'
+containerd_socket=${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
+traefik_id_before=$(sudo nerdctl --address "$containerd_socket" inspect --format '{{.Id}}' cairn-traefik)
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/server/check-update"
+wait_for_server_update 'A newer Cairn image is available.'
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/server/update"
+wait_for_server_update 'Cairn updated successfully.'
+traefik_id_after=$(sudo nerdctl --address "$containerd_socket" inspect --format '{{.Id}}' cairn-traefik)
+if [ "$traefik_id_before" != "$traefik_id_after" ]; then
+	echo 'cairn integration: Cairn update unexpectedly recreated Traefik' >&2
+	exit 1
+fi
+wait_for_traefik_route
+
+echo 'Cairn server update, containerd, and Traefik integration passed.'

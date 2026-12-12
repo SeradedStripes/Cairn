@@ -31,10 +31,14 @@ cairn_data_dir=${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}
 nerdctl_data_dir=${NERDCTL_DATA_DIR:-/var/lib/nerdctl}
 containerd_root_dir=${CONTAINERD_ROOT_DIR:-/var/lib/containerd}
 cairn_config=${CAIRN_HOST_CONFIG:-/etc/cairn/config.json}
+cairn_compose_file=${CAIRN_COMPOSE_FILE:-/etc/cairn/compose.yaml}
+cairn_compose_env=${CAIRN_COMPOSE_ENV:-/etc/cairn/compose.env}
 traefik_config=${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}
 cairn_version=${CAIRN_VERSION:-latest}
 cairn_web_port=${CAIRN_WEB_PORT:-8080}
 cairn_pull_policy=${CAIRN_PULL_POLICY:-always}
+cairn_update_image=${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
+cairn_update_pull_policy=${CAIRN_UPDATE_PULL_POLICY:-always}
 cairn_traefik_http_port=${TRAEFIK_HTTP_PORT:-80}
 cairn_traefik_https_port=${TRAEFIK_HTTPS_PORT:-443}
 cairn_image=${CAIRN_IMAGE:-ghcr.io/seradedstripes/cairn:${cairn_version}}
@@ -43,6 +47,13 @@ case "$cairn_pull_policy" in
 	always | missing | never) ;;
 	*)
 		echo 'cairn installer: CAIRN_PULL_POLICY must be always, missing, or never' >&2
+		exit 1
+		;;
+esac
+case "$cairn_update_pull_policy" in
+	always | never) ;;
+	*)
+		echo 'cairn installer: CAIRN_UPDATE_PULL_POLICY must be always or never' >&2
 		exit 1
 		;;
 esac
@@ -65,9 +76,34 @@ fi
 nerdctl --address "$containerd_socket" info >/dev/null
 nerdctl --address "$containerd_socket" compose version >/dev/null
 
-mkdir -p "$(dirname -- "$cairn_config")" "$(dirname -- "$traefik_config")"
+mkdir -p "$(dirname -- "$cairn_config")" "$(dirname -- "$cairn_compose_file")" \
+	"$(dirname -- "$cairn_compose_env")" "$(dirname -- "$traefik_config")"
 mkdir -p "$nerdctl_data_dir" "$cni_data_dir" "${cairn_data_dir}/traefik/dynamic"
 chmod 0755 "${cairn_data_dir}/traefik" "${cairn_data_dir}/traefik/dynamic"
+
+cp "${project_dir}/deploy/compose.yaml" "$cairn_compose_file"
+cat > "$cairn_compose_env" <<EOF
+CONTAINERD_SOCKET=${containerd_socket}
+CAIRN_DATA_DIR=${cairn_data_dir}
+CAIRN_CONFIG=${cairn_config}
+CAIRN_COMPOSE_FILE=${cairn_compose_file}
+CAIRN_COMPOSE_ENV=${cairn_compose_env}
+NERDCTL_DATA_DIR=${nerdctl_data_dir}
+CONTAINERD_ROOT_DIR=${containerd_root_dir}
+NERDCTL_BIN=${nerdctl_bin}
+CNI_BIN_DIR=${cni_bin_dir}
+CNI_CONF_DIR=${cni_conf_dir}
+CNI_DATA_DIR=${cni_data_dir}
+CAIRN_WEB_PORT=${cairn_web_port}
+CAIRN_PULL_POLICY=${cairn_pull_policy}
+CAIRN_UPDATE_IMAGE=${cairn_update_image}
+CAIRN_UPDATE_PULL_POLICY=${cairn_update_pull_policy}
+TRAEFIK_HTTP_PORT=${cairn_traefik_http_port}
+TRAEFIK_HTTPS_PORT=${cairn_traefik_https_port}
+CAIRN_IMAGE=${cairn_image}
+TRAEFIK_IMAGE=${traefik_image}
+EOF
+chmod 0600 "$cairn_compose_env"
 
 if [ ! -f "$cairn_config" ]; then
 	cat > "$cairn_config" <<'EOF'
@@ -118,4 +154,4 @@ export CAIRN_IMAGE="$cairn_image"
 export TRAEFIK_IMAGE="$traefik_image"
 
 nerdctl --address "$containerd_socket" compose --project-name cairn \
-	-f "${project_dir}/deploy/compose.yaml" up -d --pull "$cairn_pull_policy"
+	--env-file "$cairn_compose_env" -f "$cairn_compose_file" up -d --pull "$cairn_pull_policy"
