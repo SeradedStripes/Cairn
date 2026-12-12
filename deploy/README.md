@@ -9,12 +9,13 @@ Both GHCR packages must be public so the installer can pull them without registr
 
 ## Host requirements
 
-The host must have containerd, nerdctl with Compose support, and its CNI plugin/config directories.
+The host must have containerd, nerdctl with Compose support, and the CNI plugin binaries.
 Use the static nerdctl release binary because the Alpine-based Cairn image runs the host nerdctl binary directly.
 The installer does not install or configure containerd.
 It mounts the containerd socket, nerdctl binary, nerdctl data root, containerd root, and CNI directories into Cairn so its app updater can deploy sibling containers.
 Cairn mounts the containerd root read-only so nerdctl can read image snapshot layers while creating containers.
 Cairn runs with host networking, the host PID namespace, and privileged mode because nerdctl executes CNI plugins against the host network namespace.
+The installer creates the CNI config directory when missing.
 Cairn needs write access to the CNI config directory because it creates stable per-app networks.
 
 ## Install
@@ -35,7 +36,8 @@ Set `CAIRN_VERSION` before running the installer to select a published version i
 Set `CAIRN_HOST_CONTAINERD_SOCKET`, `CAIRN_HOST_DATA_DIR`, `CAIRN_HOST_CONFIG`, `NERDCTL_DATA_DIR`, `CONTAINERD_ROOT_DIR`, `CNI_BIN_DIR`, `CNI_CONF_DIR`, `CNI_DATA_DIR`, or `CAIRN_WEB_PORT` to override host paths and ports.
 Set `TRAEFIK_HTTP_PORT` and `TRAEFIK_HTTPS_PORT` to change Traefik's host ports.
 Set `CAIRN_PULL_POLICY=never` only when both images have already been loaded into the host containerd image store.
-The default host CNI paths are `/opt/cni/bin` and `/etc/cni/net.d`.
+The installer detects CNI plugins in `/opt/cni/bin` or Alpine's `/usr/libexec/cni`.
+The default CNI config path is `/etc/cni/net.d`.
 Existing Cairn and Traefik config files are preserved by the installer.
 
 ## Traefik configuration

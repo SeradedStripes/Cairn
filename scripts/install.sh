@@ -15,7 +15,16 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 project_dir=$(CDPATH= cd -- "${script_dir}/.." && pwd)
 containerd_socket=${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
 nerdctl_bin=$(readlink -f "$(command -v nerdctl)")
-cni_bin_dir=${CNI_BIN_DIR:-/opt/cni/bin}
+cni_bin_dir=${CNI_BIN_DIR:-}
+if [ -z "$cni_bin_dir" ]; then
+	if [ -x /opt/cni/bin/bridge ]; then
+		cni_bin_dir=/opt/cni/bin
+	elif [ -x /usr/libexec/cni/bridge ]; then
+		cni_bin_dir=/usr/libexec/cni
+	else
+		cni_bin_dir=/opt/cni/bin
+	fi
+fi
 cni_conf_dir=${CNI_CONF_DIR:-/etc/cni/net.d}
 cni_data_dir=${CNI_DATA_DIR:-/var/lib/cni}
 cairn_data_dir=${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}
@@ -42,6 +51,7 @@ if [ ! -S "$containerd_socket" ]; then
 	echo "cairn installer: containerd socket not found: ${containerd_socket}" >&2
 	exit 1
 fi
+mkdir -p "$cni_conf_dir"
 if [ ! -d "$cni_bin_dir" ] || [ ! -d "$cni_conf_dir" ]; then
 	echo 'cairn installer: nerdctl CNI plugin and config directories are required' >&2
 	echo 'Set CNI_BIN_DIR and CNI_CONF_DIR to their host paths.' >&2
