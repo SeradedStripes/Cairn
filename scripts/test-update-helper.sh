@@ -96,6 +96,10 @@ if grep -q 'compose .* up .*traefik' "$FAKE_NERDCTL_LOG"; then
 	echo 'Cairn update helper unexpectedly targeted Traefik' >&2
 	exit 1
 fi
+if grep -q 'compose .*no-deps' "$FAKE_NERDCTL_LOG"; then
+	echo 'Cairn update helper used an unsupported Compose flag' >&2
+	exit 1
+fi
 if grep -q 'compose .*--env-file' "$FAKE_NERDCTL_LOG"; then
 	echo 'Cairn update helper passed Compose interpolation variables into the container' >&2
 	exit 1

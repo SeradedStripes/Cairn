@@ -72,7 +72,7 @@ rollback_update() {
 	echo "cairn update failed: ${reason}. Restoring the previous image." >&2
 	if rollback_output=$(CAIRN_IMAGE="$rollback_image" "$nerdctl" --address "$socket" compose \
 		--project-name cairn -f "$compose_file" up \
-		--detach --no-deps --force-recreate --pull never cairn 2>&1); then
+		--detach --force-recreate --pull never cairn 2>&1); then
 		:
 	else
 		printf '%s\n' "$rollback_output" >&2
@@ -155,7 +155,7 @@ write_state updating "$latest_version" 'Updating Cairn and its bundled database.
 
 if update_output=$(CAIRN_IMAGE="$latest_image" "$nerdctl" --address "$socket" compose \
 	--project-name cairn -f "$compose_file" up \
-	--detach --no-deps --force-recreate --pull never cairn 2>&1); then
+	--detach --force-recreate --pull never cairn 2>&1); then
 	:
 else
 	printf '%s\n' "$update_output" >&2
