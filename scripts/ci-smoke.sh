@@ -59,7 +59,7 @@ wait_for_traefik_route() {
 	cat "$response_file" >&2 || true
 	echo 'cairn integration: published Traefik route:' >&2
 	cat "$route_file" >&2 || true
-	backend_url=$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' "$route_file" 2>/dev/null || true)
+	backend_url=$(sed -n 's/.*"url": "\([^"]*\)".*/\1/p' "$route_file" 2>/dev/null || true)
 	if [ -n "$backend_url" ]; then
 		echo "cairn integration: probing backend ${backend_url}" >&2
 		curl -sS --max-time 5 -w '\nHTTP %{http_code}\n' "${backend_url}/" >&2 || true
@@ -108,7 +108,7 @@ fi
 
 curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
 wait_for_deployment "/apps/${app_uid}"
-route_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/traefik/dynamic/cairn-${service_uid}.json"
+route_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/traefik/dynamic/cairn-${service_uid}.yaml"
 if [ ! -s "$route_file" ]; then
 	echo "cairn integration: Traefik route file was not created: ${route_file}" >&2
 	exit 1

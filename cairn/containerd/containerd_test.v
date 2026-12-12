@@ -94,7 +94,7 @@ fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() 
 	assert log.contains('--no-deps --pull always')
 	assert log.contains('cairn-svc1-dep1')
 	assert log.contains('image: "nginx:2"')
-	route := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.json'))!
+	route := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))!
 	assert route.contains('http://10.4.0.9:8080')
 }
 

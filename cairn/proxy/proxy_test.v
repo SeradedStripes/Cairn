@@ -116,10 +116,12 @@ fn test_publish_atomically_writes_traefik_dynamic_config() {
 	}
 	manager.publish(route, 'cairn-svc1-dep1')!
 	manager.publish(route, 'cairn-svc1-dep2')!
-	content := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.json'))!
+	content := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))!
+	config_doc := yaml.parse_text(content)!
 	assert content.contains('Host(`example.test`)')
 	assert content.contains('https://cairn-svc1-dep2:8080')
 	assert !content.contains('https://cairn-svc1-dep1:8080')
 	assert content.contains('websecure')
-	assert content.contains('"tls":{}')
+	assert config_doc.value('http.routers.cairn-svc1.rule').string() == 'Host(`example.test`)'
+	assert config_doc.value('http.routers.cairn-svc1.tls').as_map().len == 0
 }

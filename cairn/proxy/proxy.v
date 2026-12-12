@@ -122,47 +122,47 @@ pub fn (m Manager) publish(route Route, backend string) ! {
 	os.mkdir_all(m.dynamic_dir, mode: 0o755)!
 	router_id := 'cairn-${route.uid}'
 	backend_id := 'cairn-${route.uid}'
-	mut router := map[string]json2.Any{}
-	router['rule'] = json2.Any(route.rule)
-	router['service'] = json2.Any(backend_id)
-	mut entrypoints := []json2.Any{}
+	mut router := map[string]yaml.Any{}
+	router['rule'] = yaml.Any(route.rule)
+	router['service'] = yaml.Any(backend_id)
+	mut entrypoints := []yaml.Any{}
 	for entrypoint in route.entrypoints {
-		entrypoints << json2.Any(entrypoint)
+		entrypoints << yaml.Any(entrypoint)
 	}
-	router['entryPoints'] = json2.Any(entrypoints)
+	router['entryPoints'] = yaml.Any(entrypoints)
 	if route.middlewares.len > 0 {
-		mut middlewares := []json2.Any{}
+		mut middlewares := []yaml.Any{}
 		for middleware in route.middlewares {
-			middlewares << json2.Any(middleware)
+			middlewares << yaml.Any(middleware)
 		}
-		router['middlewares'] = json2.Any(middlewares)
+		router['middlewares'] = yaml.Any(middlewares)
 	}
 	if route.tls {
-		mut tls_config := map[string]json2.Any{}
+		mut tls_config := map[string]yaml.Any{}
 		if route.tls_resolver != '' {
-			tls_config['certResolver'] = json2.Any(route.tls_resolver)
+			tls_config['certResolver'] = yaml.Any(route.tls_resolver)
 		}
-		router['tls'] = json2.Any(tls_config)
+		router['tls'] = yaml.Any(tls_config)
 	}
-	mut servers := []json2.Any{}
-	servers << json2.Any({
-		'url': json2.Any('${route.scheme}://${backend}:${route.port}')
+	mut servers := []yaml.Any{}
+	servers << yaml.Any({
+		'url': yaml.Any('${route.scheme}://${backend}:${route.port}')
 	})
-	mut load_balancer := map[string]json2.Any{}
-	load_balancer['servers'] = json2.Any(servers)
-	mut backend_config := map[string]json2.Any{}
-	backend_config['loadBalancer'] = json2.Any(load_balancer)
-	mut routers := map[string]json2.Any{}
-	routers[router_id] = json2.Any(router)
-	mut services := map[string]json2.Any{}
-	services[backend_id] = json2.Any(backend_config)
-	mut http_config := map[string]json2.Any{}
-	http_config['routers'] = json2.Any(routers)
-	http_config['services'] = json2.Any(services)
-	content := json2.encode({
-		'http': json2.Any(http_config)
-	}, json2.EncoderOptions{})
-	path := os.join_path(m.dynamic_dir, '${router_id}.json')
+	mut load_balancer := map[string]yaml.Any{}
+	load_balancer['servers'] = yaml.Any(servers)
+	mut backend_config := map[string]yaml.Any{}
+	backend_config['loadBalancer'] = yaml.Any(load_balancer)
+	mut routers := map[string]yaml.Any{}
+	routers[router_id] = yaml.Any(router)
+	mut services := map[string]yaml.Any{}
+	services[backend_id] = yaml.Any(backend_config)
+	mut http_config := map[string]yaml.Any{}
+	http_config['routers'] = yaml.Any(routers)
+	http_config['services'] = yaml.Any(services)
+	content := yaml.Any({
+		'http': yaml.Any(http_config)
+	}).to_yaml()
+	path := os.join_path(m.dynamic_dir, '${router_id}.yaml')
 	tmp_path := '${path}.new-${os.getpid()}'
 	defer {
 		os.rm(tmp_path) or {}
