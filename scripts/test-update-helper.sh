@@ -24,18 +24,6 @@ set -eu
 
 args=$*
 printf '%s | %s\n' "${CAIRN_IMAGE:-}" "$args" >> "$FAKE_NERDCTL_LOG"
-env_file=''
-previous=''
-for argument in "$@"; do
-	if [ "$previous" = env-file ]; then
-		env_file=$argument
-	fi
-	if [ "$argument" = --env-file ]; then
-		previous=env-file
-	else
-		previous=''
-	fi
-done
 case "$args" in
 	*'inspect --format {{.Image}} cairn'*)
 		printf 'sha256:old\n'
@@ -52,8 +40,7 @@ case "$args" in
 	*' pull cairn'*)
 		;;
 	*' compose '*up*)
-		image=$(sed -n 's/^CAIRN_IMAGE=//p' "$env_file")
-		printf '%s' "$image" > "$FAKE_CURRENT_IMAGE"
+		printf '%s' "$CAIRN_IMAGE" > "$FAKE_CURRENT_IMAGE"
 		;;
 	*'tag sha256:old '*)
 		;;
@@ -107,6 +94,10 @@ grep -q '^CAIRN_IMAGE=ghcr.io/seradedstripes/cairn:latest$' "${tmp_dir}/etc/cair
 grep -q 'force-recreate.*cairn' "$FAKE_NERDCTL_LOG"
 if grep -q 'compose .* up .*traefik' "$FAKE_NERDCTL_LOG"; then
 	echo 'Cairn update helper unexpectedly targeted Traefik' >&2
+	exit 1
+fi
+if grep -q 'compose .*--env-file' "$FAKE_NERDCTL_LOG"; then
+	echo 'Cairn update helper passed Compose interpolation variables into the container' >&2
 	exit 1
 fi
 
