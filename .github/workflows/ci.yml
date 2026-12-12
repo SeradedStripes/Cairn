@@ -198,5 +198,6 @@ jobs:
           sudo nerdctl --address /run/containerd/containerd.sock ps -a || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn-traefik || true
+          sudo nerdctl --address /run/containerd/containerd.sock logs cairn-update-runner || true
           sudo ls -l /opt/cni/bin /etc/cni/net.d /var/lib/cni || true
           sudo nerdctl --address /run/containerd/containerd.sock exec cairn ls -l /opt/cni/bin /etc/cni/net.d || true
