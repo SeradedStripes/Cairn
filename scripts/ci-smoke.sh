@@ -42,8 +42,12 @@ wait_for_deployment() {
 
 wait_for_traefik_route() {
 	attempt=0
+	response_file="${RUNNER_TEMP:-/tmp}/cairn-ci-traefik-response.txt"
+	last_status=''
 	while [ "$attempt" -lt 30 ]; do
-		body=$(curl -sS --max-time 5 -H 'Host: cairn-ci.local' "${traefik_addr}/" || true)
+		last_status=$(curl -sS --max-time 5 -o "$response_file" -w '%{http_code}' \
+			-H 'Host: cairn-ci.local' "${traefik_addr}/" || true)
+		body=$(cat "$response_file" 2>/dev/null || true)
 		if printf '%s' "$body" | grep -q 'Welcome to nginx'; then
 			return 0
 		fi
@@ -51,6 +55,15 @@ wait_for_traefik_route() {
 		sleep 1
 	done
 	echo 'cairn integration: Traefik did not route to the candidate' >&2
+	echo "cairn integration: Traefik returned HTTP ${last_status}" >&2
+	cat "$response_file" >&2 || true
+	echo 'cairn integration: published Traefik route:' >&2
+	cat "$route_file" >&2 || true
+	backend_url=$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' "$route_file" 2>/dev/null || true)
+	if [ -n "$backend_url" ]; then
+		echo "cairn integration: probing backend ${backend_url}" >&2
+		curl -sS --max-time 5 -w '\nHTTP %{http_code}\n' "${backend_url}/" >&2 || true
+	fi
 	return 1
 }
 
@@ -95,12 +108,11 @@ fi
 
 curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
 wait_for_deployment "/apps/${app_uid}"
-wait_for_traefik_route
-
 route_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/traefik/dynamic/cairn-${service_uid}.json"
 if [ ! -s "$route_file" ]; then
 	echo "cairn integration: Traefik route file was not created: ${route_file}" >&2
 	exit 1
 fi
+wait_for_traefik_route
 
 echo 'Cairn containerd and Traefik integration passed.'
