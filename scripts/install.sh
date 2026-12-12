@@ -20,6 +20,7 @@ cni_conf_dir=${CNI_CONF_DIR:-/etc/cni/net.d}
 cni_data_dir=${CNI_DATA_DIR:-/var/lib/cni}
 cairn_data_dir=${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}
 nerdctl_data_dir=${NERDCTL_DATA_DIR:-/var/lib/nerdctl}
+containerd_root_dir=${CONTAINERD_ROOT_DIR:-/var/lib/containerd}
 cairn_config=${CAIRN_HOST_CONFIG:-/etc/cairn/config.json}
 traefik_config=${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}
 cairn_version=${CAIRN_VERSION:-latest}
@@ -44,6 +45,11 @@ fi
 if [ ! -d "$cni_bin_dir" ] || [ ! -d "$cni_conf_dir" ]; then
 	echo 'cairn installer: nerdctl CNI plugin and config directories are required' >&2
 	echo 'Set CNI_BIN_DIR and CNI_CONF_DIR to their host paths.' >&2
+	exit 1
+fi
+if [ ! -d "$containerd_root_dir" ]; then
+	echo "cairn installer: containerd root directory not found: ${containerd_root_dir}" >&2
+	echo 'Set CONTAINERD_ROOT_DIR to the host containerd root.' >&2
 	exit 1
 fi
 nerdctl --address "$containerd_socket" info >/dev/null
@@ -91,6 +97,7 @@ export CNI_CONF_DIR="$cni_conf_dir"
 export CNI_DATA_DIR="$cni_data_dir"
 export CAIRN_DATA_DIR="$cairn_data_dir"
 export NERDCTL_DATA_DIR="$nerdctl_data_dir"
+export CONTAINERD_ROOT_DIR="$containerd_root_dir"
 export CAIRN_CONFIG="$cairn_config"
 export TRAEFIK_CONFIG="$traefik_config"
 export CAIRN_WEB_PORT="$cairn_web_port"

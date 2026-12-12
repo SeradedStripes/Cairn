@@ -23,6 +23,10 @@ services:
         source: ${NERDCTL_DATA_DIR}
         target: /var/lib/nerdctl
       - type: bind
+        source: ${CONTAINERD_ROOT_DIR}
+        target: /var/lib/containerd
+        read_only: true
+      - type: bind
         source: ${NERDCTL_BIN}
         target: /usr/local/bin/nerdctl
         read_only: true
