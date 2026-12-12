@@ -132,7 +132,7 @@ fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username st
 	}
 	content := render(server_template, {
 		'server_name':       info.name
-		'version':           info.version
+		'version':           status.current_version
 		'uptime':            info.uptime
 		'cpu_percent':       info.cpu_percent
 		'memory_used':       info.memory_used

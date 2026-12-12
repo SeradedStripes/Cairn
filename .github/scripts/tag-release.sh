@@ -47,9 +47,16 @@ fi
 
 version=${tag#v}
 version_file=cairn/v.mod
+updater_version_file=cairn/updater/self.v
 current_version=$(sed -n "s/^[[:space:]]*version: '\\([^']*\\)'/\\1/p" "$version_file")
 if ! printf '%s\n' "$current_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
 	echo "could not read version from ${version_file}" >&2
+	exit 1
+fi
+updater_version=$(sed -n "s/^[[:space:]]*pub const cairn_version = '\\([^']*\\)'/\\1/p" \
+	"$updater_version_file")
+if [ "$updater_version" != "$current_version" ]; then
+	echo "version mismatch: ${version_file} is ${current_version}, but ${updater_version_file} is ${updater_version}" >&2
 	exit 1
 fi
 if ! awk -F. -v current="$current_version" -v target="$version" '
@@ -68,17 +75,26 @@ if ! awk -F. -v current="$current_version" -v target="$version" '
 fi
 
 tmp_file="${version_file}.new-$$"
-trap 'rm -f "$tmp_file"' EXIT INT TERM
+updater_tmp_file="${updater_version_file}.new-$$"
+trap 'rm -f "$tmp_file" "$updater_tmp_file"' EXIT INT TERM
 sed -E "s/^([[:space:]]*version:[[:space:]]*)'[^']*'/\\1'${version}'/" "$version_file" > "$tmp_file"
 if ! grep -q "^[[:space:]]*version: '${version}'$" "$tmp_file"; then
 	echo "could not update the module version in ${version_file}" >&2
 	exit 1
 fi
+sed -E "s/^([[:space:]]*pub const cairn_version = )'[^']*'/\\1'${version}'/" \
+	"$updater_version_file" > "$updater_tmp_file"
+if ! grep -q "^pub const cairn_version = '${version}'$" "$updater_tmp_file"; then
+	echo "could not update the runtime version in ${updater_version_file}" >&2
+	exit 1
+fi
 chmod --reference="$version_file" "$tmp_file" 2>/dev/null || chmod 0644 "$tmp_file"
+chmod --reference="$updater_version_file" "$updater_tmp_file" 2>/dev/null || chmod 0644 "$updater_tmp_file"
 mv "$tmp_file" "$version_file"
+mv "$updater_tmp_file" "$updater_version_file"
 trap - EXIT INT TERM
 
-git add "$version_file"
+git add "$version_file" "$updater_version_file"
 git commit -m "Bump version to ${version}"
 git tag --annotate "$tag" --message "Release ${tag}"
 git push --atomic "$remote" "HEAD:refs/heads/${branch}" "refs/tags/${tag}"

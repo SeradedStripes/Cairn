@@ -2,6 +2,7 @@ module updater
 
 import os
 import time
+import x.json2
 
 fn test_server_update_manager_defaults_to_not_checked() {
 	data_dir := os.join_path(os.temp_dir(), 'cairn-server-update-test-${os.getpid()}-${time.now().unix_nano()}')
@@ -30,4 +31,14 @@ fn test_server_update_manager_reads_helper_status() {
 	assert status.current_version == cairn_version
 	assert status.available_version == 'v0.0.2'
 	assert status.message == 'A newer Cairn image is available.'
+}
+
+fn test_image_version_uses_oci_label_and_fallback() {
+	config := {
+		'Labels': json2.Any({
+			'org.opencontainers.image.version': json2.Any('v0.0.2')
+		})
+	}
+	assert image_version(config, 'fallback') == 'v0.0.2'
+	assert image_version({}, 'fallback') == 'fallback'
 }

@@ -37,7 +37,7 @@ pub fn new_server_update_manager(nerdctl_bin string, socket string, data_dir str
 }
 
 pub fn (m ServerUpdateManager) status() ServerUpdateStatus {
-	current_version := if m.current_version == '' { cairn_version } else { m.current_version }
+	current_version := m.running_version()
 	path := os.join_path(m.data_dir, 'server-update.state')
 	lines := os.read_lines(path) or {
 		return ServerUpdateStatus{
@@ -83,13 +83,14 @@ fn (m ServerUpdateManager) start(action string) ! {
 	if image == '' {
 		return error('could not determine the current Cairn image')
 	}
+	current_version := image_version(config, m.current_version)
 	job_id := time.now().unix_nano().str()
 	started := shell.run(.nerdctl_update_start, [
 		m.nerdctl_bin,
 		m.socket,
 		image,
 		action,
-		m.current_version,
+		current_version,
 		m.data_dir,
 		m.web_port,
 		job_id,
@@ -99,6 +100,34 @@ fn (m ServerUpdateManager) start(action string) ! {
 	if started.exit_code != 0 {
 		return error('could not start the Cairn update helper: ${started.stderr.trim_space()}')
 	}
+}
+
+fn (m ServerUpdateManager) running_version() string {
+	fallback := if m.current_version == '' { cairn_version } else { m.current_version }
+	if m.nerdctl_bin == '' || m.socket == '' {
+		return fallback
+	}
+	result := shell.run(.nerdctl_inspect, [m.nerdctl_bin, m.socket, 'cairn']) or { return fallback }
+	if result.exit_code != 0 {
+		return fallback
+	}
+	containers := json2.decode[[]json2.Any](result.stdout, json2.DecoderOptions{}) or {
+		return fallback
+	}
+	if containers.len == 0 {
+		return fallback
+	}
+	config := (containers[0].as_map()['Config'] or { json2.null }).as_map()
+	return image_version(config, fallback)
+}
+
+fn image_version(config map[string]json2.Any, fallback string) string {
+	labels := (config['Labels'] or { json2.null }).as_map()
+	version := (labels['org.opencontainers.image.version'] or { json2.Any('') }).str()
+	if version == '' || version == '<nil>' {
+		return fallback
+	}
+	return version
 }
 
 fn env_or(name string, fallback string) string {

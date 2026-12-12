@@ -40,7 +40,7 @@ The manifest is JSON with `version`, `url`, and `sha256` fields.
 The updater downloads the binary, verifies its SHA-256 checksum, stages it beside the current executable, and replaces the executable atomically.
 It then replaces the running process with the updated executable.
 If the process replacement fails, it restores the prior executable.
-The current version is `updater.cairn_version` and must match `cairn/v.mod`.
+The release tag script updates both `cairn/v.mod` and `updater.cairn_version` in the same commit.
 
 ## Container updater
 

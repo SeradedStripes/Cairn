@@ -2,12 +2,10 @@ module web
 
 import os
 import runtime
-import updater
 import time
 
 struct ServerInfo {
 	name           string
-	version        string
 	uptime         string
 	cpu_percent    string
 	memory_used    string
@@ -33,7 +31,6 @@ fn (s Server) server_info() ServerInfo {
 	}
 	return ServerInfo{
 		name:           os.hostname() or { 'Cairn server' }
-		version:        updater.cairn_version
 		uptime:         format_uptime(uptime_seconds)
 		cpu_percent:    '${cpu_percent:.1f}%'
 		memory_used:    format_mib(memory_used)
