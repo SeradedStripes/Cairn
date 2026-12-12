@@ -54,8 +54,8 @@ fn test_update_start_runs_helper_with_explicit_host_mounts() {
 	assert result.exit_code == 0
 	log := os.read_file(log_path)!
 	assert log.contains('run --detach')
-	assert log.contains('--volume /usr/bin/nerdctl:/usr/local/bin/nerdctl:ro')
 	assert log.contains('--volume /tmp/cairn-data:/var/lib/cairn')
+	assert !log.contains('/usr/bin/nerdctl:/usr/local/bin/nerdctl')
 	assert log.contains('--env CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:latest')
 	assert log.contains('--entrypoint /bin/sh')
 	assert log.contains('/usr/local/bin/cairn-update-helper')

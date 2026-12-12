@@ -46,6 +46,7 @@ The release tag script updates both `cairn/v.mod` and `updater.cairn_version` in
 
 The Server page checks the public GHCR `latest` image against the image currently running as Cairn.
 The check and update operations run in a detached helper container so the updater remains alive while Cairn is recreated.
+The helper uses a pinned nerdctl client bundled in the Cairn image and the host containerd socket.
 It recreates only the Cairn Compose service and does not touch Traefik or application containers.
 The helper waits for the new Cairn web endpoint to respond and restores the previous image if it does not become ready.
 The installer saves the Compose file and its environment under `/etc/cairn` so updates do not depend on the source checkout.
