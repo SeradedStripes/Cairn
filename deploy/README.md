@@ -4,6 +4,7 @@ GitHub Actions runs formatting checks, tests, and a Cairn build on pull requests
 On `v*` tags, CI publishes `ghcr.io/seradedstripes/cairn` and `ghcr.io/seradedstripes/cairn-traefik` with the version tag and `latest`.
 The initial OCI images target `linux/amd64` and use Alpine-based runtime images.
 Cairn is statically linked in CI so the binary runs on Alpine without a glibc compatibility layer.
+CI also builds Cairn with `-prod`, which is what makes `$embed_file` put the HTML, migrations, and shell scripts inside the binary instead of reading them from the build tree at runtime.
 Both GHCR packages must be public so the installer can pull them without registry credentials.
 
 ## Host requirements

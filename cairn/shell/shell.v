@@ -31,15 +31,10 @@ pub fn run(script Script, args []string) !Result {
 	}
 	stdout_path := os.join_path(work_dir, 'stdout')
 	stderr_path := os.join_path(work_dir, 'stderr')
-	mut command := [quote('/bin/sh'), '-c', quote(source(script)), quote('cairn')]
-	for arg in args {
-		command << quote(arg)
-	}
-	command << '>'
-	command << quote(stdout_path)
-	command << '2>'
-	command << quote(stderr_path)
-	process := os.execute(command.join(' '))
+	script_command := 'exec 1>${quote(stdout_path)} 2>${quote(stderr_path)}; ${source(script)}'
+	mut command := ['/bin/sh', '-c', script_command, 'cairn']
+	command << args
+	process := os.exec(command)
 	stdout := os.read_file(stdout_path) or { '' }
 	mut stderr := os.read_file(stderr_path) or { '' }
 	if process.exit_code != 0 && stderr == '' {

@@ -9,7 +9,7 @@ headers_file=${RUNNER_TEMP:-/tmp}/cairn-ci-headers.txt
 wait_for_setup() {
 	attempt=0
 	while [ "$attempt" -lt 60 ]; do
-		status=$(curl -sS -o /dev/null -w '%{http_code}' "${web_addr}/setup" || true)
+		status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "${web_addr}/setup" || true)
 		if [ "$status" = 200 ]; then
 			return 0
 		fi
@@ -24,7 +24,7 @@ wait_for_deployment() {
 	app_url=$1
 	attempt=0
 	while [ "$attempt" -lt 120 ]; do
-		body=$(curl -fsS -b "$cookie_file" "${web_addr}${app_url}" || true)
+		body=$(curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}${app_url}" || true)
 		if printf '%s' "$body" | grep -q 'status succeeded'; then
 			return 0
 		fi
@@ -43,7 +43,7 @@ wait_for_deployment() {
 wait_for_traefik_route() {
 	attempt=0
 	while [ "$attempt" -lt 30 ]; do
-		body=$(curl -sS -H 'Host: cairn-ci.local' "${traefik_addr}/" || true)
+		body=$(curl -sS --max-time 5 -H 'Host: cairn-ci.local' "${traefik_addr}/" || true)
 		if printf '%s' "$body" | grep -q 'Welcome to nginx'; then
 			return 0
 		fi
@@ -55,7 +55,7 @@ wait_for_traefik_route() {
 }
 
 wait_for_setup
-curl -sS -c "$cookie_file" -b "$cookie_file" -D "$headers_file" -o /dev/null \
+curl -sS --max-time 10 -c "$cookie_file" -b "$cookie_file" -D "$headers_file" -o /dev/null \
 	-X POST "${web_addr}/setup" \
 	--data-urlencode 'username=ciadmin' \
 	--data-urlencode 'password=ci-password-123' \
@@ -69,7 +69,7 @@ app_compose='services:
     labels:
       traefik.http.routers.web.rule: "Host(`cairn-ci.local`)"
       traefik.http.routers.web.entrypoints: web'
-curl -sS -b "$cookie_file" -D "$headers_file" -o /dev/null \
+curl -sS --max-time 10 -b "$cookie_file" -D "$headers_file" -o /dev/null \
 	-X POST "${web_addr}/apps" \
 	--data-urlencode 'name=ci-smoke' \
 	--data-urlencode "compose=${app_compose}"
@@ -80,12 +80,12 @@ if [ "$app_uid" = "$app_location" ] || [ "$app_uid" = '' ]; then
 	exit 1
 fi
 
-curl -sS -b "$cookie_file" -D "$headers_file" -o /dev/null \
+curl -sS --max-time 10 -b "$cookie_file" -D "$headers_file" -o /dev/null \
 	-X POST "${web_addr}/apps/${app_uid}/services" \
 	--data-urlencode 'name=web' \
 	--data-urlencode 'image=nginx:alpine' \
 	--data-urlencode 'rolling=1'
-app_page=$(curl -fsS -b "$cookie_file" "${web_addr}/apps/${app_uid}")
+app_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/apps/${app_uid}")
 service_path=$(printf '%s' "$app_page" | grep -oE "/apps/${app_uid}/services/[a-z0-9]{26}/deploy" | head -n 1)
 service_uid=$(printf '%s' "$service_path" | sed -E 's#^.*/services/([^/]+)/deploy$#\1#')
 if [ "$service_path" = '' ] || [ "$service_uid" = '' ]; then
@@ -93,7 +93,7 @@ if [ "$service_path" = '' ] || [ "$service_uid" = '' ]; then
 	exit 1
 fi
 
-curl -sS -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
 wait_for_deployment "/apps/${app_uid}"
 wait_for_traefik_route
 

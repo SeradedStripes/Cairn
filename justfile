@@ -9,7 +9,7 @@ build:
 
 build-oci:
   mkdir -p dist
-  v -cc gcc -cflags -static -o dist/cairn cairn/main.v
+  v -cc gcc -prod -cflags -static -o dist/cairn cairn/main.v
 
 test:
   v -cc gcc test cairn/

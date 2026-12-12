@@ -40,8 +40,7 @@ jobs:
       - name: Build Cairn
         run: |
           mkdir -p dist
-          v -cc gcc -cflags -static -o dist/cairn cairn/main.v
-          file dist/cairn | grep -q 'statically linked'
+          v -cc gcc -prod -cflags -static -o dist/cairn cairn/main.v
           file dist/cairn | grep -q 'statically linked'
       - name: Upload Cairn binary
         uses: actions/upload-artifact@v4
@@ -114,6 +113,7 @@ jobs:
   containerd-integration:
     needs: test
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -181,3 +181,9 @@ jobs:
             TRAEFIK_HTTPS_PORT="$TRAEFIK_HTTPS_PORT" \
             ./scripts/install.sh
           ./scripts/ci-smoke.sh
+      - name: Dump container diagnostics
+        if: failure()
+        run: |
+          sudo nerdctl --address /run/containerd/containerd.sock ps -a || true
+          sudo nerdctl --address /run/containerd/containerd.sock logs cairn || true
+          sudo nerdctl --address /run/containerd/containerd.sock logs cairn-traefik || true

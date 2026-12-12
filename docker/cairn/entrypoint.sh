@@ -27,7 +27,7 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 attempt=0
-until curl -fsS 'http://127.0.0.1:4001/readyz?noleader' >/dev/null; do
+until curl -fsS 'http://127.0.0.1:4001/readyz' >/dev/null; do
 	if ! kill -0 "$rqlite_pid" 2>/dev/null; then
 		echo 'cairn: bundled rqlite exited before becoming ready' >&2
 		exit 1
