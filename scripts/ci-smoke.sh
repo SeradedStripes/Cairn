@@ -44,6 +44,9 @@ wait_for_server_update() {
 	expected=$1
 	attempt=0
 	while [ "$attempt" -lt 120 ]; do
+		if [ $((attempt % 15)) -eq 0 ]; then
+			echo "cairn integration: waiting for server update status '${expected}' (${attempt}/120)"
+		fi
 		body=$(curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}/server" 2>/dev/null || true)
 		if printf '%s' "$body" | grep -q "$expected"; then
 			return 0
@@ -149,8 +152,10 @@ wait_for_traefik_route
 
 containerd_socket=${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
 traefik_id_before=$(sudo nerdctl --address "$containerd_socket" inspect --format '{{.Id}}' cairn-traefik)
+echo 'cairn integration: checking for a newer Cairn image'
 curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/server/check-update"
 wait_for_server_update 'A newer Cairn image is available.'
+echo 'cairn integration: starting Cairn-only image update'
 curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/server/update"
 wait_for_server_update 'Cairn updated successfully.'
 traefik_id_after=$(sudo nerdctl --address "$containerd_socket" inspect --format '{{.Id}}' cairn-traefik)
