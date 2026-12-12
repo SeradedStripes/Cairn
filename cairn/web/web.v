@@ -158,7 +158,10 @@ fn (s Server) check_server_update() http.Response {
 	if !s.auth_enabled {
 		return text_response(.forbidden, 'server updates require authentication')
 	}
-	s.update_manager.start_check() or { return internal_error() }
+	s.update_manager.start_check() or {
+		eprintln('cairn server: update check could not start: ${err}')
+		return text_response(.internal_server_error, 'Update check could not start: ${err}')
+	}
 	return redirect('/server')
 }
 
@@ -166,7 +169,10 @@ fn (s Server) update_server() http.Response {
 	if !s.auth_enabled {
 		return text_response(.forbidden, 'server updates require authentication')
 	}
-	s.update_manager.start_update() or { return internal_error() }
+	s.update_manager.start_update() or {
+		eprintln('cairn server: update could not start: ${err}')
+		return text_response(.internal_server_error, 'Update could not start: ${err}')
+	}
 	return redirect('/server')
 }
 
