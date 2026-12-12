@@ -9,8 +9,31 @@ current_version=$5
 data_dir=$6
 web_port=$7
 job_id=$8
-target_image=$9
-pull_policy=${10}
+shift 8
+target_image=$1
+pull_policy=$2
+compose_env=$3
+
+host_path() {
+	key=$1
+	value=$(sed -n "s/^${key}=//p" "$compose_env" | head -n 1)
+	if [ -z "$value" ]; then
+		echo "Cairn update helper is missing ${key} in ${compose_env}" >&2
+		exit 1
+	fi
+	printf '%s' "$value"
+}
+
+containerd_socket=$(host_path CONTAINERD_SOCKET)
+cairn_data_dir=$(host_path CAIRN_DATA_DIR)
+compose_file=$(host_path CAIRN_COMPOSE_FILE)
+compose_env_source=$(host_path CAIRN_COMPOSE_ENV)
+nerdctl_data_dir=$(host_path NERDCTL_DATA_DIR)
+containerd_root_dir=$(host_path CONTAINERD_ROOT_DIR)
+nerdctl_bin=$(host_path NERDCTL_BIN)
+cni_bin_dir=$(host_path CNI_BIN_DIR)
+cni_conf_dir=$(host_path CNI_CONF_DIR)
+cni_data_dir=$(host_path CNI_DATA_DIR)
 
 running=$("$nerdctl" --address "$socket" inspect \
 	--format '{{.State.Running}}' cairn-update-runner 2>/dev/null || true)
@@ -28,7 +51,16 @@ exec "$nerdctl" --address "$socket" run --detach \
 	--net host \
 	--pid host \
 	--privileged \
-	--volumes-from cairn \
+	--volume "${containerd_socket}:/run/containerd/containerd.sock" \
+	--volume "${cairn_data_dir}:/var/lib/cairn" \
+	--volume "${compose_file}:/etc/cairn/compose.yaml:ro" \
+	--volume "${compose_env_source}:/etc/cairn/compose.env" \
+	--volume "${nerdctl_data_dir}:/var/lib/nerdctl" \
+	--volume "${containerd_root_dir}:/var/lib/containerd:ro" \
+	--volume "${nerdctl_bin}:/usr/local/bin/nerdctl:ro" \
+	--volume "${cni_bin_dir}:/opt/cni/bin:ro" \
+	--volume "${cni_conf_dir}:/etc/cni/net.d" \
+	--volume "${cni_data_dir}:/var/lib/cni" \
 	--env "CAIRN_UPDATE_IMAGE=${target_image}" \
 	--env "CAIRN_UPDATE_PULL_POLICY=${pull_policy}" \
 	--entrypoint /usr/local/bin/cairn-update-helper \

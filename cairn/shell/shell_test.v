@@ -25,15 +25,18 @@ fn test_run_captures_stderr_and_exit_code() {
 	assert result.stderr.trim_space() == 'version-bad'
 }
 
-fn test_update_start_runs_helper_in_detached_container_with_shared_mounts() {
+fn test_update_start_runs_helper_with_explicit_host_mounts() {
 	log_path := os.join_path(os.temp_dir(), 'cairn-update-start-test-${os.getpid()}-${time.now().unix_nano()}.log')
 	fake := os.join_path(os.temp_dir(), 'cairn-fake-update-nerdctl-${os.getpid()}-${time.now().unix_nano()}.sh')
+	compose_env := os.join_path(os.temp_dir(), 'cairn-update-env-${os.getpid()}-${time.now().unix_nano()}')
 	defer {
 		os.rm(fake) or {}
 		os.rm(log_path) or {}
+		os.rm(compose_env) or {}
 	}
-	os.write_file(fake, '#!/bin/sh\nprintf "%s\\n" "$*" >> "${log_path}"\nif [ "$3" = inspect ]; then printf "false\\n"; fi\n')!
+	os.write_file(fake, '#!/bin/sh\nprintf "%s\\n" "$*" >> "${log_path}"\nif [ "$3" = inspect ]; then\n\tif [ "$6" = cairn-update-runner ]; then exit 1; fi\n\tprintf "false\\n"\nfi\nif [ "$3" = rm ]; then exit 0; fi\n')!
 	os.chmod(fake, 0o755)!
+	os.write_file(compose_env, 'CONTAINERD_SOCKET=/tmp/containerd.sock\nCAIRN_DATA_DIR=/tmp/cairn-data\nCAIRN_COMPOSE_FILE=/etc/cairn/compose.yaml\nCAIRN_COMPOSE_ENV=/etc/cairn/compose.env\nNERDCTL_DATA_DIR=/var/lib/nerdctl\nCONTAINERD_ROOT_DIR=/var/lib/containerd\nNERDCTL_BIN=/usr/bin/nerdctl\nCNI_BIN_DIR=/usr/libexec/cni\nCNI_CONF_DIR=/etc/cni/net.d\nCNI_DATA_DIR=/var/lib/cni\n')!
 	result := run(.nerdctl_update_start, [
 		fake,
 		'/tmp/containerd.sock',
@@ -45,11 +48,14 @@ fn test_update_start_runs_helper_in_detached_container_with_shared_mounts() {
 		'12345',
 		'ghcr.io/seradedstripes/cairn:latest',
 		'always',
+		compose_env,
 	])!
+	println(result.stderr)
 	assert result.exit_code == 0
 	log := os.read_file(log_path)!
 	assert log.contains('run --detach')
-	assert log.contains('--volumes-from cairn')
+	assert log.contains('--volume /usr/bin/nerdctl:/usr/local/bin/nerdctl:ro')
+	assert log.contains('--volume /tmp/cairn-data:/var/lib/cairn')
 	assert log.contains('--env CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:latest')
 	assert log.contains('/usr/local/bin/cairn-update-helper')
 	assert log.contains('ghcr.io/seradedstripes/cairn:v0.0.1 check /var/lib/cairn/server-update.state v0.0.1 8080 12345')

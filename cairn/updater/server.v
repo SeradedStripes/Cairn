@@ -96,6 +96,7 @@ fn (m ServerUpdateManager) start(action string) ! {
 		job_id,
 		m.update_image,
 		m.pull_policy,
+		'/etc/cairn/compose.env',
 	])!
 	if started.exit_code != 0 {
 		return error('could not start the Cairn update helper: ${started.stderr.trim_space()}')
