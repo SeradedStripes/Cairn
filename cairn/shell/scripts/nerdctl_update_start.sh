@@ -63,5 +63,6 @@ exec "$nerdctl" --address "$socket" run --detach \
 	--volume "${cni_data_dir}:/var/lib/cni" \
 	--env "CAIRN_UPDATE_IMAGE=${target_image}" \
 	--env "CAIRN_UPDATE_PULL_POLICY=${pull_policy}" \
-	--entrypoint /usr/local/bin/cairn-update-helper \
-	"$image" "$action" "$data_dir/server-update.state" "$current_version" "$web_port" "$job_id"
+	--entrypoint /bin/sh \
+	"$image" /usr/local/bin/cairn-update-helper "$action" "$data_dir/server-update.state" \
+	"$current_version" "$web_port" "$job_id"

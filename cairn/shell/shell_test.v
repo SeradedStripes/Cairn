@@ -57,8 +57,9 @@ fn test_update_start_runs_helper_with_explicit_host_mounts() {
 	assert log.contains('--volume /usr/bin/nerdctl:/usr/local/bin/nerdctl:ro')
 	assert log.contains('--volume /tmp/cairn-data:/var/lib/cairn')
 	assert log.contains('--env CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:latest')
+	assert log.contains('--entrypoint /bin/sh')
 	assert log.contains('/usr/local/bin/cairn-update-helper')
-	assert log.contains('ghcr.io/seradedstripes/cairn:v0.0.1 check /var/lib/cairn/server-update.state v0.0.1 8080 12345')
+	assert log.contains('ghcr.io/seradedstripes/cairn:v0.0.1 /usr/local/bin/cairn-update-helper check /var/lib/cairn/server-update.state v0.0.1 8080 12345')
 }
 
 fn fake_nerdctl(body string) !string {
