@@ -47,8 +47,15 @@ fn render_layout(title string, content string, nav string, account string) strin
 		nav).replace('{{account}}', account).replace('{{content}}', content)
 }
 
-fn render_navigation() string {
-	return nav_template
+fn render_navigation(current string) string {
+	apps_active := if current == 'apps' { 'aria-current="page"' } else { '' }
+	deployments_active := if current == 'deployments' {
+		'aria-current="page"'
+	} else {
+		''
+	}
+	return nav_template.replace('{{apps_active}}', apps_active).replace('{{deployments_active}}',
+		deployments_active)
 }
 
 fn render_account(username string, auth_enabled bool) string {
@@ -65,7 +72,7 @@ fn render_apps(apps []db.AppSummary, username string, auth_enabled bool) string 
 	content = render(content, {
 		'empty_apps': if apps.len == 0 { 'No apps yet.' } else { '' }
 	})
-	return render_layout('Apps', content, render_navigation(), render_account(username,
+	return render_layout('Apps', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
 }
 
@@ -85,7 +92,7 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 		'empty_services':    if services.len == 0 { 'No services yet.' } else { '' }
 		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
 	})
-	return render_layout(app.name, content, render_navigation(), render_account(username,
+	return render_layout(app.name, content, render_navigation('apps'), render_account(username,
 		auth_enabled))
 }
 
@@ -95,7 +102,7 @@ fn render_new_app(name string, compose string, error_message string, username st
 		'compose': compose
 		'error':   error_message
 	})
-	return render_layout('New app', content, render_navigation(), render_account(username,
+	return render_layout('New app', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
 }
 
@@ -104,8 +111,8 @@ fn render_recent_deployments(deployments []db.DeploymentSummary, username string
 	content = render(content, {
 		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
 	})
-	return render_layout('Deployments', content, render_navigation(), render_account(username,
-		auth_enabled))
+	return render_layout('Deployments', content, render_navigation('deployments'),
+		render_account(username, auth_enabled))
 }
 
 fn render_login(username string, error_message string) string {

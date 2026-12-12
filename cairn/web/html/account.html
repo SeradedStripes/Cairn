@@ -1,6 +1,14 @@
-<div class="account">
-	<span>Signed in as <strong>{{username}}</strong></span>
-	<form method="post" action="/logout">
-		<button type="submit">Sign out</button>
-	</form>
-</div>
+<details class="profile-menu">
+	<summary class="profile-button" aria-label="Open profile menu">
+		<span class="profile-avatar" aria-hidden="true"></span>
+		<span class="profile-button-label">Profile</span>
+		<span class="profile-chevron" aria-hidden="true"></span>
+	</summary>
+	<div class="profile-popover">
+		<p class="profile-caption">Signed in as</p>
+		<strong class="profile-username">{{username}}</strong>
+		<form method="post" action="/logout">
+			<button class="sign-out-button" type="submit">Sign out</button>
+		</form>
+	</div>
+</details>

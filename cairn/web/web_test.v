@@ -240,6 +240,8 @@ fn test_stylesheet_is_embedded_and_served() {
 	resp := server.handle(get_request('/style.css'))
 	assert resp.status_code == 200
 	assert required_header(resp, .content_type) == 'text/css; charset=utf-8'
+	assert resp.body.contains('color-scheme: dark')
+	assert resp.body.contains('.sidebar')
 	assert resp.body.contains('font-family')
 }
 
@@ -274,7 +276,13 @@ fn test_setup_creates_admin_and_signs_in() {
 	assert token.len == 26
 	index := server.handle(get_request_with_cookie('/', token))
 	assert index.status_code == 200
-	assert index.body.contains('Signed in as <strong>admin</strong>')
+	assert index.body.contains('<aside class="sidebar">')
+	assert index.body.contains('<nav class="sidebar-nav"')
+	assert index.body.contains('href="/" aria-current="page"')
+	assert index.body.contains('Signed in as')
+	assert index.body.contains('<strong class="profile-username">admin</strong>')
+	assert index.body.contains('action="/logout"')
+	assert index.body.contains('>Sign out</button>')
 	assert index.body.contains('<h1>Apps</h1>')
 }
 

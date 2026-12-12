@@ -1,4 +1,10 @@
-<nav>
-	<a href="/">Apps</a>
-	<a href="/deployments">Deployments</a>
+<nav class="sidebar-nav" aria-label="Primary navigation">
+	<a href="/" {{apps_active}}>
+		<span class="nav-icon" aria-hidden="true">▦</span>
+		<span>Apps</span>
+	</a>
+	<a href="/deployments" {{deployments_active}}>
+		<span class="nav-icon" aria-hidden="true">◷</span>
+		<span>Deployments</span>
+	</a>
 </nav>

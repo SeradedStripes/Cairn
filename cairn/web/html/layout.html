@@ -7,13 +7,22 @@
 	<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-	<header>
-		<a class="brand" href="/">Cairn</a>
-		{{nav}}
-		{{account}}
-	</header>
-	<main>
+	<div class="app-shell">
+		<aside class="sidebar">
+			<a class="brand" href="/">
+				<span class="brand-mark" aria-hidden="true">C</span>
+				<span>Cairn</span>
+			</a>
+			{{nav}}
+			<div class="sidebar-footer">
+				{{account}}
+			</div>
+		</aside>
+		<main class="main-content">
+			<div class="page-content">
 {{content}}
-	</main>
+			</div>
+		</main>
+	</div>
 </body>
 </html>
