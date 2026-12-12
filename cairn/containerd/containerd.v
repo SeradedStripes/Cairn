@@ -7,6 +7,10 @@ import shell
 import time
 import x.json2
 
+const ready_timeout_seconds = 120
+// nerdctl may not report health status where systemd is unavailable, so fall back to running after this grace.
+const health_status_grace_seconds = 3
+
 pub struct Client {
 pub:
 	nerdctl_bin       string
@@ -139,6 +143,10 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	}
 	if candidate_deploy {
 		candidate := proxy.candidate_name(service, deployment)
+		c.wait_ready(candidate) or {
+			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
+			return err
+		}
 		manager.publish(route, candidate) or {
 			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
 			return err
@@ -155,6 +163,46 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 				eprintln('cairn app updater: new route is active but old containers could not be retired: ${remove.stderr.trim_space()}')
 			}
 		}
+	}
+}
+
+// wait_ready blocks until the container is running and, when nerdctl reports health, healthy.
+fn (c Client) wait_ready(name string) ! {
+	deadline := time.now().add(ready_timeout_seconds * time.second)
+	health_deadline := time.now().add(health_status_grace_seconds * time.second)
+	mut last := 'container not found'
+	for {
+		result := shell.run(.nerdctl_inspect, [c.nerdctl_bin, c.socket, name])!
+		if result.exit_code == 0 {
+			state := inspect_state(result.stdout)!
+			match state.status {
+				'exited', 'dead' {
+					return error('container ${name} exited before becoming ready')
+				}
+				'running' {
+					if state.has_health {
+						if state.health == 'healthy' {
+							return
+						}
+						if state.health == 'unhealthy' {
+							return error('container ${name} failed its healthcheck')
+						}
+					} else if !state.expects_health || time.now() >= health_deadline {
+						return
+					}
+				}
+			}
+			last = 'status ${state.status}'
+			if state.has_health && state.health != '' {
+				last += ', health ${state.health}'
+			}
+		} else {
+			last = result.stderr.trim_space()
+		}
+		if time.now() >= deadline {
+			return error('container ${name} did not become ready: ${last}')
+		}
+		time.sleep(time.second)
 	}
 }
 
@@ -175,4 +223,33 @@ fn (c Client) ensure_network(name string, create bool) !bool {
 
 fn yaml_string(value string) string {
 	return json2.encode(json2.Any(value))
+}
+
+struct ReadyState {
+mut:
+	status         string
+	health         string
+	has_health     bool
+	expects_health bool
+}
+
+fn inspect_state(output string) !ReadyState {
+	containers := json2.decode[[]json2.Any](output, json2.DecoderOptions{})!
+	if containers.len == 0 {
+		return error('nerdctl inspect returned no containers')
+	}
+	container := containers[0].as_map()
+	state := (container['State'] or { return error('nerdctl inspect output has no State') }).as_map()
+	mut result := ReadyState{
+		status: (state['Status'] or { json2.Any('') }).str()
+	}
+	if health := state['Health'] {
+		result.has_health = true
+		result.health = (health.as_map()['Status'] or { json2.Any('') }).str()
+	}
+	config := (container['Config'] or { json2.null }).as_map()
+	if healthcheck := config['Healthcheck'] {
+		result.expects_health = healthcheck !is json2.Null
+	}
+	return result
 }

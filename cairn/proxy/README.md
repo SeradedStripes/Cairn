@@ -30,8 +30,8 @@ Without that port label, Cairn uses the first Compose `expose` port.
 
 Cairn edits the Compose document before passing it to nerdctl.
 The candidate uses a unique container name and joins the per-app network plus the configured Traefik network.
-Nerdctl Compose waits up to 120 seconds for the candidate to become healthy when a Compose healthcheck exists.
-Without a healthcheck, Compose waits until the candidate is running.
+Cairn waits up to 120 seconds for the candidate to report healthy when nerdctl exposes a health status.
+Without a reported health status, Cairn waits until the candidate is running.
 Cairn atomically replaces one JSON dynamic config file per service.
 After a two-second propagation grace period, it removes previous containers with Cairn's service label.
 The grace period does not confirm that Traefik has reloaded the file.

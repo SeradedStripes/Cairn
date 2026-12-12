@@ -30,7 +30,7 @@ fn test_deploy_sends_transformed_compose_and_image_override() {
 	assert output.contains('traefik.enable=true')
 	assert output.contains('registry.example.test/web:release-2')
 	assert output.contains('  "web":')
-	assert output.contains('up --detach --wait --wait-timeout 120 --pull always web')
+	assert output.contains('up --detach --pull always web')
 }
 
 fn test_deploy_reports_nerdctl_compose_failure() {
@@ -65,7 +65,7 @@ fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() 
 	dynamic_dir := os.join_path(root, 'dynamic')
 	log_path := os.join_path(root, 'nerdctl.log')
 	os.mkdir_all(root)!
-	fake := fake_rolling_nerdctl(log_path)!
+	fake := fake_rolling_nerdctl(log_path, false)!
 	defer {
 		os.rm(fake) or {}
 		os.rmdir_all(root) or {}
@@ -91,7 +91,7 @@ fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() 
 	retire_at := log.index('rm --force old-container-id') or { -1 }
 	assert compose_at >= 0
 	assert retire_at > compose_at
-	assert log.contains('--no-deps --wait --wait-timeout 120')
+	assert log.contains('--no-deps --pull always')
 	assert log.contains('cairn-svc1-dep1')
 	assert log.contains('image: "nginx:2"')
 	route := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.json'))!
@@ -105,7 +105,7 @@ fn test_rolling_deploy_removes_candidate_if_route_publish_fails() {
 	log_path := os.join_path(root, 'nerdctl.log')
 	os.mkdir_all(root)!
 	os.write_file(dynamic_dir, 'not a directory')!
-	fake := fake_rolling_nerdctl(log_path)!
+	fake := fake_rolling_nerdctl(log_path, false)!
 	defer {
 		os.rm(fake) or {}
 		os.rmdir_all(root) or {}
@@ -133,6 +133,60 @@ fn test_rolling_deploy_removes_candidate_if_route_publish_fails() {
 		return
 	}
 	assert false, 'expected route publishing to fail'
+}
+
+fn test_inspect_state_reads_health_and_healthcheck_config() {
+	healthy := inspect_state('[{"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Healthcheck":{"Test":["CMD","true"]}}}]')!
+	assert healthy.status == 'running'
+	assert healthy.has_health
+	assert healthy.health == 'healthy'
+
+	starting := inspect_state('[{"State":{"Status":"running"},"Config":{"Healthcheck":{"Test":["CMD","true"]}}}]')!
+	assert starting.status == 'running'
+	assert !starting.has_health
+	assert starting.expects_health
+	assert starting.health == ''
+
+	plain := inspect_state('[{"State":{"Status":"running"},"Config":{}}]')!
+	assert plain.status == 'running'
+	assert !plain.has_health
+	assert !plain.expects_health
+}
+
+fn test_rolling_deploy_removes_candidate_when_healthcheck_fails() {
+	root := os.join_path(os.temp_dir(), 'cairn-rolling-unhealthy-test-${os.getpid()}-${time.now().unix_nano()}')
+	data_dir := os.join_path(root, 'data')
+	dynamic_dir := os.join_path(root, 'dynamic')
+	log_path := os.join_path(root, 'nerdctl.log')
+	os.mkdir_all(root)!
+	fake := fake_rolling_nerdctl(log_path, true)!
+	defer {
+		os.rm(fake) or {}
+		os.rmdir_all(root) or {}
+	}
+	service := db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+		rolling: true
+	}
+	deployment := db.Deployment{
+		uid:   'dep1'
+		image: 'nginx:2'
+	}
+	manager := proxy.new(dynamic_dir, 'cairn-traefik')
+	transformed := manager.transform(rolling_compose_source, db.App{
+		uid: 'app1'
+	}, service, deployment)!
+	client := new(fake, '/tmp/containerd.sock', data_dir, true, dynamic_dir, 'cairn-traefik')
+	client.deploy(transformed, service, deployment) or {
+		assert err.str().contains('healthcheck')
+		log := os.read_file(log_path)!
+		assert log.contains('rm --force cairn-svc1-dep1')
+		assert !log.contains('rm --force old-container-id')
+		return
+	}
+	assert false, 'expected unhealthy candidate to fail the deployment'
 }
 
 fn fake_compose_nerdctl(log_path string, exit_code int) !string {
@@ -164,8 +218,13 @@ exit __EXIT_CODE__
 	return path
 }
 
-fn fake_rolling_nerdctl(log_path string) !string {
+fn fake_rolling_nerdctl(log_path string, unhealthy bool) !string {
 	path := os.join_path(os.temp_dir(), 'cairn-fake-rolling-${os.getpid()}-${time.now().unix_nano()}.sh')
+	state_json := if unhealthy {
+		'[{"State":{"Status":"running","Health":{"Status":"unhealthy"}},"Config":{"Healthcheck":{"Test":["CMD","false"]}}}]'
+	} else {
+		'[{"State":{"Status":"running"},"Config":{}}]'
+	}
 	mut script := r'#!/bin/sh
 set -eu
 shift 2
@@ -177,6 +236,13 @@ shift 2
 		printf "network create %s\n" "$3" >> "__LOG_PATH__"
 		exit 0
 	fi
+fi
+if [ "$1" = inspect ]; then
+	printf "inspect %s\n" "$2" >> "__LOG_PATH__"
+	cat <<__JSON__
+__STATE_JSON__
+__JSON__
+	exit 0
 fi
 if [ "$1" = ps ]; then
 	printf "ps %s\n" "$*" >> "__LOG_PATH__"
@@ -203,7 +269,7 @@ fi
 printf "unexpected nerdctl command: %s\n" "$*" >&2
 exit 2
 '
-	script = script.replace('__LOG_PATH__', log_path)
+	script = script.replace('__LOG_PATH__', log_path).replace('__STATE_JSON__', state_json)
 	os.write_file(path, script)!
 	os.chmod(path, 0o755)!
 	return path

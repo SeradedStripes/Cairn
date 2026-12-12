@@ -17,7 +17,8 @@ Rolling services require `traefik.http.routers.<name>.rule` and either a Traefik
 Rolling services cannot publish host ports because candidates run alongside the current container.
 The transformer connects app services to a stable per-app network and the candidate to `proxy_network`.
 Traefik must be attached to `proxy_network` and watch `proxy_dynamic_dir` through its file provider.
-Nerdctl Compose waits for the service healthcheck when present and otherwise waits for the candidate to be running.
+Cairn waits for a reported healthy status and otherwise waits for the candidate to be running before publishing the route.
+An unhealthy candidate fails the deployment and is removed.
 Cairn atomically replaces the Traefik dynamic config, allows a two-second propagation grace period, and then retires the previous labeled containers.
 The two-second delay is a propagation grace period, not an acknowledgement from Traefik.
 TCP and UDP services remain manually configured and should not use the HTTP rolling route path.
