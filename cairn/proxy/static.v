@@ -35,12 +35,13 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 			add_desired_entrypoint(mut desired, route.entrypoint, 'udp', route.port)!
 		}
 	}
-	if desired.len == 0 {
-		return EntrypointSyncResult{}
-	}
-	content := os.read_file(static_path) or {
+	if !os.exists(static_path) {
+		if desired.len == 0 {
+			return EntrypointSyncResult{}
+		}
 		return error('Traefik static config not found: ${static_path}')
 	}
+	content := os.read_file(static_path)!
 	doc := yaml.parse_text(content)!
 	mut root := object(doc.root, 'Traefik static config')!.clone()
 	mut entrypoints := map[string]yaml.Any{}
@@ -70,6 +71,9 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 			changed = true
 		}
 	}
+	if apply_entrypoint_defaults(mut entrypoints)! {
+		changed = true
+	}
 	validate_entrypoint_conflicts(entrypoints, desired)!
 	if changed {
 		root['entryPoints'] = yaml.Any(entrypoints)
@@ -92,6 +96,52 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 		changed:  changed
 		recreate: changed || override_changed
 	}
+}
+
+const entrypoint_grace_timeout = '30s'
+const entrypoint_request_accept_grace_timeout = '10s'
+
+// apply_entrypoint_defaults enables socket sharing and graceful shutdown on every entrypoint.
+fn apply_entrypoint_defaults(mut entrypoints map[string]yaml.Any) !bool {
+	mut changed := false
+	for name, raw in entrypoints {
+		mut config := map[string]yaml.Any{}
+		if raw is string {
+			config['address'] = yaml.Any(raw)
+			changed = true
+		} else {
+			config = object(raw, 'Traefik entrypoint ${name}')!.clone()
+		}
+		if scalar(config['reusePort'] or { yaml.null }) != 'true' {
+			config['reusePort'] = yaml.Any(true)
+			changed = true
+		}
+		mut transport_raw := config['transport'] or { yaml.null }
+		mut transport := map[string]yaml.Any{}
+		if transport_raw !is yaml.Null {
+			transport = object(transport_raw, 'Traefik entrypoint ${name} transport')!.clone()
+		}
+		mut lifecycle_raw := transport['lifeCycle'] or { yaml.null }
+		mut lifecycle := map[string]yaml.Any{}
+		if lifecycle_raw !is yaml.Null {
+			lifecycle = object(lifecycle_raw,
+				'Traefik entrypoint ${name} lifeCycle')!.clone()
+		}
+		if scalar(lifecycle['graceTimeOut'] or { yaml.null }) != entrypoint_grace_timeout {
+			lifecycle['graceTimeOut'] = yaml.Any(entrypoint_grace_timeout)
+			changed = true
+		}
+		if scalar(lifecycle['requestAcceptGraceTimeout'] or {
+			yaml.null
+		}) != entrypoint_request_accept_grace_timeout {
+			lifecycle['requestAcceptGraceTimeout'] = yaml.Any(entrypoint_request_accept_grace_timeout)
+			changed = true
+		}
+		transport['lifeCycle'] = yaml.Any(lifecycle)
+		config['transport'] = yaml.Any(transport)
+		entrypoints[name] = yaml.Any(config)
+	}
+	return changed
 }
 
 fn add_desired_entrypoint(mut desired map[string]DesiredEntrypoint, name string, protocol string, port int) ! {

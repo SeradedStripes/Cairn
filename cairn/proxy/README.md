@@ -31,6 +31,8 @@ Existing entrypoints keep their configured addresses.
 A missing entrypoint is created listening on the route target port.
 Cairn publishes the needed host ports through a generated Compose override.
 Traefik is recreated only when the entrypoint or published-port set changes.
+Every entrypoint uses `reusePort` with a 10s request-accept grace period and a 30s shutdown grace period.
+The Traefik service also has a 45s stop grace period so shutdowns are not cut short.
 Normal rolling deploys publish dynamicconfig and never restart Traefik.
 Entrypoint changes briefly interrupt routed traffic while Traefik restarts.
 Rewriting `traefik.yml` preserves its settings semantically but not comments or formatting.

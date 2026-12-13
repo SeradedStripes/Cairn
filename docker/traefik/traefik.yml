@@ -1,8 +1,19 @@
+# yaml-language-server: $schema=https://www.schemastore.org/traefik-v3.json
 entryPoints:
   web:
     address: ":80"
+    reusePort: true
+    transport:
+      lifeCycle:
+        requestAcceptGraceTimeout: 10s
+        graceTimeOut: 30s
   websecure:
     address: ":443"
+    reusePort: true
+    transport:
+      lifeCycle:
+        requestAcceptGraceTimeout: 10s
+        graceTimeOut: 30s
 
 providers:
   file:

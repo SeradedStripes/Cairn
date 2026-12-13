@@ -178,8 +178,12 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 	assert result.recreate
 	doc := yaml.parse_text(os.read_file(static_path)!)!
 	assert doc.value('entryPoints.web.address').string() == ':80'
+	assert doc.value('entryPoints.web.reusePort').string() == 'true'
+	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'
+	assert doc.value('entryPoints.web.transport.lifeCycle.requestAcceptGraceTimeout').string() == '10s'
 	assert doc.value('entryPoints.dns-tcp.address').string() == ':5353'
 	assert doc.value('entryPoints.dns-udp.address').string() == ':53/udp'
+	assert doc.value('entryPoints.dns-udp.reusePort').string() == 'true'
 	assert doc.value('providers.file.directory').string() == '/tmp/dynamic'
 	override := os.read_file(ports_path)!
 	assert override.contains('"53:53/udp"')
@@ -213,4 +217,25 @@ fn test_sync_entrypoints_rejects_listen_conflict_without_writing() {
 		return
 	}
 	assert false, 'expected listen conflict to be rejected'
+}
+
+fn test_sync_entrypoints_applies_defaults_without_routes() {
+	dir := os.join_path(os.temp_dir(), 'cairn-static-defaults-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	static_path := os.join_path(dir, 'traefik.yml')
+	ports_path := os.join_path(dir, 'ports.yaml')
+	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n')!
+	result := sync_entrypoints(static_path, ports_path, []db.Service{})!
+	assert result.changed
+	assert result.recreate
+	doc := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc.value('entryPoints.web.reusePort').string() == 'true'
+	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'
+
+	again := sync_entrypoints(static_path, ports_path, []db.Service{})!
+	assert !again.changed
+	assert !again.recreate
 }
