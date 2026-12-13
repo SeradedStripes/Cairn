@@ -9,8 +9,8 @@
 	--border: #293744;
 	--text: #e5edf3;
 	--muted: #91a1af;
-	--accent: #77d7c3;
-	--accent-dim: #173a35;
+	--accent: #f472b6;
+	--accent-dim: #3d1526;
 	--danger: #ff8c8c;
 }
 
@@ -33,7 +33,7 @@ a {
 }
 
 a:hover {
-	color: #a1ead9;
+	color: #f9a8d4;
 }
 
 a:focus-visible,
@@ -168,7 +168,7 @@ html.main-sidebar-collapsed .profile-button {
 }
 
 .sidebar-nav a[aria-current="page"] {
-	border-color: #31574f;
+	border-color: #8a2d55;
 	background: var(--accent-dim);
 	color: var(--accent);
 }
@@ -214,7 +214,7 @@ html.main-sidebar-collapsed .profile-button {
 	height: 2.2rem;
 	flex: 0 0 auto;
 	place-items: center;
-	border: 1px solid #438d81;
+	border: 1px solid #c44b7a;
 	border-radius: 50%;
 	background: var(--accent-dim);
 }
@@ -327,7 +327,7 @@ td {
 	height: 0.75rem;
 	border-radius: 50%;
 	background: var(--accent);
-	box-shadow: 0 0 1rem #77d7c366;
+	box-shadow: 0 0 1rem #f472b666;
 }
 
 .server-kicker {
@@ -405,15 +405,15 @@ td {
 }
 
 .update-button {
-	border-color: #347d6e;
+	border-color: #b83a6b;
 	background: var(--accent-dim);
 	color: var(--accent);
 }
 
 .update-button:hover {
 	border-color: var(--accent);
-	background: #20463f;
-	color: #a1ead9;
+	background: #4a1730;
+	color: #f9a8d4;
 }
 
 .update-note {
