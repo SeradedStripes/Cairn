@@ -78,6 +78,8 @@ Settings also edits each service's image through the Compose source plus its rol
 HTTP routing is a host and a container port served on the `web` entrypoint.
 TCP and UDP routing are separate `entrypoint:port` line lists.
 Rolling routing comes from these stored fields, not from Compose labels.
+Saving Settings syncs any new TCP or UDP entrypoints into the Traefik static config.
+Traefik is recreated only when the entrypoint or published-port set changes.
 
 ## Writes
 

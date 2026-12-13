@@ -1,0 +1,202 @@
+module proxy
+
+import db
+import os
+import yaml
+
+pub struct EntrypointSyncResult {
+pub:
+	changed  bool
+	recreate bool
+}
+
+struct DesiredEntrypoint {
+	address  string
+	listen   string
+	protocol string
+	port     int
+}
+
+// sync_entrypoints adds entrypoints needed by rolling routes to the static config.
+// Existing entrypoints keep their configured addresses.
+// Missing entrypoints listen on the route target port.
+// It also writes the Compose ports override needed to publish those ports.
+pub fn sync_entrypoints(static_path string, ports_override_path string, services []db.Service) !EntrypointSyncResult {
+	mut desired := map[string]DesiredEntrypoint{}
+	for service in services {
+		if !service.rolling {
+			continue
+		}
+		routes := parse_service_routes(service)!
+		for route in routes.tcp {
+			add_desired_entrypoint(mut desired, route.entrypoint, 'tcp', route.port)!
+		}
+		for route in routes.udp {
+			add_desired_entrypoint(mut desired, route.entrypoint, 'udp', route.port)!
+		}
+	}
+	if desired.len == 0 {
+		return EntrypointSyncResult{}
+	}
+	content := os.read_file(static_path) or {
+		return error('Traefik static config not found: ${static_path}')
+	}
+	doc := yaml.parse_text(content)!
+	mut root := object(doc.root, 'Traefik static config')!.clone()
+	mut entrypoints := map[string]yaml.Any{}
+	raw_entrypoints := root['entryPoints'] or { yaml.null }
+	if raw_entrypoints !is yaml.Null {
+		entrypoints = object(raw_entrypoints, 'Traefik entryPoints')!.clone()
+	}
+	mut changed := false
+	for name, want in desired {
+		existing := entrypoints[name] or { yaml.null }
+		if existing !is yaml.Null {
+			address := entrypoint_address(existing, name)!
+			protocol, port := listen_parts(address, name)!
+			if protocol != want.protocol {
+				return error('Traefik entrypoint ${name} is a ${protocol} entrypoint but a ${want.protocol} route needs it')
+			}
+			desired[name] = DesiredEntrypoint{
+				address:  address
+				listen:   want.listen
+				protocol: protocol
+				port:     port
+			}
+		} else {
+			mut entrypoint := map[string]yaml.Any{}
+			entrypoint['address'] = yaml.Any(want.address)
+			entrypoints[name] = yaml.Any(entrypoint)
+			changed = true
+		}
+	}
+	validate_entrypoint_conflicts(entrypoints, desired)!
+	if changed {
+		root['entryPoints'] = yaml.Any(entrypoints)
+		os.write_file(static_path, yaml.Any(root).to_yaml())!
+	}
+	ports := desired_ports(desired)
+	mut override_changed := false
+	if ports.len > 0 {
+		override := ports_override_content(ports)
+		existing_override := os.read_file(ports_override_path) or { '' }
+		if existing_override != override {
+			write_file_atomically(ports_override_path, override)!
+			override_changed = true
+		}
+	} else if os.exists(ports_override_path) {
+		os.rm(ports_override_path)!
+		override_changed = true
+	}
+	return EntrypointSyncResult{
+		changed:  changed
+		recreate: changed || override_changed
+	}
+}
+
+fn add_desired_entrypoint(mut desired map[string]DesiredEntrypoint, name string, protocol string, port int) ! {
+	address := if protocol == 'udp' { ':${port}/udp' } else { ':${port}' }
+	existing := desired[name] or { DesiredEntrypoint{} }
+	if existing.protocol != '' && existing.protocol != protocol {
+		return error('Traefik entrypoint ${name} is used for both TCP and UDP routes')
+	}
+	desired[name] = DesiredEntrypoint{
+		address:  address
+		listen:   '${protocol}:${port}'
+		protocol: protocol
+		port:     port
+	}
+}
+
+fn entrypoint_address(value yaml.Any, name string) !string {
+	if value is string {
+		return value
+	}
+	config := object(value, 'Traefik entrypoint ${name}')!
+	address := scalar(config['address'] or { yaml.null })
+	if address == '' {
+		return error('Traefik entrypoint ${name} has no address')
+	}
+	return address
+}
+
+fn listen_parts(address string, name string) !(string, int) {
+	mut rest := address.trim_space()
+	mut protocol := 'tcp'
+	if rest.ends_with('/udp') {
+		protocol = 'udp'
+		rest = rest[..rest.len - 4]
+	} else if rest.ends_with('/tcp') {
+		rest = rest[..rest.len - 4]
+	}
+	colon := rest.last_index(':') or { -1 }
+	if colon < 0 {
+		return error('Traefik entrypoint ${name} address is invalid: ${address}')
+	}
+	port_text := rest[colon + 1..]
+	port := port_text.int()
+	if port_text != port.str() || port < 1 || port > 65535 {
+		return error('Traefik entrypoint ${name} address is invalid: ${address}')
+	}
+	return protocol, port
+}
+
+fn validate_entrypoint_conflicts(entrypoints map[string]yaml.Any, desired map[string]DesiredEntrypoint) ! {
+	mut seen := map[string]string{}
+	for name, raw in entrypoints {
+		address := entrypoint_address(raw, name)!
+		protocol, port := listen_parts(address, name)!
+		key := '${protocol}:${port}'
+		other := seen[key] or { '' }
+		if other != '' && other != name {
+			return error('Traefik entrypoints ${other} and ${name} both listen on ${key}')
+		}
+		seen[key] = name
+	}
+	for name, want in desired {
+		if want.port == 0 {
+			continue
+		}
+		key := '${want.protocol}:${want.port}'
+		other := seen[key] or { '' }
+		if other != '' && other != name {
+			return error('Traefik entrypoints ${other} and ${name} both listen on ${key}')
+		}
+	}
+}
+
+fn desired_ports(desired map[string]DesiredEntrypoint) []string {
+	mut seen := map[string]bool{}
+	mut ports := []string{}
+	for name, want in desired {
+		if name == 'web' || name == 'websecure' {
+			continue
+		}
+		key := '${want.protocol}:${want.port}'
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		ports << '${want.port}:${want.port}/${want.protocol}'
+	}
+	ports.sort()
+	return ports
+}
+
+fn ports_override_content(entries []string) string {
+	mut content := 'services:\n  traefik:\n    ports:\n'
+	for entry in entries {
+		content += '      - "${entry}"\n'
+	}
+	return content
+}
+
+fn write_file_atomically(path string, content string) ! {
+	tmp_path := '${path}.new-${os.getpid()}'
+	defer {
+		os.rm(tmp_path) or {}
+	}
+	os.write_file(tmp_path, content)!
+	os.chmod(tmp_path, 0o644)!
+	os.rename(tmp_path, path)!
+}

@@ -109,6 +109,14 @@ fn (s TestStore) services(app_uid string) ![]db.Service {
 	return s.service_data[app_uid] or { []db.Service{} }
 }
 
+fn (s TestStore) all_services() ![]db.Service {
+	mut services := []db.Service{}
+	for _, app_services in s.service_data {
+		services << app_services
+	}
+	return services
+}
+
 fn (s TestStore) service_by_uid(uid string) !db.Service {
 	for _, services in s.service_data {
 		for service in services {

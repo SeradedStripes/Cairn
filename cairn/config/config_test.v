@@ -65,6 +65,7 @@ fn test_env_overrides_updater_settings() {
 	old_manifest := os.getenv('CAIRN_SELF_UPDATE_MANIFEST_URL')
 	old_proxy_dir := os.getenv('CAIRN_PROXY_DYNAMIC_DIR')
 	old_proxy_network := os.getenv('CAIRN_PROXY_NETWORK')
+	old_traefik_config := os.getenv('CAIRN_TRAEFIK_CONFIG')
 	defer {
 		restore_env('CAIRN_CONFIG', old_config)
 		restore_env('CAIRN_UPDATER_POLL_SECONDS', old_poll)
@@ -72,6 +73,7 @@ fn test_env_overrides_updater_settings() {
 		restore_env('CAIRN_SELF_UPDATE_MANIFEST_URL', old_manifest)
 		restore_env('CAIRN_PROXY_DYNAMIC_DIR', old_proxy_dir)
 		restore_env('CAIRN_PROXY_NETWORK', old_proxy_network)
+		restore_env('CAIRN_TRAEFIK_CONFIG', old_traefik_config)
 		os.rm(path) or {}
 	}
 	os.setenv('CAIRN_CONFIG', path, true)
@@ -81,12 +83,15 @@ fn test_env_overrides_updater_settings() {
 		true)
 	os.setenv('CAIRN_PROXY_DYNAMIC_DIR', '/tmp/traefik/dynamic', true)
 	os.setenv('CAIRN_PROXY_NETWORK', 'traefik-public', true)
+	os.setenv('CAIRN_TRAEFIK_CONFIG', '/tmp/cairn/traefik.yml', true)
 	cfg := load()!
 	assert cfg.updater_poll_seconds == 9
 	assert cfg.self_update_poll_seconds == 120
 	assert cfg.self_update_manifest_url == 'https://updates.example.test/latest.json'
 	assert cfg.proxy_dynamic_dir == '/tmp/traefik/dynamic'
 	assert cfg.proxy_network == 'traefik-public'
+	assert cfg.traefik_config == '/tmp/cairn/traefik.yml'
+	assert cfg.traefik_ports_override == '/var/lib/cairn/traefik-ports.yaml'
 }
 
 fn restore_env(name string, value string) {

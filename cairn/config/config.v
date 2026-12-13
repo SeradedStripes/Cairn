@@ -18,6 +18,10 @@ pub mut:
 	self_update_manifest_url string
 	proxy_dynamic_dir        string          = '/var/lib/cairn/traefik/dynamic'
 	proxy_network            string          = 'cairn-traefik'
+	traefik_config           string          = '/etc/cairn/traefik.yml'
+	traefik_compose_file     string          = '/etc/cairn/compose.yaml'
+	traefik_compose_env      string          = '/etc/cairn/compose.env'
+	traefik_ports_override   string          = '/var/lib/cairn/traefik-ports.yaml'
 	flags                    map[string]bool = map[string]bool{}
 }
 
@@ -45,6 +49,10 @@ pub fn load() !Config {
 	cfg.self_update_manifest_url = env_or('CAIRN_SELF_UPDATE_MANIFEST_URL', cfg.self_update_manifest_url)
 	cfg.proxy_dynamic_dir = env_or('CAIRN_PROXY_DYNAMIC_DIR', cfg.proxy_dynamic_dir)
 	cfg.proxy_network = env_or('CAIRN_PROXY_NETWORK', cfg.proxy_network)
+	cfg.traefik_config = env_or('CAIRN_TRAEFIK_CONFIG', cfg.traefik_config)
+	cfg.traefik_compose_file = env_or('CAIRN_COMPOSE_FILE', cfg.traefik_compose_file)
+	cfg.traefik_compose_env = env_or('CAIRN_COMPOSE_ENV', cfg.traefik_compose_env)
+	cfg.traefik_ports_override = env_or('CAIRN_TRAEFIK_PORTS_OVERRIDE', cfg.traefik_ports_override)
 	return cfg
 }
 

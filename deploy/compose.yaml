@@ -13,6 +13,9 @@ services:
       CAIRN_NERDCTL: ${NERDCTL_BIN}
       CAIRN_UPDATE_IMAGE: ${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
       CAIRN_UPDATE_PULL_POLICY: ${CAIRN_UPDATE_PULL_POLICY:-always}
+      CAIRN_TRAEFIK_CONFIG: /etc/cairn/traefik.yml
+      CAIRN_COMPOSE_FILE: /etc/cairn/compose.yaml
+      CAIRN_COMPOSE_ENV: /etc/cairn/compose.env
     volumes:
       - type: bind
         source: ${CONTAINERD_SOCKET}
@@ -31,6 +34,9 @@ services:
       - type: bind
         source: ${CAIRN_COMPOSE_ENV}
         target: /etc/cairn/compose.env
+      - type: bind
+        source: ${TRAEFIK_CONFIG}
+        target: /etc/cairn/traefik.yml
       - type: bind
         source: ${NERDCTL_DATA_DIR}
         target: /var/lib/nerdctl

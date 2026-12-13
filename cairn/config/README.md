@@ -19,6 +19,10 @@ Environment variables override values from the file.
 | `CAIRN_SELF_UPDATE_MANIFEST_URL` | `self_update_manifest_url` |
 | `CAIRN_PROXY_DYNAMIC_DIR` | `proxy_dynamic_dir` |
 | `CAIRN_PROXY_NETWORK` | `proxy_network` |
+| `CAIRN_TRAEFIK_CONFIG` | `traefik_config` |
+| `CAIRN_COMPOSE_FILE` | `traefik_compose_file` |
+| `CAIRN_COMPOSE_ENV` | `traefik_compose_env` |
+| `CAIRN_TRAEFIK_PORTS_OVERRIDE` | `traefik_ports_override` |
 
 Example:
 
@@ -35,6 +39,10 @@ Example:
   "self_update_manifest_url": "",
   "proxy_dynamic_dir": "/var/lib/cairn/traefik/dynamic",
   "proxy_network": "cairn-traefik",
+  "traefik_config": "/etc/cairn/traefik.yml",
+  "traefik_compose_file": "/etc/cairn/compose.yaml",
+  "traefik_compose_env": "/etc/cairn/compose.env",
+  "traefik_ports_override": "/var/lib/cairn/traefik-ports.yaml",
   "flags": {
     "auth": true,
     "proxy": true,

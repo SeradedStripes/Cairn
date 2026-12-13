@@ -7,6 +7,7 @@ pub interface Store {
 	app_summaries() ![]db.AppSummary
 	app_by_uid(uid string) !db.App
 	services(app_uid string) ![]db.Service
+	all_services() ![]db.Service
 	service_by_uid(uid string) !db.Service
 	deployments(app_uid string) ![]db.Deployment
 	recent_deployments(limit int) ![]db.DeploymentSummary

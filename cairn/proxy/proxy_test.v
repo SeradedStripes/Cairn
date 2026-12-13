@@ -156,3 +156,61 @@ fn test_parse_port_routes_rejects_bad_lines() {
 	}
 	assert false, 'expected malformed route to be rejected'
 }
+
+fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
+	dir := os.join_path(os.temp_dir(), 'cairn-static-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	static_path := os.join_path(dir, 'traefik.yml')
+	ports_path := os.join_path(dir, 'ports.yaml')
+	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n  dns-tcp:\n    address: ":5353"\nproviders:\n  file:\n    directory: /tmp/dynamic\n')!
+	services := [db.Service{
+		uid:        'svc1'
+		name:       'dns'
+		rolling:    true
+		tcp_routes: 'dns-tcp:53'
+		udp_routes: 'dns-udp:53'
+	}]
+	result := sync_entrypoints(static_path, ports_path, services)!
+	assert result.changed
+	assert result.recreate
+	doc := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc.value('entryPoints.web.address').string() == ':80'
+	assert doc.value('entryPoints.dns-tcp.address').string() == ':5353'
+	assert doc.value('entryPoints.dns-udp.address').string() == ':53/udp'
+	assert doc.value('providers.file.directory').string() == '/tmp/dynamic'
+	override := os.read_file(ports_path)!
+	assert override.contains('"53:53/udp"')
+	assert override.contains('"5353:5353/tcp"')
+
+	again := sync_entrypoints(static_path, ports_path, services)!
+	assert !again.changed
+	assert !again.recreate
+}
+
+fn test_sync_entrypoints_rejects_listen_conflict_without_writing() {
+	dir := os.join_path(os.temp_dir(), 'cairn-static-conflict-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	static_path := os.join_path(dir, 'traefik.yml')
+	ports_path := os.join_path(dir, 'ports.yaml')
+	original := 'entryPoints:\n  web:\n    address: ":80"\n'
+	os.write_file(static_path, original)!
+	services := [db.Service{
+		uid:        'svc1'
+		name:       'web'
+		rolling:    true
+		tcp_routes: 'other-tcp:80'
+	}]
+	sync_entrypoints(static_path, ports_path, services) or {
+		assert err.str().contains('both listen on')
+		assert os.read_file(static_path)! == original
+		assert !os.exists(ports_path)
+		return
+	}
+	assert false, 'expected listen conflict to be rejected'
+}

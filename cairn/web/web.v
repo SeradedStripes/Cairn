@@ -14,6 +14,7 @@ mut:
 	store           Store
 	auth_enabled    bool
 	update_manager  updater.ServerUpdateManager
+	traefik_sync    updater.TraefikSyncConfig
 	started_at      time.Time
 	start_cpu_ticks u64
 }
@@ -23,11 +24,17 @@ pub fn new(auth_service auth.Auth, store Store, auth_enabled bool) Server {
 }
 
 pub fn new_with_update_manager(auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager) Server {
+	return new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
+		updater.TraefikSyncConfig{})
+}
+
+pub fn new_with_traefik_sync(auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig) Server {
 	return Server{
 		auth:            auth_service
 		store:           store
 		auth_enabled:    auth_enabled
 		update_manager:  update_manager
+		traefik_sync:    traefik_sync
 		started_at:      time.now()
 		start_cpu_ticks: process_cpu_ticks() or { 0 }
 	}
@@ -37,11 +44,17 @@ pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) 
 	run_with_update_manager(addr, auth_service, store, auth_enabled, updater.ServerUpdateManager{})
 }
 
-pub fn run_with_update_manager(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager) {
+pub fn run_with_traefik_sync(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig) {
 	mut server := http.Server{}
 	server.addr = addr
-	server.handler = new_with_update_manager(auth_service, store, auth_enabled, update_manager)
+	server.handler = new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
+		traefik_sync)
 	server.listen_and_serve()
+}
+
+pub fn run_with_update_manager(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager) {
+	run_with_traefik_sync(addr, auth_service, store, auth_enabled, update_manager,
+		updater.TraefikSyncConfig{})
 }
 
 pub fn (mut s Server) handle(req http.Request) http.Response {

@@ -199,6 +199,17 @@ pub fn (c Client) services(app_uid string) ![]Service {
 	return services
 }
 
+pub fn (c Client) all_services() ![]Service {
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes
+		FROM services ORDER BY app_uid, name',
+		[])!
+	mut services := []Service{cap: rows.values.len}
+	for row in rows.values {
+		services << service_from_row(row)!
+	}
+	return services
+}
+
 pub fn (mut c Client) create_deployment(app_uid string, service_uid string, image string, action DeploymentAction) !string {
 	uid := new_uid()!
 	results := c.execute('INSERT INTO deployments (uid, app_uid, service_uid, image, action) VALUES (?, ?, ?, ?, ?)',

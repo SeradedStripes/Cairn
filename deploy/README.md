@@ -52,7 +52,10 @@ To use a certificate resolver, provide a custom `/etc/cairn/traefik.yml` before 
 
 The installer exposes ports `80` and `443` for Traefik.
 TCP and UDP rolling routes use named entrypoints from the static Traefik config.
-Add those entrypoints to the custom `/etc/cairn/traefik.yml` before installing or reinstalling.
+Cairn is bind-mounted the host `traefik.yml` read-write and maintains its `entryPoints` section.
+Existing custom entrypoints keep their addresses.
+Missing entrypoints are created on the route target port and published through a generated Compose override.
+Traefik is recreated only when that generated set changes, which briefly interrupts routed traffic.
 For example, DNS routing can use a `dns-tcp` entrypoint on `:53` and a `dns-udp` entrypoint on `:53/udp`.
 Cairn uses host networking and listens directly on `CAIRN_WEB_PORT`, which defaults to `8080`.
 Keep the web UI on a trusted network until first-run setup and authentication configuration are complete.

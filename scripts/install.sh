@@ -119,6 +119,10 @@ if [ ! -f "$cairn_config" ]; then
   "self_update_poll_seconds": 21600,
   "proxy_dynamic_dir": "/var/lib/cairn/traefik/dynamic",
   "proxy_network": "cairn-traefik",
+  "traefik_config": "/etc/cairn/traefik.yml",
+  "traefik_compose_file": "/etc/cairn/compose.yaml",
+  "traefik_compose_env": "/etc/cairn/compose.env",
+  "traefik_ports_override": "/var/lib/cairn/traefik-ports.yaml",
   "flags": {
     "auth": true,
     "proxy": true,

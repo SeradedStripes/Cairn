@@ -25,8 +25,16 @@ The TCP and UDP fields are separate lists with one `entrypoint:port` per line.
 The port is the container port on the candidate.
 TCP routes use a catch-all `HostSNI(*)` rule on the named entrypoint.
 UDP routes have no rule and forward on the named entrypoint.
-Entrypoints are static Traefik config, so define the named entrypoints in the custom `traefik.yml` before use.
-For DNS on port 53, that means entrypoints such as `dns-tcp` on `:53` and `dns-udp` on `:53/udp`.
+Entrypoints are static Traefik config.
+Cairn maintains the `entryPoints` section of `traefik.yml` from the configured routes.
+Existing entrypoints keep their configured addresses.
+A missing entrypoint is created listening on the route target port.
+Cairn publishes the needed host ports through a generated Compose override.
+Traefik is recreated only when the entrypoint or published-port set changes.
+Normal rolling deploys publish dynamicconfig and never restart Traefik.
+Entrypoint changes briefly interrupt routed traffic while Traefik restarts.
+Rewriting `traefik.yml` preserves its settings semantically but not comments or formatting.
+For DNS on port 53, routes such as `dns-tcp:53` and `dns-udp:53` create entrypoints on `:53` and `:53/udp`.
 
 Rolling services cannot publish host ports because the old and candidate containers run at the same time.
 Rolling services cannot use `network_mode`.

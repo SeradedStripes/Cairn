@@ -3,6 +3,7 @@ module web
 import db
 import net.http
 import proxy
+import updater
 
 const max_app_name_length = 64
 const max_description_length = 1024
@@ -313,7 +314,20 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 	for setting in settings {
 		s.store.update_service_settings(setting.uid, setting.image, setting.rolling,
 			setting.http_host, setting.http_port, setting.tcp_routes, setting.udp_routes) or {
-			return s.settings_page(app_uid, user)
+			return s.settings_response(app_uid, .internal_server_error,
+				'Settings were only partly saved.', user)
+		}
+	}
+	if s.traefik_sync.enabled {
+		all_services := s.store.all_services() or {
+			eprintln('cairn server: Traefik entrypoint sync could not list services: ${err}')
+			return s.settings_response(app_uid, .internal_server_error,
+				'Settings saved, but Traefik entrypoints could not be applied.', user)
+		}
+		updater.sync_traefik_entrypoints(s.traefik_sync, all_services) or {
+			eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
+			return s.settings_response(app_uid, .internal_server_error,
+				'Settings saved, but Traefik entrypoints could not be applied: ${err}', user)
 		}
 	}
 	return redirect('/apps/' + app_uid + '/settings')
