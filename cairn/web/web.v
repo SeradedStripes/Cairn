@@ -257,13 +257,6 @@ fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Res
 		eprintln('cairn server: LetsEncrypt email could not be saved: ${err}')
 		return text_response(.internal_server_error, 'LetsEncrypt email could not be saved.')
 	}
-	if s.traefik_sync.enabled {
-		all_services := s.store.all_services() or { []db.Service{} }
-		updater.sync_traefik_entrypoints(s.traefik_sync, all_services, email,
-			s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }) or {
-			eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
-		}
-	}
 	return redirect('/server')
 }
 
@@ -303,7 +296,6 @@ fn (mut s Server) add_entrypoint(req http.Request, user db.User) http.Response {
 		return s.server_response(.internal_server_error, email, '',
 			'Entrypoint could not be saved.', user)
 	}
-	s.sync_traefik(email)
 	return redirect('/server')
 }
 
@@ -333,17 +325,6 @@ fn (mut s Server) delete_entrypoint(req http.Request, user db.User) http.Respons
 		}
 	}
 	return redirect('/server')
-}
-
-fn (mut s Server) sync_traefik(email string) {
-	if !s.traefik_sync.enabled {
-		return
-	}
-	all_services := s.store.all_services() or { []db.Service{} }
-	custom := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
-	updater.sync_traefik_entrypoints(s.traefik_sync, all_services, email, custom) or {
-		eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
-	}
 }
 
 fn (s Server) entrypoint_conflicts(name string, protocol string, port int) bool {

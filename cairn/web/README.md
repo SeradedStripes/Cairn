@@ -91,8 +91,7 @@ TCP and UDP routing are separate `entrypoint:port` line lists.
 Rolling routing comes from these stored fields, not from Compose labels.
 The Environment page takes a `.env` upload or manual `KEY=value` edits.
 Variable values are masked in the list and shown only in the editor.
-Saving Settings syncs any new TCP or UDP entrypoints into the Traefik static config.
-Traefik is recreated only when the entrypoint or published-port set changes.
+The updater reconciles entrypoints within seconds of a save, so no request waits on a Traefik restart.
 
 ## Writes
 
