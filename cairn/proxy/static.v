@@ -98,7 +98,7 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 	mut existing_resolver := root['certificatesResolvers'] or { yaml.null }
 	if email.trim_space() != '' {
 		desired_resolver := acme_resolver(email.trim_space())
-		if existing_resolver is yaml.Null || existing_resolver.to_yaml() != desired_resolver.to_yaml() {
+		if existing_resolver is yaml.Null || !resolver_matches(existing_resolver, email.trim_space()) {
 			root['certificatesResolvers'] = desired_resolver
 			changed = true
 		}
@@ -209,6 +209,12 @@ fn apply_entrypoint_defaults(mut entrypoints map[string]yaml.Any) !bool {
 		entrypoints[name] = yaml.Any(config)
 	}
 	return changed
+}
+
+fn resolver_matches(existing yaml.Any, email string) bool {
+	return scalar(existing.value('letsencrypt.acme.email')) == email
+		&& scalar(existing.value('letsencrypt.acme.storage')) == '/etc/traefik/state/acme.json'
+		&& scalar(existing.value('letsencrypt.acme.httpChallenge.entryPoint')) == 'web'
 }
 
 fn acme_resolver(email string) yaml.Any {

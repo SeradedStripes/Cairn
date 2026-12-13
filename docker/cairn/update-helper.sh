@@ -279,10 +279,6 @@ if [ -n "$current_traefik_manifest_id" ] && [ -n "$latest_traefik_image_id" ]; t
 		traefik_changed=true
 		traefik_version=$(image_version "$traefik_target_image")
 	fi
-elif [ -n "$current_traefik_image_id" ] && [ -n "$latest_traefik_image_id" ] \
-	&& [ "$current_traefik_image_id" != "$latest_traefik_image_id" ]; then
-	traefik_changed=true
-	traefik_version=$(image_version "$traefik_target_image")
 fi
 
 if [ "$cairn_changed" = false ] && [ "$traefik_changed" = false ]; then
