@@ -4,18 +4,20 @@
 <div class="table-wrap">
 <table class="deployments">
 	<thead>
-		<tr><th>Service</th><th>Image</th><th>Action</th><th>Status</th><th>Error</th><th>Started</th><th>Finished</th></tr>
+		<tr><th></th><th>Service</th><th>Action</th><th>Status</th><th>Started</th><th>Finished</th></tr>
 	</thead>
 	<tbody>
 {{#deployments}}
-		<tr>
+		<tr class="deployment-row">
+			<td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle error details"><span aria-hidden="true">›</span></summary></details></td>
 			<td>{{deployment_service}}</td>
-			<td>{{deployment_image}}</td>
 			<td>{{deployment_action}}</td>
 			<td><span class="status {{deployment_status}}">{{deployment_status}}</span></td>
-			<td>{{deployment_error}}</td>
 			<td>{{deployment_started}}</td>
 			<td>{{deployment_finished}}</td>
+		</tr>
+		<tr class="deployment-error-row">
+			<td colspan="6">{{deployment_error}}</td>
 		</tr>
 {{/deployments}}
 	</tbody>

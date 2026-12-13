@@ -362,7 +362,11 @@ fn deployment_rows(deployments []db.Deployment, service_names map[string]string)
 			'deployment_image':    display(deployment.image)
 			'deployment_action':   deployment.action.str()
 			'deployment_status':   deployment.status.str()
-			'deployment_error':    display(deployment.error)
+			'deployment_error':    if deployment.error == '' {
+				'No error recorded.'
+			} else {
+				deployment.error
+			}
 			'deployment_started':  deployment.created_at
 			'deployment_finished': display(deployment.finished_at)
 		}
@@ -379,7 +383,11 @@ fn summary_rows(deployments []db.DeploymentSummary) []map[string]string {
 			'deployment_service':  deployment.service_name
 			'deployment_image':    display(deployment.image)
 			'deployment_status':   deployment.status.str()
-			'deployment_error':    display(deployment.error)
+			'deployment_error':    if deployment.error == '' {
+				'No error recorded.'
+			} else {
+				deployment.error
+			}
 			'deployment_started':  deployment.created_at
 			'deployment_finished': display(deployment.finished_at)
 		}

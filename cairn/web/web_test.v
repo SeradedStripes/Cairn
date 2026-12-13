@@ -741,7 +741,9 @@ fn test_app_detail_lists_services_and_deployments() {
 	assert deployments_page.status_code == 200
 	assert deployments_page.body.contains('<h1>Deployments</h1>')
 	assert deployments_page.body.contains('succeeded')
-	assert deployments_page.body.contains('nginx')
+	assert deployments_page.body.contains('deployment-error-row')
+	assert deployments_page.body.contains('colspan="6"')
+	assert !deployments_page.body.contains('<td>nginx</td>')
 }
 
 fn test_app_page_current_state_uses_live_containers_when_available() {

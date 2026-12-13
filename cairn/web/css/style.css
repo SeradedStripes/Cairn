@@ -562,6 +562,37 @@ pre {
 	color: #f0c674;
 }
 
+.deployment-toggle {
+	list-style: none;
+	cursor: pointer;
+	color: var(--accent);
+	text-align: center;
+}
+
+.deployment-toggle::-webkit-details-marker {
+	display: none;
+}
+
+.deployment-details[open ] .deployment-toggle span {
+	display: inline-block;
+	transform: rotate(90deg);
+}
+
+.deployment-error-row {
+	display: none;
+}
+
+.deployment-row:has(.deployment-details[open]) + .deployment-error-row {
+	display: table-row;
+}
+
+.deployment-error-row td {
+	color: var(--danger);
+	background: var(--surface);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .app-dashboard {
 	min-width: 0;
 }
