@@ -5,7 +5,7 @@ import os
 import proxy
 import time
 
-const rolling_compose_source = 'services:\n  web:\n    image: nginx\n    expose: ["8080"]\n    labels:\n      traefik.http.routers.web.rule: "Host(`example.test`)"\n'
+const rolling_compose_source = 'services:\n  web:\n    image: nginx\n    expose: ["8080"]\n    depends_on:\n      db:\n        condition: service_healthy\n    labels:\n      traefik.http.routers.web.rule: "Host(`example.test`)"\n  db:\n    image: postgres:alpine\n    healthcheck:\n      test: ["CMD-SHELL", "pg_isready"]\n'
 
 fn test_deploy_sends_transformed_compose_and_image_override() {
 	log_path := os.join_path(os.temp_dir(), 'cairn-compose-test-${os.getpid()}-${time.now().unix_nano()}.log')
@@ -55,6 +55,14 @@ fn test_deploy_reports_nerdctl_compose_failure() {
 	assert false, 'expected nerdctl compose to fail'
 }
 
+fn test_prune_to_service_keeps_only_the_candidate_without_depends_on() {
+	pruned := prune_to_service(rolling_compose_source, 'web')!
+	assert pruned.contains('"web":')
+	assert !pruned.contains('depends_on')
+	assert !pruned.contains('postgres:alpine')
+	assert !pruned.contains('db:')
+}
+
 fn test_yaml_string_escapes_compose_scalars() {
 	assert yaml_string('nginx"\nlabels: injected') == '"nginx\\"\\nlabels: injected"'
 }
@@ -93,7 +101,8 @@ fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() 
 	retire_at := log.index('rm --force old-container-id') or { -1 }
 	assert compose_at >= 0
 	assert retire_at > compose_at
-	assert log.contains('--no-deps --pull always')
+	assert !log.contains('--no-deps')
+	assert !log.contains('image: postgres:alpine')
 	assert log.contains('cairn-svc1-dep1')
 	assert log.contains('image: "nginx:2"')
 	route := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))!

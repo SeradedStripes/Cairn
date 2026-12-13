@@ -6,6 +6,7 @@ import proxy
 import shell
 import time
 import x.json2
+import yaml
 
 const ready_timeout_seconds = 120
 // nerdctl may not report health status where systemd is unavailable, so fall back to running after this grace.
@@ -86,7 +87,11 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 		c.ensure_network(c.proxy_network, false)!
 		old_ids = c.service_container_ids(service.uid)!
 	}
-	compose_path, override_path := c.write_compose_files(compose, service, deployment)!
+	mut deploy_source := compose
+	if candidate_deploy && !first_app_deploy {
+		deploy_source = prune_to_service(compose, service.name)!
+	}
+	compose_path, override_path := c.write_compose_files(deploy_source, service, deployment)!
 	defer {
 		os.rm(override_path) or {}
 	}
@@ -95,7 +100,6 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	} else {
 		'cairn-${service.app_uid}'
 	}
-	no_deps := candidate_deploy && !first_app_deploy
 	result := shell.run(.nerdctl_compose_up, [
 		c.nerdctl_bin,
 		c.socket,
@@ -103,7 +107,6 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 		compose_path,
 		override_path,
 		service.name,
-		no_deps.str(),
 	])!
 	if result.exit_code != 0 {
 		if candidate_deploy {
@@ -192,6 +195,31 @@ pub fn (c Client) restart(compose string, service db.Service, deployment db.Depl
 	])!
 	if result.exit_code != 0 {
 		return error('nerdctl compose restart failed: ${result.stderr.trim_space()}')
+	}
+}
+
+// prune_to_service keeps one service and drops its depends_on.
+// Candidate deploys use it when the app was already deployed once.
+// The remaining services keep running from their own Compose project.
+fn prune_to_service(compose string, service_name string) !string {
+	doc := yaml.parse_text(compose)!
+	mut root := yaml_object(doc.root, 'Compose document')!.clone()
+	mut services := yaml_object(root['services'] or { return error('Compose document has no services') },
+		'Compose services')!.clone()
+	mut candidate := yaml_object(services[service_name] or {
+		return error('Compose document has no service named ${service_name}')
+	}, 'Compose service ${service_name}')!.clone()
+	candidate.delete('depends_on')
+	mut pruned := map[string]yaml.Any{}
+	pruned[service_name] = yaml.Any(candidate)
+	root['services'] = yaml.Any(pruned)
+	return yaml.Any(root).to_yaml()
+}
+
+fn yaml_object(value yaml.Any, name string) !map[string]yaml.Any {
+	return match value {
+		map[string]yaml.Any { value }
+		else { error('${name} must be a mapping') }
 	}
 }
 
