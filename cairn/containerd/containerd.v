@@ -264,9 +264,11 @@ fn (c Client) service_container_ids(service_uid string) ![]string {
 
 // wait_ready blocks until the container is running and, when nerdctl reports health, healthy.
 // It returns the container IPv4 address on the proxy network.
+// A missing address is retried until the deadline instead of failing on the first poll.
 fn (c Client) wait_ready(name string) !string {
 	deadline := time.now().add(ready_timeout_seconds * time.second)
 	health_deadline := time.now().add(health_status_grace_seconds * time.second)
+	network_id := c.network_id(c.proxy_network)
 	mut last := 'container not found'
 	for {
 		result := shell.run(.nerdctl_inspect, [c.nerdctl_bin, c.socket, name])!
@@ -277,21 +279,30 @@ fn (c Client) wait_ready(name string) !string {
 					return error('container ${name} exited before becoming ready')
 				}
 				'running' {
-					if state.has_health {
-						if state.health == 'healthy' {
-							return state.proxy_ip(c.proxy_network, name)
+					if state.has_health && state.health == 'unhealthy' {
+						return error('container ${name} failed its healthcheck')
+					}
+					eligible := if state.has_health {
+						state.health == 'healthy'
+					} else {
+						!state.expects_health || time.now() >= health_deadline
+					}
+					if eligible {
+						ip := state.proxy_ip_matching(c.proxy_network, network_id, name) or {
+							last = '${err} (networks: ${state.network_ips.keys().join(',')})'
+							''
 						}
-						if state.health == 'unhealthy' {
-							return error('container ${name} failed its healthcheck')
+						if ip != '' {
+							return ip
 						}
-					} else if !state.expects_health || time.now() >= health_deadline {
-						return state.proxy_ip(c.proxy_network, name)
 					}
 				}
 			}
-			last = 'status ${state.status}'
-			if state.has_health && state.health != '' {
-				last += ', health ${state.health}'
+			if last == 'container not found' || state.status != 'running' {
+				last = 'status ${state.status}'
+			}
+			if state.has_health && state.health != '' && state.health != 'healthy' {
+				last = 'status ${state.status}, health ${state.health}'
 			}
 		} else {
 			last = result.stderr.trim_space()
@@ -301,6 +312,27 @@ fn (c Client) wait_ready(name string) !string {
 		}
 		time.sleep(time.second)
 	}
+}
+
+// network_id resolves a network name to its ID on a best-effort basis.
+// Inspect output may key networks by ID instead of name.
+fn (c Client) network_id(name string) string {
+	result := shell.run(.nerdctl_network_inspect, [c.nerdctl_bin, c.socket, name]) or {
+		return ''
+	}
+	if result.exit_code != 0 {
+		return ''
+	}
+	document := json2.decode[json2.Any](result.stdout, json2.DecoderOptions{}) or {
+		return ''
+	}
+	mut target := document
+	if document is []json2.Any {
+		if document.len > 0 {
+			target = document[0]
+		}
+	}
+	return (target.as_map()['Id'] or { json2.Any('') }).str()
 }
 
 fn (c Client) ensure_network(name string, create bool) !bool {
@@ -332,6 +364,20 @@ mut:
 }
 
 fn (s ReadyState) proxy_ip(network string, name string) !string {
+	return s.proxy_ip_matching(network, '', name)
+}
+
+fn (s ReadyState) proxy_ip_matching(network string, network_id string, name string) !string {
+	if network_id != '' {
+		ip := s.network_ips[network_id] or { '' }
+		if ip != '' {
+			return ip
+		}
+	}
+	return s.proxy_ip_by_name(network, name)
+}
+
+fn (s ReadyState) proxy_ip_by_name(network string, name string) !string {
 	ip := s.network_ips[network] or { '' }
 	if ip == '' {
 		return error('container ${name} has no IPv4 address on network ${network}')

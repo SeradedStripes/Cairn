@@ -170,6 +170,16 @@ fn test_inspect_state_reads_health_and_healthcheck_config() {
 		assert err.str().contains('no IPv4 address')
 		''
 	} == ''
+	by_id := ReadyState{
+		network_ips: {
+			'abc123': '10.4.0.10'
+		}
+	}
+	assert by_id.proxy_ip_matching('cairn-traefik', 'abc123', 'candidate')! == '10.4.0.10'
+	assert by_id.proxy_ip_matching('cairn-traefik', 'missing', 'candidate') or {
+		assert err.str().contains('no IPv4 address')
+		''
+	} == ''
 }
 
 fn test_rolling_deploy_removes_candidate_when_healthcheck_fails() {
