@@ -1,7 +1,7 @@
 # Web
 
 The web module serves server-rendered HTML over `net.http`.
-HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$embed_file`.
+HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All are embedded into the binary with `$embed_file`.
 
 ## Files
 
@@ -11,7 +11,7 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 - `write.v`: app, service, and deployment form handlers with validation.
 - `store.v`: the DB surface the dashboard uses.
 - `assets.v`: embedded templates, stylesheet, scripts, rendering, and escaping.
-- `html/live.js`: client-side polling for elements marked with `data-live-url`.
+- `js/live.js`: client-side polling for elements marked with `data-live-url`.
 
 ## Routes
 
