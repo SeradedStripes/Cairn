@@ -1027,6 +1027,7 @@ fn test_app_page_lifecycle_buttons_follow_desired_state() {
 	assert stopped.body.contains('>Metrics</span>')
 	assert stopped.body.contains('>Storage</span>')
 	assert stopped.body.contains('href="/apps/app1/settings"')
+	assert stopped.body.contains('<span class="app-sidebar-title">demo</span>')
 
 	mut running_store := seeded_app_store('running')
 	mut running_server := new(auth.new(running_store, 1), running_store, false)

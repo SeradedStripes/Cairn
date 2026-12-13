@@ -89,12 +89,13 @@ fn render_apps(apps []db.AppSummary, username string, auth_enabled bool) string 
 		auth_enabled))
 }
 
-fn render_app_dashboard(app_uid string, current string, content string) string {
+fn render_app_dashboard(app db.App, current string, content string) string {
 	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
 	environment_active := if current == 'environment' { 'aria-current="page"' } else { '' }
 	deployments_active := if current == 'deployments' { 'aria-current="page"' } else { '' }
 	settings_active := if current == 'settings' { 'aria-current="page"' } else { '' }
-	nav := app_nav_template.replace('{{app_uid}}', app_uid).replace('{{overview_active}}',
+	nav := app_nav_template.replace('{{app_uid}}', app.uid).replace('{{app_name}}',
+		escape_html(app.name)).replace('{{overview_active}}',
 		overview_active).replace('{{environment_active}}', environment_active).replace('{{deployments_active}}',
 		deployments_active).replace('{{settings_active}}', settings_active)
 	return app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
@@ -113,7 +114,7 @@ fn render_app(app db.App, services []db.Service, current_states map[string]strin
 		'empty_services':  if services.len == 0 { 'No services yet.' } else { '' }
 	})
 	content = content.replace('{{lifecycle_actions}}', lifecycle_actions(app.uid, services))
-	content = render_app_dashboard(app.uid, 'overview', content)
+	content = render_app_dashboard(app, 'overview', content)
 	return render_layout(app.name, content, render_navigation('apps'), render_account(username,
 		auth_enabled))
 }
@@ -130,7 +131,7 @@ fn render_app_deployments(app db.App, services []db.Service, deployments []db.De
 		'app_name':          app.name
 		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
 	})
-	content = render_app_dashboard(app.uid, 'deployments', content)
+	content = render_app_dashboard(app, 'deployments', content)
 	return render_layout('Deployments', content, render_navigation('apps'),
 		render_account(username, auth_enabled))
 }
@@ -145,7 +146,7 @@ fn render_app_settings(app db.App, services []db.Service, error_message string, 
 		'compose':     app.compose
 		'error':       error_message
 	})
-	content = render_app_dashboard(app.uid, 'settings', content)
+	content = render_app_dashboard(app, 'settings', content)
 	return render_layout('Settings', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
 }
@@ -186,7 +187,7 @@ fn render_app_environment(app db.App, content string, error_message string, user
 		'error':           error_message
 		'empty_variables': if entries.len == 0 { 'No variables yet.' } else { '' }
 	})
-	content_out = render_app_dashboard(app.uid, 'environment', content_out)
+	content_out = render_app_dashboard(app, 'environment', content_out)
 	return render_layout('Environment', content_out, render_navigation('apps'),
 		render_account(username, auth_enabled))
 }

@@ -1,5 +1,8 @@
 <nav class="app-sidebar" aria-label="App">
-	<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle app sidebar" aria-expanded="true">‹</button>
+	<div class="app-sidebar-header">
+		<span class="app-sidebar-title">{{app_name}}</span>
+		<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle app sidebar" aria-expanded="true">‹</button>
+	</div>
 	<a href="/apps/{{app_uid}}" {{overview_active}} aria-label="Overview">
 		<span class="app-nav-icon" aria-hidden="true">◉</span>
 		<span class="app-nav-label">Overview</span>

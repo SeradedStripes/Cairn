@@ -623,15 +623,36 @@ html.app-sidebar-collapsed {
 	display: grid;
 	gap: 0.35rem;
 	align-content: start;
-	padding: 6rem 1rem 1rem;
+	padding: 1.35rem 1rem 1rem;
 	border-right: 1px solid var(--border);
 	background: var(--sidebar);
 	transition: left 150ms ease, width 150ms ease;
 }
 
+.app-sidebar-header {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 2rem;
+	margin-bottom: 2.5rem;
+}
+
+.app-sidebar-title {
+	min-width: 0;
+	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+
+.app-dashboard.app-sidebar-collapsed .app-sidebar-header {
+	flex-direction: column;
+}
+
+.app-dashboard.app-sidebar-collapsed .app-sidebar-title {
+	display: none;
+}
+
 .app-sidebar-toggle {
-	justify-self: end;
-	margin-bottom: 0.35rem;
+	flex: 0 0 auto;
 }
 
 .app-sidebar a,
@@ -658,7 +679,8 @@ html.app-sidebar-collapsed {
 }
 
 .app-dashboard.app-sidebar-collapsed .app-sidebar-toggle {
-	justify-self: center;
+	align-self: center;
+	margin-left: 0;
 }
 
 .app-dashboard.app-sidebar-collapsed .app-sidebar a,
@@ -763,8 +785,13 @@ button:disabled {
 		--app-sidebar-width: 4rem;
 	}
 
-	.app-nav-label {
+	.app-nav-label,
+	.app-sidebar-title {
 		display: none;
+	}
+
+	.app-sidebar-header {
+		justify-content: center;
 	}
 
 	.app-sidebar-toggle {
