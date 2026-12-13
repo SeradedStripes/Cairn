@@ -84,6 +84,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/live.js' {
 					return live_script_response()
 				}
+				'/new-app.js' {
+					return new_app_script_response()
+				}
 				else {
 					if path.starts_with('/apps/') {
 						return s.app_page(path.all_after('/apps/'), user)
@@ -111,6 +114,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				}
 				'/apps' {
 					return s.create_app(req, user)
+				}
+				'/apps/fetch-compose' {
+					return s.fetch_compose_file(req)
 				}
 				else {
 					if path.starts_with('/apps/') {
@@ -190,6 +196,7 @@ fn (s Server) update_server() http.Response {
 
 fn is_public_path(path string) bool {
 	return path == '/login' || path == '/setup' || path == '/style.css' || path == '/live.js'
+		|| path == '/new-app.js'
 }
 
 fn stylesheet_response() http.Response {
@@ -203,6 +210,21 @@ fn live_script_response() http.Response {
 	mut resp := http.new_response(status: .ok, body: live_script)
 	resp.header.add(.content_type, 'text/javascript; charset=utf-8')
 	resp.header.add(.cache_control, 'no-cache')
+	return resp
+}
+
+fn new_app_script_response() http.Response {
+	mut resp := http.new_response(status: .ok, body: new_app_script)
+	resp.header.add(.content_type, 'text/javascript; charset=utf-8')
+	resp.header.add(.cache_control, 'no-cache')
+	return resp
+}
+
+fn compose_response(compose string) http.Response {
+	mut resp := http.new_response(status: .ok, body: compose)
+	resp.header.add(.content_type, 'text/plain; charset=utf-8')
+	resp.header.add(.cache_control, 'no-store')
+	resp.header.add(.x_content_type_options, 'nosniff')
 	return resp
 }
 

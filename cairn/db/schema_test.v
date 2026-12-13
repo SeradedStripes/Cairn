@@ -19,7 +19,7 @@ fn test_migrations_create_schema() {
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 2
+	assert list.len == 3
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -27,6 +27,9 @@ fn test_migration_files_are_embedded() {
 	assert list[1].name == 'auth'
 	assert list[1].source.contains('CREATE TABLE IF NOT EXISTS users')
 	assert list[1].source.contains('CREATE TABLE IF NOT EXISTS sessions')
+	assert list[2].version == 3
+	assert list[2].name == 'app_description'
+	assert list[2].source.contains('ADD COLUMN description')
 }
 
 fn test_split_sql_statements() {
@@ -47,11 +50,12 @@ fn test_schema_defaults() {
 	conn.exec(migrations_table)!
 	apply_migrations(mut conn)!
 	conn.exec("INSERT INTO apps (uid, name, compose) VALUES ('app1', 'demo', 'services: {}')")!
-	app := conn.exec_one("SELECT uid, name, compose, created_at FROM apps WHERE uid = 'app1'")!
+	app := conn.exec_one("SELECT uid, name, description, compose, created_at FROM apps WHERE uid = 'app1'")!
 	assert app.vals[0] == 'app1'
 	assert app.vals[1] == 'demo'
-	assert app.vals[2] == 'services: {}'
-	assert app.vals[3] != ''
+	assert app.vals[2] == ''
+	assert app.vals[3] == 'services: {}'
+	assert app.vals[4] != ''
 	conn.exec("INSERT INTO services (uid, app_uid, name, image, rolling) VALUES ('svc1', 'app1', 'web', 'nginx', 1)")!
 	service := conn.exec_one("SELECT rolling, desired_state FROM services WHERE uid = 'svc1'")!
 	assert service.vals[0] == '1'

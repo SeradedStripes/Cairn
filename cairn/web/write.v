@@ -4,36 +4,74 @@ import db
 import net.http
 
 const max_app_name_length = 64
+const max_description_length = 1024
 const max_service_name_length = 64
 const max_image_length = 255
 const max_compose_length = 65536
 
 fn (mut s Server) new_app_page(user db.User) http.Response {
-	return html_response(.ok, render_new_app('', '', '', user.username, s.auth_enabled))
+	return html_response(.ok, render_new_app('', '', '', '', user.username, s.auth_enabled))
 }
 
 fn (mut s Server) create_app(req http.Request, user db.User) http.Response {
 	form := http.parse_form(req.data)
 	name := form['name'].trim_space()
+	description := form['description'].trim_space()
 	compose := form['compose']
 	if !valid_name(name, max_app_name_length) {
-		return html_response(.bad_request, render_new_app(name, compose, 'Name must be 1 to ${max_app_name_length} characters using letters, digits, dot, dash, or underscore.',
+		return html_response(.bad_request, render_new_app(name, description, compose,
+			'Name must be 1 to ${max_app_name_length} characters using letters, digits, dot, dash, or underscore.',
 			user.username, s.auth_enabled))
+	}
+	if description.len > max_description_length {
+		return html_response(.bad_request, render_new_app(name, description, compose,
+			'Description must be at most ${max_description_length} characters.', user.username,
+			s.auth_enabled))
 	}
 	if compose.len > max_compose_length {
-		return html_response(.bad_request, render_new_app(name, compose, 'Compose source is too large.',
-			user.username, s.auth_enabled))
+		return html_response(.bad_request, render_new_app(name, description, compose,
+			'Compose source is too large.', user.username, s.auth_enabled))
 	}
-	uid := s.store.create_app(name, compose) or {
+	detected := detect_services(compose) or {
+		return html_response(.bad_request, render_new_app(name, description, compose,
+			'${err}', user.username, s.auth_enabled))
+	}
+	mut services := []db.NewService{cap: detected.len}
+	for service in detected {
+		if !valid_name(service.name, max_service_name_length) {
+			return html_response(.bad_request, render_new_app(name, description, compose,
+				'Compose service name ${service.name} must be 1 to ${max_service_name_length} characters using letters, digits, dot, dash, or underscore.',
+				user.username, s.auth_enabled))
+		}
+		if service.image != '' && !valid_image(service.image) {
+			return html_response(.bad_request, render_new_app(name, description, compose,
+				'Compose service ${service.name} has an invalid image.', user.username,
+				s.auth_enabled))
+		}
+		services << db.NewService{
+			name:    service.name
+			image:   service.image
+			rolling: form['rolling_${service.name}'] != ''
+		}
+	}
+	uid := s.store.create_app_with_services(name, description, compose, services) or {
 		message := if err.str().contains('UNIQUE constraint failed') {
 			'An app with that name already exists.'
 		} else {
 			'Could not create the app.'
 		}
-		return html_response(.bad_request, render_new_app(name, compose, message, user.username,
-			s.auth_enabled))
+		return html_response(.bad_request, render_new_app(name, description, compose, message,
+			user.username, s.auth_enabled))
 	}
 	return redirect('/apps/' + uid)
+}
+
+fn (mut s Server) fetch_compose_file(req http.Request) http.Response {
+	form := http.parse_form(req.data)
+	compose := fetch_compose(form['url']) or {
+		return text_response(.bad_request, '${err}')
+	}
+	return compose_response(compose)
 }
 
 fn (mut s Server) create_service(req http.Request, app_uid string, user db.User) http.Response {

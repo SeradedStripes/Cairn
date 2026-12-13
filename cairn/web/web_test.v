@@ -93,11 +93,12 @@ fn (s TestStore) app_by_uid(uid string) !db.App {
 	for app in s.app_data {
 		if app.uid == uid {
 			return db.App{
-				uid:        app.uid
-				name:       app.name
-				compose:    app.compose
-				created_at: app.created_at
-				updated_at: app.updated_at
+				uid:         app.uid
+				name:        app.name
+				description: app.description
+				compose:     app.compose
+				created_at:  app.created_at
+				updated_at:  app.updated_at
 			}
 		}
 	}
@@ -123,7 +124,7 @@ fn (s TestStore) deployments(app_uid string) ![]db.Deployment {
 	return s.deployment_data[app_uid] or { []db.Deployment{} }
 }
 
-fn (mut s TestStore) create_app(name string, compose string) !string {
+fn (mut s TestStore) create_app_with_services(name string, description string, compose string, services []db.NewService) !string {
 	for app in s.app_data {
 		if app.name == name {
 			return error('UNIQUE constraint failed: apps.name')
@@ -131,12 +132,28 @@ fn (mut s TestStore) create_app(name string, compose string) !string {
 	}
 	uid := db.new_uid()!
 	s.app_data << db.AppSummary{
-		uid:        uid
-		name:       name
-		compose:    compose
-		created_at: '2026'
-		updated_at: '2026'
+		uid:           uid
+		name:          name
+		description:   description
+		compose:       compose
+		created_at:    '2026'
+		updated_at:    '2026'
+		service_count: services.len
 	}
+	mut stored := []db.Service{cap: services.len}
+	for service in services {
+		stored << db.Service{
+			uid:           db.new_uid()!
+			app_uid:       uid
+			name:          service.name
+			image:         service.image
+			rolling:       service.rolling
+			desired_state: 'stopped'
+			created_at:    '2026'
+			updated_at:    '2026'
+		}
+	}
+	s.service_data[uid] = stored
 	return uid
 }
 
@@ -163,6 +180,7 @@ fn (mut s TestStore) create_service(app_uid string, name string, image string, r
 			s.app_data[i] = db.AppSummary{
 				uid:           app.uid
 				name:          app.name
+				description:   app.description
 				compose:       app.compose
 				created_at:    app.created_at
 				updated_at:    app.updated_at
@@ -327,6 +345,75 @@ fn test_live_script_is_embedded_and_served() {
 	assert resp.body.contains('setInterval')
 	assert resp.body.contains('visibilitychange')
 	assert resp.body.contains("redirect: 'manual'")
+}
+
+fn test_new_app_script_is_embedded_and_served() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/new-app.js'))
+	assert resp.status_code == 200
+	assert required_header(resp, .content_type) == 'text/javascript; charset=utf-8'
+	assert resp.body.contains('detectServices')
+	assert resp.body.contains('/apps/fetch-compose')
+	assert resp.body.contains('rolling_')
+	assert resp.body.contains('Rolling release')
+}
+
+struct TestComposeHandler {}
+
+fn (handler TestComposeHandler) handle(req http.Request) http.Response {
+	return match req.url {
+		'/docker-compose.yml' {
+			http.new_response(status: .ok, body: 'services:\n  web:\n    image: nginx\n')
+		}
+		else { http.new_response(status: .not_found, body: 'missing') }
+	}
+}
+
+fn test_detect_services_reads_names_and_images() {
+	detected := detect_services('services:\n  web:\n    image: nginx\n  db:\n    build: .\n')!
+	assert detected.len == 2
+	assert detected[0].name == 'db'
+	assert detected[0].image == ''
+	assert detected[1].name == 'web'
+	assert detected[1].image == 'nginx'
+
+	detect_services('hello') or {
+		assert err.str().contains('at least one service')
+		detect_services('services: {}\n') or {
+			assert err.str().contains('at least one service')
+			return
+		}
+		assert false, 'expected empty services to be rejected'
+	}
+	assert false, 'expected a document without services to be rejected'
+}
+
+fn test_fetch_compose_downloads_from_link() {
+	mut compose_server := &http.Server{
+		addr:                 '127.0.0.1:0'
+		handler:              TestComposeHandler{}
+		show_startup_message: false
+	}
+	serve_thread := spawn compose_server.listen_and_serve()
+	compose_server.wait_till_running()!
+	defer {
+		compose_server.close()
+		serve_thread.wait()
+	}
+	url := 'http://${compose_server.addr}/docker-compose.yml'
+	body := fetch_compose(url)!
+	assert body.contains('image: nginx')
+
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	encoded := url.replace(':', '%3A').replace('/', '%2F')
+	resp := server.handle(post_request('/apps/fetch-compose', 'url=${encoded}'))
+	assert resp.status_code == 200
+	assert resp.body.contains('image: nginx')
+	assert required_header(resp, .cache_control) == 'no-store'
+
+	rejected := server.handle(post_request('/apps/fetch-compose', 'url=ftp%3A%2F%2Fexample.test%2Fdocker-compose.yml'))
+	assert rejected.status_code == 400
+	assert rejected.body.contains('valid http:// or https://')
 }
 
 fn test_login_redirects_to_setup_when_no_admin() {
@@ -555,21 +642,69 @@ fn test_new_app_page() {
 	assert resp.status_code == 200
 	assert resp.body.contains('<h1>New app</h1>')
 	assert resp.body.contains('action="/apps"')
+	assert resp.body.contains('name="description"')
+	assert resp.body.contains('id="compose-url"')
+	assert resp.body.contains('id="fetch-compose"')
+	assert resp.body.contains('Load from link')
+	assert resp.body.contains('id="compose-source"')
+	assert resp.body.contains('id="detected-services"')
+	assert resp.body.contains('<script src="/new-app.js" defer></script>')
 }
 
 fn test_create_app_redirects_to_detail() {
 	mut store := new_test_store()
 	mut server := new(auth.new(store, 1), store, false)
-	resp := server.handle(post_request('/apps', 'name=demo&compose=hello'))
+	resp := server.handle(post_request('/apps', 'name=demo&description=A+demo+app&compose=services%3A%0A++web%3A%0A++++image%3A+nginx%0A++db%3A%0A++++image%3A+postgres'))
 	assert resp.status_code == 303
 	location := required_header(resp, .location)
 	assert location.starts_with('/apps/')
 	uid := location.all_after('/apps/')
 	assert uid.len == 26
+	services := store.services(uid)!
+	assert services.len == 2
+	assert services[0].name == 'db'
+	assert services[0].image == 'postgres'
+	assert !services[0].rolling
+	assert services[0].desired_state == 'stopped'
+	assert services[1].name == 'web'
+	assert services[1].image == 'nginx'
+	assert !services[1].rolling
+	deployments := store.deployments(uid)!
+	assert deployments.len == 0
 	detail := server.handle(get_request(location))
 	assert detail.status_code == 200
 	assert detail.body.contains('<h1>demo</h1>')
-	assert detail.body.contains('hello')
+	assert detail.body.contains('A demo app')
+	assert detail.body.contains('nginx')
+	assert detail.body.contains('postgres')
+	assert detail.body.contains('stopped')
+	assert detail.body.contains('No deployments yet.')
+	list := server.handle(get_request('/'))
+	assert list.status_code == 200
+	assert list.body.contains('A demo app')
+}
+
+fn test_create_app_rolling_toggle_per_service() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps', 'name=demo&compose=services%3A%0A++web%3A%0A++++image%3A+nginx%0A++db%3A%0A++++image%3A+postgres&rolling_web=1'))
+	assert resp.status_code == 303
+	uid := required_header(resp, .location).all_after('/apps/')
+	services := store.services(uid)!
+	assert services.len == 2
+	assert services[0].name == 'db'
+	assert !services[0].rolling
+	assert services[1].name == 'web'
+	assert services[1].rolling
+}
+
+fn test_create_app_rejects_compose_without_services() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps', 'name=demo&compose=hello'))
+	assert resp.status_code == 400
+	assert resp.body.contains('Compose must define at least one service')
+	assert store.app_data.len == 0
 }
 
 fn test_create_app_rejects_invalid_name() {
@@ -602,7 +737,7 @@ fn test_create_app_rejects_duplicate_name() {
 		},
 	]
 	mut server := new(auth.new(store, 1), store, false)
-	resp := server.handle(post_request('/apps', 'name=demo&compose='))
+	resp := server.handle(post_request('/apps', 'name=demo&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D'))
 	assert resp.status_code == 400
 	assert resp.body.contains('An app with that name already exists.')
 	assert store.app_data.len == 1

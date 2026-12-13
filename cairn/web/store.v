@@ -11,7 +11,7 @@ pub interface Store {
 	deployments(app_uid string) ![]db.Deployment
 	recent_deployments(limit int) ![]db.DeploymentSummary
 mut:
-	create_app(name string, compose string) !string
+	create_app_with_services(name string, description string, compose string, services []db.NewService) !string
 	create_service(app_uid string, name string, image string, rolling bool) !string
 	create_deployment(app_uid string, service_uid string, image string) !string
 }

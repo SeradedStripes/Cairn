@@ -16,8 +16,9 @@ Generate one with `new_uid()`.
 
 ## Tables
 
-- `apps`: `uid`, unique `name`, and the compose source.
+- `apps`: `uid`, unique `name`, optional `description`, and the compose source.
 - `services`: `uid`, `app_uid`, and a `name` that is not unique.
+Services created with an app start with `desired_state` set to `stopped`.
 - `deployments`: `uid`, `app_uid`, `service_uid`, image, status, and timestamps.
 - `users`: `uid`, team group, unique `username`, bcrypt `password_hash`, and admin flag.
 - `sessions`: SHA-256 `token_hash`, `user_uid`, and expiry.

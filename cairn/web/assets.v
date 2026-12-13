@@ -14,6 +14,7 @@ const deployments_template = $embed_file('html/deployments.html').to_string()
 const server_template = $embed_file('html/server.html').to_string()
 const server_cards_template = $embed_file('html/server_cards.html').to_string()
 const live_script = $embed_file('js/live.js').to_string()
+const new_app_script = $embed_file('js/new_app.js').to_string()
 const login_template = $embed_file('html/login.html').to_string()
 const setup_template = $embed_file('html/setup.html').to_string()
 const not_found_template = $embed_file('html/not_found.html').to_string()
@@ -91,6 +92,7 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 	content = render(content, {
 		'app_uid':           app.uid
 		'app_name':          app.name
+		'app_description':   app.description
 		'compose':           app.compose
 		'updated_at':        app.updated_at
 		'service_error':     service_error
@@ -101,11 +103,12 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 		auth_enabled))
 }
 
-fn render_new_app(name string, compose string, error_message string, username string, auth_enabled bool) string {
+fn render_new_app(name string, description string, compose string, error_message string, username string, auth_enabled bool) string {
 	content := render(new_app_template, {
-		'name':    name
-		'compose': compose
-		'error':   error_message
+		'name':        name
+		'description': description
+		'compose':     compose
+		'error':       error_message
 	})
 	return render_layout('New app', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
@@ -186,10 +189,11 @@ fn app_rows(apps []db.AppSummary) []map[string]string {
 	mut rows := []map[string]string{cap: apps.len}
 	for app in apps {
 		rows << {
-			'app_uid':       app.uid
-			'app_name':      app.name
-			'service_count': service_count_label(app.service_count)
-			'updated_at':    app.updated_at
+			'app_uid':         app.uid
+			'app_name':        app.name
+			'app_description': app.description
+			'service_count':   service_count_label(app.service_count)
+			'updated_at':      app.updated_at
 		}
 	}
 	return rows

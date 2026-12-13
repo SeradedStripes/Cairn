@@ -11,11 +11,20 @@ pub enum DeploymentStatus {
 
 pub struct App {
 pub:
-	uid        string
-	name       string
-	compose    string
-	created_at string
-	updated_at string
+	uid         string
+	name        string
+	description string
+	compose     string
+	created_at  string
+	updated_at  string
+}
+
+// NewService is a service created together with its app.
+pub struct NewService {
+pub:
+	name    string
+	image   string
+	rolling bool
 }
 
 pub struct Service {
@@ -42,19 +51,43 @@ pub:
 	finished_at string
 }
 
-pub fn (mut c Client) create_app(name string, compose string) !string {
+// create_app_with_services inserts an app and its services in one transaction.
+// Services start stopped so creating an app never starts anything.
+pub fn (mut c Client) create_app_with_services(name string, description string, compose string, services []NewService) !string {
 	uid := new_uid()!
-	results := c.execute('INSERT INTO apps (uid, name, compose) VALUES (?, ?, ?)', [
+	mut batch := [][]json2.Any{}
+	batch << statement('INSERT INTO apps (uid, name, description, compose) VALUES (?, ?, ?, ?)', [
 		Param(uid),
 		Param(name),
+		Param(description),
 		Param(compose),
-	])!
-	expect_one_affected(results, 'create app')!
+	])
+	for service in services {
+		service_uid := new_uid()!
+		batch << statement('INSERT INTO services (uid, app_uid, name, image, rolling, desired_state) VALUES (?, ?, ?, ?, ?, ?)',
+			[
+				Param(service_uid),
+				Param(uid),
+				Param(service.name),
+				Param(service.image),
+				Param(service.rolling),
+				Param('stopped'),
+			])
+	}
+	results := c.execute_batch(batch, true)!
+	if results.len != batch.len {
+		return error('create app returned ${results.len} results, expected ${batch.len}')
+	}
+	for result in results {
+		if result.rows_affected != 1 {
+			return error('create app affected ${result.rows_affected} rows, expected 1')
+		}
+	}
 	return uid
 }
 
 pub fn (c Client) app_by_uid(uid string) !App {
-	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps WHERE uid = ?',
+	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at FROM apps WHERE uid = ?',
 		[
 			Param(uid),
 		])!
@@ -65,7 +98,7 @@ pub fn (c Client) app_by_uid(uid string) !App {
 }
 
 pub fn (c Client) app_by_name(name string) !App {
-	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps WHERE name = ?',
+	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at FROM apps WHERE name = ?',
 		[
 			Param(name),
 		])!
@@ -76,7 +109,7 @@ pub fn (c Client) app_by_name(name string) !App {
 }
 
 pub fn (c Client) apps() ![]App {
-	rows := c.query('SELECT uid, name, compose, created_at, updated_at FROM apps ORDER BY name',
+	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at FROM apps ORDER BY name',
 		[])!
 	mut apps := []App{cap: rows.values.len}
 	for row in rows.values {
@@ -190,15 +223,16 @@ fn expect_one_affected(results []ExecResult, action string) ! {
 }
 
 fn app_from_row(row []json2.Any) !App {
-	if row.len != 5 {
-		return error('app row has ${row.len} columns, expected 5')
+	if row.len != 6 {
+		return error('app row has ${row.len} columns, expected 6')
 	}
 	return App{
-		uid:        text(row[0])
-		name:       text(row[1])
-		compose:    text(row[2])
-		created_at: text(row[3])
-		updated_at: text(row[4])
+		uid:         text(row[0])
+		name:        text(row[1])
+		description: text(row[2])
+		compose:     text(row[3])
+		created_at:  text(row[4])
+		updated_at:  text(row[5])
 	}
 }
 

@@ -1,12 +1,32 @@
 <p class="crumbs"><a href="/">Apps</a> / New app</p>
 <h1>New app</h1>
 <p class="error">{{error}}</p>
-<form method="post" action="/apps">
+<form method="post" action="/apps" id="new-app-form">
 	<label>Name
 		<input name="name" value="{{name}}" required maxlength="64">
 	</label>
-	<label>Compose
-		<textarea name="compose" rows="12">{{compose}}</textarea>
+	<label>Description <span class="meta">(optional)</span>
+		<textarea name="description" rows="3" maxlength="1024">{{description}}</textarea>
 	</label>
+
+	<h2>Compose</h2>
+	<p class="meta">Paste a Compose file into the editor, or load one from a link.</p>
+	<label>Compose link
+		<input id="compose-url" type="url" placeholder="https://example.test/docker-compose.yml">
+	</label>
+	<button type="button" id="fetch-compose">Load from link</button>
+	<p class="error" id="compose-url-error"></p>
+	<label>Compose
+		<textarea id="compose-source" name="compose" rows="16" spellcheck="false">{{compose}}</textarea>
+	</label>
+
+	<h2>Services</h2>
+	<p class="meta">Rolling release is off by default. Turn it on per service when you want rolling deploys for that service.</p>
+	<div id="detected-services" class="detected-services">
+		<p class="meta">No services detected yet. Paste a Compose file with a services section.</p>
+	</div>
+	<noscript><p class="meta">Enable JavaScript to pick rolling release per service. Services are still detected and created when you submit.</p></noscript>
+
 	<button type="submit">Create app</button>
 </form>
+<script src="/new-app.js" defer></script>

@@ -9,15 +9,18 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `auth.v`: web login, logout, and session lookup.
 - `setup.v`: first-run administrator setup.
 - `write.v`: app, service, and deployment form handlers with validation.
+- `compose.v`: server-side Compose service detection and Compose link fetching.
 - `store.v`: the DB surface the dashboard uses.
 - `assets.v`: embedded templates, stylesheet, scripts, rendering, and escaping.
 - `js/live.js`: client-side polling for elements marked with `data-live-url`.
+- `js/new_app.js`: client-side service detection and Compose link loading for the new app form.
 
 ## Routes
 
 - `GET /`: app list with service counts.
 - `GET /apps/new`: form for a new app.
-- `POST /apps`: creates an app and redirects to its detail page.
+- `POST /apps`: creates an app plus one stopped service per service detected in its Compose source, then redirects to the app page without starting anything.
+- `POST /apps/fetch-compose`: downloads a Compose file from an http or https link and returns it as plain text.
 - `GET /apps/<uid>`: app detail with compose source, services, and deployments.
 - `POST /apps/<uid>/services`: adds a service to the app.
 - `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
@@ -33,6 +36,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `POST /logout`: deletes the session and clears the cookie.
 - `GET /style.css`: embedded stylesheet.
 - `GET /live.js`: embedded live-region polling script.
+- `GET /new-app.js`: embedded new app form script.
 
 ## Live regions
 
@@ -44,6 +48,17 @@ The script pauses while the tab is hidden and refreshes immediately when it beco
 Polling stops for elements that leave the document.
 Fragments should not contain nested live regions.
 The Server page uses this for metrics and update status so uptime and check results update without a reload.
+
+## New apps
+
+The new app form takes a name, an optional description, and Compose source.
+Compose source can be pasted into the editor or loaded from an http or https link.
+The Load from link button posts the link to `POST /apps/fetch-compose` and fills the editor with the response.
+`js/new_app.js` lists the services it detects in the editor and shows a rolling release toggle for each one.
+Toggles start off and checked services are submitted as `rolling_<service>` fields.
+Browser detection is a best-effort preview only.
+The server re-parses the Compose source on submit and creates one stopped service per detected service.
+Creating an app never queues a deployment, so nothing starts until a service is deployed from its app page.
 
 ## Writes
 

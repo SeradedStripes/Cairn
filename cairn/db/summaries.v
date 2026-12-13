@@ -6,6 +6,7 @@ pub struct AppSummary {
 pub:
 	uid           string
 	name          string
+	description   string
 	compose       string
 	created_at    string
 	updated_at    string
@@ -27,7 +28,7 @@ pub:
 }
 
 pub fn (c Client) app_summaries() ![]AppSummary {
-	rows := c.query('SELECT a.uid, a.name, a.compose, a.created_at, a.updated_at, count(s.uid)
+	rows := c.query('SELECT a.uid, a.name, a.description, a.compose, a.created_at, a.updated_at, count(s.uid)
 		FROM apps a
 		LEFT JOIN services s ON s.app_uid = a.uid
 		GROUP BY a.uid
@@ -59,16 +60,17 @@ pub fn (c Client) recent_deployments(limit int) ![]DeploymentSummary {
 }
 
 fn app_summary_from_row(row []json2.Any) !AppSummary {
-	if row.len != 6 {
-		return error('app summary row has ${row.len} columns, expected 6')
+	if row.len != 7 {
+		return error('app summary row has ${row.len} columns, expected 7')
 	}
 	return AppSummary{
 		uid:           text(row[0])
 		name:          text(row[1])
-		compose:       text(row[2])
-		created_at:    text(row[3])
-		updated_at:    text(row[4])
-		service_count: row[5].int()
+		description:   text(row[2])
+		compose:       text(row[3])
+		created_at:    text(row[4])
+		updated_at:    text(row[5])
+		service_count: row[6].int()
 	}
 }
 

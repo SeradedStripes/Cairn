@@ -25,6 +25,11 @@ fn migrations() []Migration {
 			name:    'auth'
 			source:  $embed_file('migrations/0002_auth.sql').to_string()
 		},
+		Migration{
+			version: 3
+			name:    'app_description'
+			source:  $embed_file('migrations/0003_app_description.sql').to_string()
+		},
 	]
 }
 
