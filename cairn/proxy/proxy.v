@@ -9,36 +9,128 @@ pub struct Manager {
 pub:
 	dynamic_dir string
 	network     string
+	enabled     bool
 }
 
-pub struct Route {
+pub struct PortRoute {
 pub:
-	uid          string
-	rule         string
-	port         int
-	scheme       string
-	entrypoints  []string
-	middlewares  []string
-	tls          bool
-	tls_resolver string
+	entrypoint string
+	port       int
 }
 
-pub fn new(dynamic_dir string, network string) Manager {
+// ServiceRoutes is the Traefik routing configured for one service in Settings.
+pub struct ServiceRoutes {
+pub:
+	uid       string
+	http_host string
+	http_port int
+	tcp       []PortRoute
+	udp       []PortRoute
+}
+
+pub fn new(dynamic_dir string, network string, enabled bool) Manager {
 	return Manager{
 		dynamic_dir: dynamic_dir
 		network:     network
+		enabled:     enabled
 	}
 }
 
-// transform edits a rolling service Compose document before it reaches nerdctl.
+// parse_service_routes validates the routing fields stored on a service.
+pub fn parse_service_routes(service db.Service) !ServiceRoutes {
+	host := service.http_host.trim_space()
+	if host == '' && service.http_port != 0 {
+		return error('HTTP port requires an HTTP host')
+	}
+	if host != '' && (service.http_port < 1 || service.http_port > 65535) {
+		return error('HTTP host requires a port between 1 and 65535')
+	}
+	if host != '' && !valid_route_host(host) {
+		return error('HTTP host is invalid')
+	}
+	tcp_routes := parse_port_routes(service.tcp_routes, 'TCP')!
+	udp_routes := parse_port_routes(service.udp_routes, 'UDP')!
+	return ServiceRoutes{
+		uid:       service.uid
+		http_host: host
+		http_port: service.http_port
+		tcp:       tcp_routes
+		udp:       udp_routes
+	}
+}
+
+fn valid_route_host(host string) bool {
+	if host.len > 253 || host.starts_with('.') || host.ends_with('.') || host.contains('..') {
+		return false
+	}
+	for label in host.split('.') {
+		if label == '' || label.len > 63 || label.starts_with('-') || label.ends_with('-') {
+			return false
+		}
+		for ch in label {
+			if !(ch.is_alnum() || ch == `-`) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// parse_port_routes parses entrypoint:port lines for TCP or UDP routes.
+pub fn parse_port_routes(text string, kind string) ![]PortRoute {
+	mut routes := []PortRoute{}
+	mut seen := map[string]bool{}
+	for raw_line in text.split_into_lines() {
+		line := raw_line.trim_space()
+		if line == '' || line.starts_with('#') {
+			continue
+		}
+		parts := line.split(':')
+		if parts.len != 2 {
+			return error('invalid ${kind} route "${line}": expected entrypoint:port')
+		}
+		entrypoint := parts[0].trim_space()
+		port_text := parts[1].trim_space()
+		port := port_text.int()
+		if !valid_entrypoint(entrypoint) || port_text != port.str() || port < 1 || port > 65535 {
+			return error('invalid ${kind} route "${line}": expected entrypoint:port')
+		}
+		if seen[entrypoint] {
+			return error('duplicate ${kind} route entrypoint ${entrypoint}')
+		}
+		seen[entrypoint] = true
+		routes << PortRoute{
+			entrypoint: entrypoint
+			port:       port
+		}
+	}
+	return routes
+}
+
+fn valid_entrypoint(value string) bool {
+	if value == '' || value.len > 64 {
+		return false
+	}
+	for ch in value {
+		if !(ch.is_alnum() || ch == `_` || ch == `-`) {
+			return false
+		}
+	}
+	return true
+}
+
+// transform edits a Compose document before it reaches nerdctl.
+// Every service joins its app network.
+// A rolling service also joins the Traefik network and gets a candidate container name.
 pub fn (m Manager) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
-	if service.rolling && (m.dynamic_dir.trim_space() == '' || m.network.trim_space() == '') {
+	rolling_active := service.rolling && m.enabled
+	if rolling_active && (m.dynamic_dir.trim_space() == '' || m.network.trim_space() == '') {
 		return error('rolling Traefik deployments require a dynamic config directory and external network')
 	}
 	mut source := compose
 	if source.trim_space() == '' {
-		if service.rolling {
-			return error('rolling service requires Compose Traefik router labels')
+		if rolling_active {
+			return error('rolling service requires routing configured in Settings')
 		}
 		source = 'services:\n  ${yaml_string(service.name)}:\n    image: ${yaml_string(service.image)}\n'
 	}
@@ -50,15 +142,18 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		return error('Compose document has no service named ${service.name}')
 	}, 'Compose service ${service.name}')!.clone()
 	mut labels := map[string]yaml.Any{}
-	if service.rolling {
+	if rolling_active {
+		routes := parse_service_routes(service)!
+		if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+			return error('rolling service requires routing configured in Settings')
+		}
 		labels = compose_labels(service_config['labels'] or {
 			yaml.Any(map[string]yaml.Any{})
 		})!.clone()
-		_ := route_from_labels(labels, service_config, service.uid)!
 	}
 	app_network_key := 'cairn_app_${app.uid}'
 	proxy_network_key := 'cairn_proxy_${service.uid}'
-	if service.rolling {
+	if rolling_active {
 		ports := service_config['ports'] or { yaml.null }
 		if ports !is yaml.Null && ports.array().len > 0 {
 			return error('rolling Traefik services cannot publish host ports; use Compose expose')
@@ -77,7 +172,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		'Compose networks')!.clone()
 	stabilize_volumes(mut root, app.uid)!
 	networks[app_network_key] = yaml.Any(app_network)
-	if service.rolling {
+	if rolling_active {
 		networks[proxy_network_key] = yaml.Any(proxy_network)
 	}
 	for service_name, raw_config in services {
@@ -86,7 +181,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 			yaml.Any(map[string]yaml.Any{})
 		})!.clone()
 		service_networks[app_network_key] = yaml.null
-		if service_name == service.name && service.rolling {
+		if service_name == service.name && rolling_active {
 			service_networks[proxy_network_key] = yaml.null
 			config['container_name'] = yaml.Any(candidate_name(service, deployment))
 			labels['io.cairn.service'] = yaml.Any(service.uid)
@@ -103,65 +198,96 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 	return yaml.Any(root).to_yaml()
 }
 
-pub fn (m Manager) route(compose string, service db.Service) !Route {
-	doc := yaml.parse_text(compose)!
-	root := object(doc.root, 'Compose document')!
-	services := object(root['services'] or { return error('Compose document has no services') },
-		'Compose services')!
-	service_config := object(services[service.name] or {
-		return error('Compose document has no service named ${service.name}')
-	}, 'Compose service ${service.name}')!
-	labels := compose_labels(service_config['labels'] or { yaml.Any(map[string]yaml.Any{}) })!
-	return route_from_labels(labels, service_config, service.uid)
+// routes returns the configured Traefik routes for a rolling service.
+pub fn (m Manager) routes(service db.Service) !ServiceRoutes {
+	if !service.rolling || !m.enabled {
+		return ServiceRoutes{
+			uid: service.uid
+		}
+	}
+	routes := parse_service_routes(service)!
+	if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+		return error('rolling service requires routing configured in Settings')
+	}
+	return routes
 }
 
-pub fn (m Manager) publish(route Route, backend string) ! {
+// publish atomically replaces the dynamic config file for one service.
+pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 	if m.dynamic_dir == '' {
 		return error('Traefik dynamic config directory is not configured')
 	}
 	os.mkdir_all(m.dynamic_dir, mode: 0o755)!
-	router_id := 'cairn-${route.uid}'
-	backend_id := 'cairn-${route.uid}'
-	mut router := map[string]yaml.Any{}
-	router['rule'] = yaml.Any(route.rule)
-	router['service'] = yaml.Any(backend_id)
-	mut entrypoints := []yaml.Any{}
-	for entrypoint in route.entrypoints {
-		entrypoints << yaml.Any(entrypoint)
+	router_id := 'cairn-${routes.uid}'
+	mut root := map[string]yaml.Any{}
+	if routes.http_host != '' {
+		mut router := map[string]yaml.Any{}
+		router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
+		router['service'] = yaml.Any(router_id)
+		router['entryPoints'] = yaml.Any([yaml.Any('web')])
+		mut servers := []yaml.Any{}
+		servers << yaml.Any({
+			'url': yaml.Any('http://${backend}:${routes.http_port}')
+		})
+		mut load_balancer := map[string]yaml.Any{}
+		load_balancer['servers'] = yaml.Any(servers)
+		mut backend_config := map[string]yaml.Any{}
+		backend_config['loadBalancer'] = yaml.Any(load_balancer)
+		mut routers := map[string]yaml.Any{}
+		routers[router_id] = yaml.Any(router)
+		mut services := map[string]yaml.Any{}
+		services[router_id] = yaml.Any(backend_config)
+		mut http_config := map[string]yaml.Any{}
+		http_config['routers'] = yaml.Any(routers)
+		http_config['services'] = yaml.Any(services)
+		root['http'] = yaml.Any(http_config)
 	}
-	router['entryPoints'] = yaml.Any(entrypoints)
-	if route.middlewares.len > 0 {
-		mut middlewares := []yaml.Any{}
-		for middleware in route.middlewares {
-			middlewares << yaml.Any(middleware)
+	if routes.tcp.len > 0 {
+		mut routers := map[string]yaml.Any{}
+		mut services := map[string]yaml.Any{}
+		for i, route in routes.tcp {
+			id := '${router_id}-tcp-${i}'
+			mut router := map[string]yaml.Any{}
+			router['entryPoints'] = yaml.Any([yaml.Any(route.entrypoint)])
+			router['rule'] = yaml.Any('HostSNI(`*`)')
+			router['service'] = yaml.Any(id)
+			routers[id] = yaml.Any(router)
+			mut load_balancer := map[string]yaml.Any{}
+			load_balancer['servers'] = yaml.Any([yaml.Any({
+				'address': yaml.Any('${backend}:${route.port}')
+			})])
+			mut backend_config := map[string]yaml.Any{}
+			backend_config['loadBalancer'] = yaml.Any(load_balancer)
+			services[id] = yaml.Any(backend_config)
 		}
-		router['middlewares'] = yaml.Any(middlewares)
+		mut tcp_config := map[string]yaml.Any{}
+		tcp_config['routers'] = yaml.Any(routers)
+		tcp_config['services'] = yaml.Any(services)
+		root['tcp'] = yaml.Any(tcp_config)
 	}
-	if route.tls {
-		mut tls_config := map[string]yaml.Any{}
-		if route.tls_resolver != '' {
-			tls_config['certResolver'] = yaml.Any(route.tls_resolver)
+	if routes.udp.len > 0 {
+		mut routers := map[string]yaml.Any{}
+		mut services := map[string]yaml.Any{}
+		for i, route in routes.udp {
+			id := '${router_id}-udp-${i}'
+			mut router := map[string]yaml.Any{}
+			router['entryPoints'] = yaml.Any([yaml.Any(route.entrypoint)])
+			router['service'] = yaml.Any(id)
+			routers[id] = yaml.Any(router)
+			mut load_balancer := map[string]yaml.Any{}
+			load_balancer['servers'] = yaml.Any([yaml.Any({
+				'address': yaml.Any('${backend}:${route.port}')
+			})])
+			mut backend_config := map[string]yaml.Any{}
+			backend_config['loadBalancer'] = yaml.Any(load_balancer)
+			services[id] = yaml.Any(backend_config)
 		}
-		router['tls'] = yaml.Any(tls_config)
+		mut udp_config := map[string]yaml.Any{}
+		udp_config['routers'] = yaml.Any(routers)
+		udp_config['services'] = yaml.Any(services)
+		root['udp'] = yaml.Any(udp_config)
 	}
-	mut servers := []yaml.Any{}
-	servers << yaml.Any({
-		'url': yaml.Any('${route.scheme}://${backend}:${route.port}')
-	})
-	mut load_balancer := map[string]yaml.Any{}
-	load_balancer['servers'] = yaml.Any(servers)
-	mut backend_config := map[string]yaml.Any{}
-	backend_config['loadBalancer'] = yaml.Any(load_balancer)
-	mut routers := map[string]yaml.Any{}
-	routers[router_id] = yaml.Any(router)
-	mut services := map[string]yaml.Any{}
-	services[backend_id] = yaml.Any(backend_config)
-	mut http_config := map[string]yaml.Any{}
-	http_config['routers'] = yaml.Any(routers)
-	http_config['services'] = yaml.Any(services)
-	content := yaml.Any({
-		'http': yaml.Any(http_config)
-	}).to_yaml()
+	content := yaml.Any(root).to_yaml()
 	path := os.join_path(m.dynamic_dir, '${router_id}.yaml')
 	tmp_path := '${path}.new-${os.getpid()}'
 	defer {
@@ -172,72 +298,19 @@ pub fn (m Manager) publish(route Route, backend string) ! {
 	os.rename(tmp_path, path)!
 }
 
-pub fn candidate_name(service db.Service, deployment db.Deployment) string {
-	return 'cairn-${service.uid}-${deployment.uid}'
+// unpublish removes the dynamic config file for one service.
+pub fn (m Manager) unpublish(service_uid string) ! {
+	if m.dynamic_dir == '' {
+		return error('Traefik dynamic config directory is not configured')
+	}
+	path := os.join_path(m.dynamic_dir, 'cairn-${service_uid}.yaml')
+	if os.exists(path) {
+		os.rm(path)!
+	}
 }
 
-fn route_from_labels(labels map[string]yaml.Any, service_config map[string]yaml.Any, service_uid string) !Route {
-	mut keys := labels.keys()
-	keys.sort()
-	mut router_name := ''
-	mut rule := ''
-	mut router_count := 0
-	for key in keys {
-		if key.starts_with('traefik.http.routers.') && key.ends_with('.rule') {
-			router_count++
-			if router_count > 1 {
-				return error('rolling service supports one Traefik HTTP router rule')
-			}
-			router_name = key.all_after('traefik.http.routers.').all_before_last('.rule')
-			value := labels[key] or { yaml.null }
-			rule = scalar(value)
-		}
-	}
-	if rule == '' {
-		return error('rolling service requires a traefik.http.routers.<name>.rule Compose label')
-	}
-	router_service := scalar(labels['traefik.http.routers.${router_name}.service'] or {
-		yaml.Any(router_name)
-	})
-	mut port := 0
-	for key in keys {
-		if key == 'traefik.http.services.${router_service}.loadbalancer.server.port' {
-			value := labels[key] or { yaml.null }
-			port = scalar(value).int()
-			if port > 0 {
-				break
-			}
-		}
-	}
-	if port == 0 {
-		port = exposed_port(service_config['expose'] or { yaml.null })
-	}
-	if port < 1 || port > 65535 {
-		return error('rolling service requires a Traefik backend port label or Compose expose port')
-	}
-	entrypoints := split_labels(scalar(labels['traefik.http.routers.${router_name}.entrypoints'] or {
-		yaml.Any('web')
-	}))
-	middlewares := split_labels(scalar(labels['traefik.http.routers.${router_name}.middlewares'] or {
-		yaml.null
-	}))
-	tls_value := scalar(labels['traefik.http.routers.${router_name}.tls'] or { yaml.null })
-	tls_resolver := scalar(labels['traefik.http.routers.${router_name}.tls.certresolver'] or {
-		yaml.null
-	})
-	scheme := scalar(labels['traefik.http.services.${router_service}.loadbalancer.server.scheme'] or {
-		yaml.Any('http')
-	})
-	return Route{
-		uid:          service_uid
-		rule:         rule
-		port:         port
-		scheme:       if scheme in ['http', 'https'] { scheme } else { 'http' }
-		entrypoints:  entrypoints
-		middlewares:  middlewares
-		tls:          tls_value.to_lower() in ['true', '1', 'yes'] || tls_resolver != ''
-		tls_resolver: tls_resolver
-	}
+pub fn candidate_name(service db.Service, deployment db.Deployment) string {
+	return 'cairn-${service.uid}-${deployment.uid}'
 }
 
 fn compose_labels(value yaml.Any) !map[string]yaml.Any {
@@ -325,33 +398,6 @@ fn object(value yaml.Any, name string) !map[string]yaml.Any {
 		map[string]yaml.Any { value }
 		else { error('${name} must be a mapping') }
 	}
-}
-
-fn exposed_port(value yaml.Any) int {
-	values := match value {
-		[]yaml.Any { value }
-		string { [yaml.Any(value)] }
-		else { []yaml.Any{} }
-	}
-	for item in values {
-		port_text := scalar(item).all_before('/')
-		port := port_text.all_after_last(':').int()
-		if port > 0 && port <= 65535 {
-			return port
-		}
-	}
-	return 0
-}
-
-fn split_labels(value string) []string {
-	mut out := []string{}
-	for item in value.split(',') {
-		clean := item.trim_space()
-		if clean != '' {
-			out << clean
-		}
-	}
-	return out
 }
 
 fn scalar(value yaml.Any) string {

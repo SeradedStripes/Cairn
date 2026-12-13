@@ -9,6 +9,9 @@ const nav_template = $embed_file('html/nav.html').to_string()
 const account_template = $embed_file('html/account.html').to_string()
 const apps_template = $embed_file('html/apps.html').to_string()
 const app_template = $embed_file('html/app.html').to_string()
+const app_dashboard_template = $embed_file('html/app_dashboard.html').to_string()
+const app_nav_template = $embed_file('html/app_nav.html').to_string()
+const app_settings_template = $embed_file('html/app_settings.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
 const server_template = $embed_file('html/server.html').to_string()
@@ -82,6 +85,14 @@ fn render_apps(apps []db.AppSummary, username string, auth_enabled bool) string 
 		auth_enabled))
 }
 
+fn render_app_dashboard(app_uid string, current string, content string) string {
+	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
+	settings_active := if current == 'settings' { 'aria-current="page"' } else { '' }
+	nav := app_nav_template.replace('{{app_uid}}', app_uid).replace('{{overview_active}}',
+		overview_active).replace('{{settings_active}}', settings_active)
+	return app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
+}
+
 fn render_app(app db.App, services []db.Service, deployments []db.Deployment, service_error string, username string, auth_enabled bool) string {
 	mut service_names := map[string]string{}
 	for service in services {
@@ -89,6 +100,15 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 	}
 	mut content := render_section(app_template, 'services', service_rows(app.uid, services))
 	content = render_section(content, 'deployments', deployment_rows(deployments, service_names))
+	mut any_running := false
+	mut any_stopped := false
+	for service in services {
+		if service.desired_state == 'running' {
+			any_running = true
+		} else {
+			any_stopped = true
+		}
+	}
 	content = render(content, {
 		'app_uid':           app.uid
 		'app_name':          app.name
@@ -96,11 +116,50 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 		'compose':           app.compose
 		'updated_at':        app.updated_at
 		'service_error':     service_error
+		'start_disabled':    if services.len == 0 || !any_stopped { 'disabled' } else { '' }
+		'stop_disabled':     if !any_running { 'disabled' } else { '' }
+		'restart_disabled':  if !any_running { 'disabled' } else { '' }
 		'empty_services':    if services.len == 0 { 'No services yet.' } else { '' }
 		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
 	})
+	content = render_app_dashboard(app.uid, 'overview', content)
 	return render_layout(app.name, content, render_navigation('apps'), render_account(username,
 		auth_enabled))
+}
+
+fn render_app_settings(app db.App, services []db.Service, error_message string, username string, auth_enabled bool) string {
+	mut content := render_section(app_settings_template, 'services', service_setting_rows(services))
+	content = render(content, {
+		'app_uid':     app.uid
+		'app_name':    app.name
+		'name':        app.name
+		'description': app.description
+		'compose':     app.compose
+		'error':       error_message
+	})
+	content = render_app_dashboard(app.uid, 'settings', content)
+	return render_layout('Settings', content, render_navigation('apps'), render_account(username,
+		auth_enabled))
+}
+
+fn service_setting_rows(services []db.Service) []map[string]string {
+	mut rows := []map[string]string{cap: services.len}
+	for service in services {
+		rows << {
+			'service_name':            service.name
+			'service_image':           display(service.image)
+			'service_rolling_checked': if service.rolling { 'checked' } else { '' }
+			'service_http_host':       service.http_host
+			'service_http_port':       if service.http_port == 0 {
+				''
+			} else {
+				service.http_port.str()
+			}
+			'service_tcp_routes':      service.tcp_routes
+			'service_udp_routes':      service.udp_routes
+		}
+	}
+	return rows
 }
 
 fn render_new_app(name string, description string, compose string, error_message string, username string, auth_enabled bool) string {
@@ -224,6 +283,7 @@ fn deployment_rows(deployments []db.Deployment, service_names map[string]string)
 				deployment.service_uid
 			}
 			'deployment_image':    display(deployment.image)
+			'deployment_action':   deployment.action.str()
 			'deployment_status':   deployment.status.str()
 			'deployment_error':    display(deployment.error)
 			'deployment_started':  deployment.created_at

@@ -9,6 +9,12 @@ pub enum DeploymentStatus {
 	failed
 }
 
+pub enum DeploymentAction {
+	deploy
+	stop
+	restart
+}
+
 pub struct App {
 pub:
 	uid         string
@@ -37,6 +43,10 @@ pub:
 	desired_state string
 	created_at    string
 	updated_at    string
+	http_host     string
+	http_port     int
+	tcp_routes    string
+	udp_routes    string
 }
 
 pub struct Deployment {
@@ -49,6 +59,7 @@ pub:
 	error       string
 	created_at  string
 	finished_at string
+	action      DeploymentAction = .deploy
 }
 
 // create_app_with_services inserts an app and its services in one transaction.
@@ -120,20 +131,55 @@ pub fn (c Client) apps() ![]App {
 
 pub fn (mut c Client) create_service(app_uid string, name string, image string, rolling bool) !string {
 	uid := new_uid()!
-	results := c.execute('INSERT INTO services (uid, app_uid, name, image, rolling) VALUES (?, ?, ?, ?, ?)',
+	results := c.execute('INSERT INTO services (uid, app_uid, name, image, rolling, desired_state) VALUES (?, ?, ?, ?, ?, ?)',
 		[
 			Param(uid),
 			Param(app_uid),
 			Param(name),
 			Param(image),
 			Param(rolling),
+			Param('stopped'),
 		])!
 	expect_one_affected(results, 'create service')!
 	return uid
 }
 
+pub fn (mut c Client) update_app(uid string, name string, description string, compose string) ! {
+	results := c.execute("UPDATE apps SET name = ?, description = ?, compose = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+		[
+			Param(name),
+			Param(description),
+			Param(compose),
+			Param(uid),
+		])!
+	expect_one_affected(results, 'update app')!
+}
+
+pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) ! {
+	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+		[
+			Param(image),
+			Param(rolling),
+			Param(http_host),
+			Param(http_port),
+			Param(tcp_routes),
+			Param(udp_routes),
+			Param(uid),
+		])!
+	expect_one_affected(results, 'update service')!
+}
+
+pub fn (mut c Client) set_service_desired_state(uid string, desired_state string) ! {
+	results := c.execute("UPDATE services SET desired_state = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+		[
+			Param(desired_state),
+			Param(uid),
+		])!
+	expect_one_affected(results, 'set service desired state')!
+}
+
 pub fn (c Client) service_by_uid(uid string) !Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes
 		FROM services WHERE uid = ?',
 		[Param(uid)])!
 	if rows.values.len == 0 {
@@ -143,7 +189,7 @@ pub fn (c Client) service_by_uid(uid string) !Service {
 }
 
 pub fn (c Client) services(app_uid string) ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes
 		FROM services WHERE app_uid = ? ORDER BY name',
 		[Param(app_uid)])!
 	mut services := []Service{cap: rows.values.len}
@@ -153,14 +199,15 @@ pub fn (c Client) services(app_uid string) ![]Service {
 	return services
 }
 
-pub fn (mut c Client) create_deployment(app_uid string, service_uid string, image string) !string {
+pub fn (mut c Client) create_deployment(app_uid string, service_uid string, image string, action DeploymentAction) !string {
 	uid := new_uid()!
-	results := c.execute('INSERT INTO deployments (uid, app_uid, service_uid, image) VALUES (?, ?, ?, ?)',
+	results := c.execute('INSERT INTO deployments (uid, app_uid, service_uid, image, action) VALUES (?, ?, ?, ?, ?)',
 		[
 			Param(uid),
 			Param(app_uid),
 			Param(service_uid),
 			Param(image),
+			Param(action.str()),
 		])!
 	expect_one_affected(results, 'create deployment')!
 	return uid
@@ -170,7 +217,7 @@ pub fn (c Client) pending_deployments(limit int) ![]Deployment {
 	if limit <= 0 {
 		return error('limit must be positive')
 	}
-	rows := c.query("SELECT uid, app_uid, service_uid, image, status, error, created_at, finished_at
+	rows := c.query("SELECT uid, app_uid, service_uid, image, status, error, created_at, finished_at, action
 		FROM deployments WHERE status = 'pending' ORDER BY rowid LIMIT ?",
 		[Param(limit)])!
 	mut deployments := []Deployment{cap: rows.values.len}
@@ -203,7 +250,7 @@ pub fn (mut c Client) finish_deployment(uid string, status DeploymentStatus, mes
 }
 
 pub fn (c Client) deployments(app_uid string) ![]Deployment {
-	rows := c.query('SELECT uid, app_uid, service_uid, image, status, error, created_at, finished_at
+	rows := c.query('SELECT uid, app_uid, service_uid, image, status, error, created_at, finished_at, action
 		FROM deployments WHERE app_uid = ? ORDER BY rowid DESC',
 		[Param(app_uid)])!
 	mut deployments := []Deployment{cap: rows.values.len}
@@ -237,8 +284,8 @@ fn app_from_row(row []json2.Any) !App {
 }
 
 fn service_from_row(row []json2.Any) !Service {
-	if row.len != 8 {
-		return error('service row has ${row.len} columns, expected 8')
+	if row.len != 12 {
+		return error('service row has ${row.len} columns, expected 12')
 	}
 	return Service{
 		uid:           text(row[0])
@@ -249,12 +296,16 @@ fn service_from_row(row []json2.Any) !Service {
 		desired_state: text(row[5])
 		created_at:    text(row[6])
 		updated_at:    text(row[7])
+		http_host:     text(row[8])
+		http_port:     row[9].int()
+		tcp_routes:    text(row[10])
+		udp_routes:    text(row[11])
 	}
 }
 
 fn deployment_from_row(row []json2.Any) !Deployment {
-	if row.len != 8 {
-		return error('deployment row has ${row.len} columns, expected 8')
+	if row.len != 9 {
+		return error('deployment row has ${row.len} columns, expected 9')
 	}
 	return Deployment{
 		uid:         text(row[0])
@@ -265,6 +316,7 @@ fn deployment_from_row(row []json2.Any) !Deployment {
 		error:       text(row[5])
 		created_at:  text(row[6])
 		finished_at: text(row[7])
+		action:      deployment_action(text(row[8]))!
 	}
 }
 
@@ -275,6 +327,15 @@ fn deployment_status(value string) !DeploymentStatus {
 		'succeeded' { .succeeded }
 		'failed' { .failed }
 		else { return error('unknown deployment status: ${value}') }
+	}
+}
+
+fn deployment_action(value string) !DeploymentAction {
+	return match value {
+		'deploy' { .deploy }
+		'stop' { .stop }
+		'restart' { .restart }
+		else { return error('unknown deployment action: ${value}') }
 	}
 }
 

@@ -89,7 +89,15 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				}
 				else {
 					if path.starts_with('/apps/') {
-						return s.app_page(path.all_after('/apps/'), user)
+						rest := path.all_after('/apps/')
+						parts := rest.split('/')
+						if parts.len == 1 {
+							return s.app_page(parts[0], user)
+						}
+						if parts.len == 2 && parts[1] == 'settings' {
+							return s.settings_page(parts[0], user)
+						}
+						return not_found()
 					}
 					return not_found()
 				}

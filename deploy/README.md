@@ -51,5 +51,8 @@ The default Traefik static config does not configure ACME certificate issuance.
 To use a certificate resolver, provide a custom `/etc/cairn/traefik.yml` before installation.
 
 The installer exposes ports `80` and `443` for Traefik.
+TCP and UDP rolling routes use named entrypoints from the static Traefik config.
+Add those entrypoints to the custom `/etc/cairn/traefik.yml` before installing or reinstalling.
+For example, DNS routing can use a `dns-tcp` entrypoint on `:53` and a `dns-udp` entrypoint on `:53/udp`.
 Cairn uses host networking and listens directly on `CAIRN_WEB_PORT`, which defaults to `8080`.
 Keep the web UI on a trusted network until first-run setup and authentication configuration are complete.

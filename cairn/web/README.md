@@ -21,9 +21,14 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `GET /apps/new`: form for a new app.
 - `POST /apps`: creates an app plus one stopped service per service detected in its Compose source, then redirects to the app page without starting anything.
 - `POST /apps/fetch-compose`: downloads a Compose file from an http or https link and returns it as plain text.
-- `GET /apps/<uid>`: app detail with compose source, services, and deployments.
+- `GET /apps/<uid>`: app dashboard with lifecycle actions, compose source, services, and deployments.
+- `GET /apps/<uid>/settings`: app dashboard settings for the app, its Compose source, and per-service rolling routing.
+- `POST /apps/<uid>/settings`: saves app fields, Compose source, service images, and per-service rolling routing.
 - `POST /apps/<uid>/services`: adds a service to the app.
 - `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
+- `POST /apps/<uid>/start`: queues deploy actions for stopped services.
+- `POST /apps/<uid>/stop`: queues stop actions for running services.
+- `POST /apps/<uid>/restart`: queues restart actions for running services.
 - `GET /deployments`: recent deployments across all apps.
 - `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
 - `GET /server/live`: live HTML fragment for the server metrics and update cards.
@@ -59,6 +64,20 @@ Toggles start off and checked services are submitted as `rolling_<service>` fiel
 Browser detection is a best-effort preview only.
 The server re-parses the Compose source on submit and creates one stopped service per detected service.
 Creating an app never queues a deployment, so nothing starts until a service is deployed from its app page.
+
+## App dashboard
+
+Every app page uses a second sidebar with Overview, Environment, Flipper, Metrics, Storage, and Settings.
+Only Overview and Settings are implemented.
+The other entries render disabled until their pages exist.
+Start, Stop, and Restart act on the whole app and queue per-service deployment actions.
+Button availability follows each service's desired state and the server checks it again on submit.
+Settings edits the app name, description, and Compose source.
+The Compose service names must still match the existing services when saving.
+Settings also edits each service's image through the Compose source plus its rolling toggle and routing fields.
+HTTP routing is a host and a container port served on the `web` entrypoint.
+TCP and UDP routing are separate `entrypoint:port` line lists.
+Rolling routing comes from these stored fields, not from Compose labels.
 
 ## Writes
 

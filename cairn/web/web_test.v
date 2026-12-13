@@ -157,6 +157,74 @@ fn (mut s TestStore) create_app_with_services(name string, description string, c
 	return uid
 }
 
+fn (mut s TestStore) update_app(uid string, name string, description string, compose string) ! {
+	for app in s.app_data {
+		if app.name == name && app.uid != uid {
+			return error('UNIQUE constraint failed: apps.name')
+		}
+	}
+	for i in 0 .. s.app_data.len {
+		if s.app_data[i].uid == uid {
+			s.app_data[i] = db.AppSummary{
+				uid:           uid
+				name:          name
+				description:   description
+				compose:       compose
+				created_at:    s.app_data[i].created_at
+				updated_at:    s.app_data[i].updated_at
+				service_count: s.app_data[i].service_count
+			}
+			return
+		}
+	}
+	return error('app not found: ${uid}')
+}
+
+fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) ! {
+	for app_uid, services in s.service_data {
+		for i in 0 .. services.len {
+			if services[i].uid == uid {
+				old := services[i]
+				mut stored := services.clone()
+				stored[i] = db.Service{
+					uid:           old.uid
+					app_uid:       old.app_uid
+					name:          old.name
+					image:         image
+					rolling:       rolling
+					desired_state: old.desired_state
+					created_at:    old.created_at
+					updated_at:    old.updated_at
+					http_host:     http_host
+					http_port:     http_port
+					tcp_routes:    tcp_routes
+					udp_routes:    udp_routes
+				}
+				s.service_data[app_uid] = stored
+				return
+			}
+		}
+	}
+	return error('service not found: ${uid}')
+}
+
+fn (mut s TestStore) set_service_desired_state(uid string, desired_state string) ! {
+	for app_uid, services in s.service_data {
+		for i in 0 .. services.len {
+			if services[i].uid == uid {
+				mut stored := services.clone()
+				stored[i] = db.Service{
+					...services[i]
+					desired_state: desired_state
+				}
+				s.service_data[app_uid] = stored
+				return
+			}
+		}
+	}
+	return error('service not found: ${uid}')
+}
+
 fn (mut s TestStore) create_service(app_uid string, name string, image string, rolling bool) !string {
 	if !s.has_app(app_uid) {
 		return error('FOREIGN KEY constraint failed')
@@ -169,7 +237,7 @@ fn (mut s TestStore) create_service(app_uid string, name string, image string, r
 		name:          name
 		image:         image
 		rolling:       rolling
-		desired_state: 'running'
+		desired_state: 'stopped'
 		created_at:    '2026'
 		updated_at:    '2026'
 	}
@@ -191,7 +259,7 @@ fn (mut s TestStore) create_service(app_uid string, name string, image string, r
 	return uid
 }
 
-fn (mut s TestStore) create_deployment(app_uid string, service_uid string, image string) !string {
+fn (mut s TestStore) create_deployment(app_uid string, service_uid string, image string, action db.DeploymentAction) !string {
 	uid := db.new_uid()!
 	mut deployments := s.deployment_data[app_uid] or { []db.Deployment{} }
 	deployments << db.Deployment{
@@ -200,6 +268,7 @@ fn (mut s TestStore) create_deployment(app_uid string, service_uid string, image
 		service_uid: service_uid
 		image:       image
 		status:      .pending
+		action:      action
 		created_at:  '2026'
 	}
 	s.deployment_data[app_uid] = deployments
@@ -766,6 +835,7 @@ fn test_create_service_redirects_to_app() {
 	assert detail.status_code == 200
 	assert detail.body.contains('nginx')
 	assert detail.body.contains('/apps/app1/services/' + services[0].uid + '/deploy')
+	assert services[0].desired_state == 'stopped'
 }
 
 fn test_create_service_rejects_missing_image() {
@@ -810,6 +880,7 @@ fn test_deploy_service_queues_deployment() {
 	assert deployments.len == 1
 	assert deployments[0].status == .pending
 	assert deployments[0].image == 'nginx'
+	assert store.services('app1')![0].desired_state == 'running'
 }
 
 fn test_deploy_service_rejects_wrong_app() {
@@ -825,6 +896,118 @@ fn test_deploy_service_rejects_wrong_app() {
 	mut server := new(auth.new(store, 1), store, false)
 	resp := server.handle(post_request('/apps/app2/services/svc1/deploy', ''))
 	assert resp.status_code == 404
+}
+
+fn seeded_app_store(desired_state string) TestStore {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			compose:    'services: {}'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	store.service_data['app1'] = [
+		db.Service{
+			uid:           'svc1'
+			app_uid:       'app1'
+			name:          'web'
+			image:         'nginx'
+			desired_state: desired_state
+			created_at:    '2026'
+			updated_at:    '2026'
+		},
+	]
+	return store
+}
+
+fn test_app_page_lifecycle_buttons_follow_desired_state() {
+	mut stopped_store := seeded_app_store('stopped')
+	mut stopped_server := new(auth.new(stopped_store, 1), stopped_store, false)
+	stopped := stopped_server.handle(get_request('/apps/app1'))
+	assert stopped.status_code == 200
+	assert stopped.body.contains('action="/apps/app1/start"')
+	assert !stopped.body.contains('disabled>Start')
+	assert stopped.body.contains('disabled>Stop')
+	assert stopped.body.contains('disabled>Restart')
+	assert stopped.body.contains('>Environment</span>')
+	assert stopped.body.contains('>Flipper</span>')
+	assert stopped.body.contains('>Metrics</span>')
+	assert stopped.body.contains('>Storage</span>')
+	assert stopped.body.contains('href="/apps/app1/settings"')
+
+	mut running_store := seeded_app_store('running')
+	mut running_server := new(auth.new(running_store, 1), running_store, false)
+	running := running_server.handle(get_request('/apps/app1'))
+	assert running.body.contains('disabled>Start')
+	assert !running.body.contains('disabled>Stop')
+	assert !running.body.contains('disabled>Restart')
+}
+
+fn test_app_stop_start_and_restart_queue_actions() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+
+	stop := server.handle(post_request('/apps/app1/stop', ''))
+	assert stop.status_code == 303
+	mut deployments := store.deployments('app1')!
+	assert deployments.len == 1
+	assert deployments[0].action == .stop
+	assert store.services('app1')![0].desired_state == 'stopped'
+
+	restart_stopped := server.handle(post_request('/apps/app1/restart', ''))
+	assert restart_stopped.status_code == 400
+	assert restart_stopped.body.contains('Start this app before restarting it.')
+
+	start := server.handle(post_request('/apps/app1/start', ''))
+	assert start.status_code == 303
+	deployments = store.deployments('app1')!
+	assert deployments.len == 2
+	assert deployments[1].action == .deploy
+	assert store.services('app1')![0].desired_state == 'running'
+
+	restart := server.handle(post_request('/apps/app1/restart', ''))
+	assert restart.status_code == 303
+	deployments = store.deployments('app1')!
+	assert deployments.len == 3
+	assert deployments[2].action == .restart
+	assert store.services('app1')![0].desired_state == 'running'
+}
+
+fn test_app_settings_page_and_save_rolling_routing() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+	page := server.handle(get_request('/apps/app1/settings'))
+	assert page.status_code == 200
+	assert page.body.contains('name="http_host_web"')
+	assert page.body.contains('name="http_port_web"')
+	assert page.body.contains('name="tcp_routes_web"')
+	assert page.body.contains('name="udp_routes_web"')
+	assert page.body.contains('name="rolling_web"')
+
+	body := 'name=demo&description=Updated+desc&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D&rolling_web=1&http_host_web=example.test&http_port_web=8080&tcp_routes_web=dns-tcp%3A53&udp_routes_web=dns-udp%3A53'
+	saved := server.handle(post_request('/apps/app1/settings', body))
+	assert saved.status_code == 303
+	assert required_header(saved, .location) == '/apps/app1/settings'
+	assert store.app_data[0].description == 'Updated desc'
+	service := store.services('app1')![0]
+	assert service.rolling
+	assert service.http_host == 'example.test'
+	assert service.http_port == 8080
+	assert service.tcp_routes == 'dns-tcp:53'
+	assert service.udp_routes == 'dns-udp:53'
+}
+
+fn test_app_settings_rejects_rolling_without_routing() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+	body := 'name=demo&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D&rolling_web=1'
+	resp := server.handle(post_request('/apps/app1/settings', body))
+	assert resp.status_code == 400
+	assert resp.body.contains('no routing configured')
+	assert !store.services('app1')![0].rolling
 }
 
 fn test_write_routes_require_login() {

@@ -76,49 +76,20 @@ pub fn (c Client) containers() ![]Container {
 
 // deploy runs the transformed Compose file with an image override for the selected service.
 pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deployment) ! {
-	app_dir := os.join_path(c.data_dir, 'apps', service.app_uid)
-	os.mkdir_all(app_dir, mode: 0o700)!
-	os.chmod(app_dir, 0o700)!
 	candidate_deploy := c.proxy_enabled && service.rolling
-	manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network)
-	mut route := proxy.Route{}
+	manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
+	mut routes := proxy.ServiceRoutes{}
 	mut old_ids := []string{}
-	mut first_app_deploy := false
-	if c.proxy_enabled {
-		first_app_deploy = c.ensure_network('cairn-app-${service.app_uid}', true)!
-	}
+	first_app_deploy := c.ensure_network('cairn-app-${service.app_uid}', true)!
 	if candidate_deploy {
-		route = manager.route(compose, service)!
+		routes = manager.routes(service)!
 		c.ensure_network(c.proxy_network, false)!
-		old_containers := shell.run(.nerdctl_service_containers, [
-			c.nerdctl_bin,
-			c.socket,
-			service.uid,
-		])!
-		if old_containers.exit_code != 0 {
-			return error('nerdctl service container lookup failed: ${old_containers.stderr.trim_space()}')
-		}
-		for line in old_containers.stdout.split_into_lines() {
-			id := line.trim_space()
-			if id != '' {
-				old_ids << id
-			}
-		}
+		old_ids = c.service_container_ids(service.uid)!
 	}
-	compose_path := os.join_path(app_dir, 'compose.yaml')
-	staged_compose_path := '${compose_path}.new-${deployment.uid}'
-	override_path := os.join_path(app_dir, 'override-${deployment.uid}.yaml')
+	compose_path, override_path := c.write_compose_files(compose, service, deployment)!
 	defer {
-		os.rm(staged_compose_path) or {}
 		os.rm(override_path) or {}
 	}
-	source := if compose.trim_space() == '' { 'services: {}\n' } else { compose }
-	os.write_file(staged_compose_path, source)!
-	os.chmod(staged_compose_path, 0o600)!
-	os.rename(staged_compose_path, compose_path)!
-	override := 'services:\n  ${yaml_string(service.name)}:\n    image: ${yaml_string(deployment.image)}\n'
-	os.write_file(override_path, override)!
-	os.chmod(override_path, 0o600)!
 	project_name := if candidate_deploy {
 		'cairn-${service.app_uid}-${deployment.uid}'
 	} else {
@@ -147,7 +118,7 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
 			return err
 		}
-		manager.publish(route, backend) or {
+		manager.publish(routes, backend) or {
 			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, candidate]) or {}
 			return err
 		}
@@ -164,6 +135,96 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 			}
 		}
 	}
+}
+
+// stop stops one service.
+// A rolling service unpublishes its routes and removes its candidate containers.
+pub fn (c Client) stop(compose string, service db.Service, deployment db.Deployment) ! {
+	manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
+	if c.proxy_enabled && service.rolling {
+		manager.unpublish(service.uid)!
+		ids := c.service_container_ids(service.uid)!
+		if ids.len > 0 {
+			mut args := [c.nerdctl_bin, c.socket]
+			args << ids
+			remove := shell.run(.nerdctl_rm, args)!
+			if remove.exit_code != 0 {
+				return error('nerdctl rm failed: ${remove.stderr.trim_space()}')
+			}
+		}
+		return
+	}
+	compose_path := os.join_path(c.data_dir, 'apps', service.app_uid, 'compose.yaml')
+	if !os.exists(compose_path) {
+		return
+	}
+	result := shell.run(.nerdctl_compose_stop, [
+		c.nerdctl_bin,
+		c.socket,
+		'cairn-${service.app_uid}',
+		compose_path,
+		service.name,
+	])!
+	if result.exit_code != 0 {
+		return error('nerdctl compose stop failed: ${result.stderr.trim_space()}')
+	}
+}
+
+// restart restarts one service.
+// A rolling service restarts by deploying a fresh candidate and cutting over to it.
+pub fn (c Client) restart(compose string, service db.Service, deployment db.Deployment) ! {
+	if c.proxy_enabled && service.rolling {
+		c.deploy(compose, service, deployment)!
+		return
+	}
+	c.ensure_network('cairn-app-${service.app_uid}', true)!
+	compose_path, override_path := c.write_compose_files(compose, service, deployment)!
+	defer {
+		os.rm(override_path) or {}
+	}
+	result := shell.run(.nerdctl_compose_restart, [
+		c.nerdctl_bin,
+		c.socket,
+		'cairn-${service.app_uid}',
+		compose_path,
+		override_path,
+		service.name,
+	])!
+	if result.exit_code != 0 {
+		return error('nerdctl compose restart failed: ${result.stderr.trim_space()}')
+	}
+}
+
+fn (c Client) write_compose_files(compose string, service db.Service, deployment db.Deployment) !(string, string) {
+	app_dir := os.join_path(c.data_dir, 'apps', service.app_uid)
+	os.mkdir_all(app_dir, mode: 0o700)!
+	os.chmod(app_dir, 0o700)!
+	compose_path := os.join_path(app_dir, 'compose.yaml')
+	staged_compose_path := '${compose_path}.new-${deployment.uid}'
+	override_path := os.join_path(app_dir, 'override-${deployment.uid}.yaml')
+	source := if compose.trim_space() == '' { 'services: {}\n' } else { compose }
+	os.write_file(staged_compose_path, source)!
+	os.chmod(staged_compose_path, 0o600)!
+	os.rename(staged_compose_path, compose_path)!
+	override := 'services:\n  ${yaml_string(service.name)}:\n    image: ${yaml_string(deployment.image)}\n'
+	os.write_file(override_path, override)!
+	os.chmod(override_path, 0o600)!
+	return compose_path, override_path
+}
+
+fn (c Client) service_container_ids(service_uid string) ![]string {
+	result := shell.run(.nerdctl_service_containers, [c.nerdctl_bin, c.socket, service_uid])!
+	if result.exit_code != 0 {
+		return error('nerdctl service container lookup failed: ${result.stderr.trim_space()}')
+	}
+	mut ids := []string{}
+	for line in result.stdout.split_into_lines() {
+		id := line.trim_space()
+		if id != '' {
+			ids << id
+		}
+	}
+	return ids
 }
 
 // wait_ready blocks until the container is running and, when nerdctl reports health, healthy.

@@ -1,30 +1,35 @@
 # Proxy
 
-The proxy module transforms rolling HTTP Compose services and publishes their active backend through Traefik's file provider.
+The proxy module transforms Compose services and publishes their active backend through Traefik's file provider.
 The `proxy` feature flag enables the rolling cutover path.
+Every deploy still goes through this transformer so each app gets its shared network.
 
-## Compose requirements
+## Networks
 
-A rolling service needs a standard Traefik router rule label.
-Its backend port comes from the matching Traefik service port label or the first Compose `expose` port.
+Cairn creates a stable external network named `cairn-app-<app-uid>` for each app.
+All services in the app join that network, so services in different apps can use the same container ports.
+Rolling candidates also join the configured Traefik network.
+A service that publishes host ports in Compose can still conflict with other apps on those host ports.
+
+## Rolling routing
+
+Rolling routing is configured per service in the app Settings.
+Compose Traefik labels are not used for routing anymore.
+Set the fields below before the next rolling deploy of an existing service.
+
+The HTTP fields are a host and a container port.
+Cairn publishes a router matching `Host(<host>)` on the `web` entrypoint.
+It forwards to the candidate backend at the configured container port.
+
+The TCP and UDP fields are separate lists with one `entrypoint:port` per line.
+The port is the container port on the candidate.
+TCP routes use a catch-all `HostSNI(*)` rule on the named entrypoint.
+UDP routes have no rule and forward on the named entrypoint.
+Entrypoints are static Traefik config, so define the named entrypoints in the custom `traefik.yml` before use.
+For DNS on port 53, that means entrypoints such as `dns-tcp` on `:53` and `dns-udp` on `:53/udp`.
+
 Rolling services cannot publish host ports because the old and candidate containers run at the same time.
-Rolling services cannot use `network_mode` and currently support one HTTP router rule each.
-
-```yaml
-services:
-  web:
-    image: nginx
-    expose:
-      - "8080"
-    labels:
-      traefik.http.routers.web.rule: "Host(`example.com`)"
-      traefik.http.routers.web.entrypoints: websecure
-      traefik.http.routers.web.tls: "true"
-```
-
-`traefik.http.routers.web.service` can select a named Traefik service.
-When present, the backend port is read from `traefik.http.services.<name>.loadbalancer.server.port`.
-Without that port label, Cairn uses the first Compose `expose` port.
+Rolling services cannot use `network_mode`.
 
 ## Cutover
 
@@ -36,12 +41,9 @@ Without a reported health status, Cairn waits until the candidate is running.
 Cairn atomically replaces one YAML dynamic config file per service.
 After a two-second propagation grace period, it removes previous containers with Cairn's service label.
 The grace period does not confirm that Traefik has reloaded the file.
+Stopping a rolling service removes its dynamic config file and its labeled containers.
 
 Traefik must use the file provider with watch enabled.
 Mount `proxy_dynamic_dir` into Traefik's dynamic config directory.
 Attach Traefik to the external network named by `proxy_network`.
-Cairn creates a stable external network for each app.
-Compose services are attached to that app network so candidates can reach existing app services.
 Named Compose volumes without an explicit name receive stable per-app names across candidate projects.
-
-TCP and UDP routing remain manual and do not use this HTTP cutover path.

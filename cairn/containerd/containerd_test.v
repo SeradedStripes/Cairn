@@ -71,16 +71,18 @@ fn test_rolling_deploy_starts_candidate_then_publishes_route_then_retires_old() 
 		os.rmdir_all(root) or {}
 	}
 	service := db.Service{
-		uid:     'svc1'
-		app_uid: 'app1'
-		name:    'web'
-		rolling: true
+		uid:       'svc1'
+		app_uid:   'app1'
+		name:      'web'
+		rolling:   true
+		http_host: 'example.test'
+		http_port: 8080
 	}
 	deployment := db.Deployment{
 		uid:   'dep1'
 		image: 'nginx:2'
 	}
-	manager := proxy.new(dynamic_dir, 'cairn-traefik')
+	manager := proxy.new(dynamic_dir, 'cairn-traefik', true)
 	transformed := manager.transform(rolling_compose_source, db.App{
 		uid: 'app1'
 	}, service, deployment)!
@@ -111,16 +113,18 @@ fn test_rolling_deploy_removes_candidate_if_route_publish_fails() {
 		os.rmdir_all(root) or {}
 	}
 	service := db.Service{
-		uid:     'svc1'
-		app_uid: 'app1'
-		name:    'web'
-		rolling: true
+		uid:       'svc1'
+		app_uid:   'app1'
+		name:      'web'
+		rolling:   true
+		http_host: 'example.test'
+		http_port: 8080
 	}
 	deployment := db.Deployment{
 		uid:   'dep1'
 		image: 'nginx:2'
 	}
-	manager := proxy.new(dynamic_dir, 'cairn-traefik')
+	manager := proxy.new(dynamic_dir, 'cairn-traefik', true)
 	transformed := manager.transform(rolling_compose_source, db.App{
 		uid: 'app1'
 	}, service, deployment)!
@@ -171,16 +175,18 @@ fn test_rolling_deploy_removes_candidate_when_healthcheck_fails() {
 		os.rmdir_all(root) or {}
 	}
 	service := db.Service{
-		uid:     'svc1'
-		app_uid: 'app1'
-		name:    'web'
-		rolling: true
+		uid:       'svc1'
+		app_uid:   'app1'
+		name:      'web'
+		rolling:   true
+		http_host: 'example.test'
+		http_port: 8080
 	}
 	deployment := db.Deployment{
 		uid:   'dep1'
 		image: 'nginx:2'
 	}
-	manager := proxy.new(dynamic_dir, 'cairn-traefik')
+	manager := proxy.new(dynamic_dir, 'cairn-traefik', true)
 	transformed := manager.transform(rolling_compose_source, db.App{
 		uid: 'app1'
 	}, service, deployment)!
@@ -200,6 +206,9 @@ fn fake_compose_nerdctl(log_path string, exit_code int) !string {
 	mut script := r'#!/bin/sh
 set -eu
 shift 2
+if [ "$1" = network ]; then
+	exit 0
+fi
 [ "$1" = compose ]
 shift
 [ "$1" = --project-name ]

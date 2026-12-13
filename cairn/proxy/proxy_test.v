@@ -8,15 +8,17 @@ import yaml
 const compose_source = 'services:\n  web:\n    image: nginx\n    expose:\n      - "8080"\n    volumes:\n      - state:/var/lib/state\n    labels:\n      traefik.http.routers.web.rule: "Host(`example.test`)"\n      traefik.http.routers.web.entrypoints: websecure\n      traefik.http.routers.web.tls: "true"\n      traefik.http.routers.web.tls.certresolver: letsencrypt\nvolumes:\n  state: {}\n'
 
 fn test_transform_adds_candidate_and_shared_networks() {
-	manager := new('/tmp/traefik-dynamic', 'cairn-traefik')
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	app := db.App{
 		uid: 'app1'
 	}
 	service := db.Service{
-		uid:     'svc1'
-		app_uid: 'app1'
-		name:    'web'
-		rolling: true
+		uid:       'svc1'
+		app_uid:   'app1'
+		name:      'web'
+		rolling:   true
+		http_host: 'example.test'
+		http_port: 8080
 	}
 	deployment := db.Deployment{
 		uid: 'dep1'
@@ -32,16 +34,15 @@ fn test_transform_adds_candidate_and_shared_networks() {
 	assert doc.value('networks.cairn_app_app1.name').string() == 'cairn-app-app1'
 	assert doc.value('networks.cairn_proxy_svc1.name').string() == 'cairn-traefik'
 	assert doc.value('volumes.state.name').string() == 'cairn-app-app1-state'
-	route := manager.route(transformed, service)!
-	assert route.rule == 'Host(`example.test`)'
-	assert route.port == 8080
-	assert route.entrypoints == ['websecure']
-	assert route.tls
-	assert route.tls_resolver == 'letsencrypt'
+	routes := manager.routes(service)!
+	assert routes.http_host == 'example.test'
+	assert routes.http_port == 8080
+	assert routes.tcp.len == 0
+	assert routes.udp.len == 0
 }
 
 fn test_transform_preserves_non_rolling_compose() {
-	manager := new('/tmp/traefik-dynamic', 'cairn-traefik')
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	service := db.Service{
 		name: 'web'
 	}
@@ -56,7 +57,7 @@ fn test_transform_preserves_non_rolling_compose() {
 }
 
 fn test_transform_builds_minimal_compose_for_empty_app_source() {
-	manager := new('/tmp/traefik-dynamic', 'cairn-traefik')
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	transformed := manager.transform('', db.App{
 		uid: 'app1'
 	}, db.Service{
@@ -71,11 +72,13 @@ fn test_transform_builds_minimal_compose_for_empty_app_source() {
 }
 
 fn test_transform_rejects_host_published_ports_for_rolling_route() {
-	manager := new('/tmp/traefik-dynamic', 'cairn-traefik')
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	service := db.Service{
-		uid:     'svc1'
-		name:    'web'
-		rolling: true
+		uid:       'svc1'
+		name:      'web'
+		rolling:   true
+		http_host: 'example.test'
+		http_port: 8080
 	}
 	source := compose_source.replace('    expose:', '    ports:\n      - "8080:8080"\n    expose:')
 	manager.transform(source, db.App{}, service, db.Deployment{}) or {
@@ -85,19 +88,19 @@ fn test_transform_rejects_host_published_ports_for_rolling_route() {
 	assert false, 'expected a published port to be rejected'
 }
 
-fn test_rolling_route_requires_host_rule() {
-	manager := new('/tmp/traefik-dynamic', 'cairn-traefik')
+fn test_rolling_route_requires_settings_routing() {
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	service := db.Service{
 		uid:     'svc1'
 		name:    'web'
 		rolling: true
 	}
-	source := 'services:\n  web:\n    image: nginx\n    expose: ["8080"]\n'
+	source := 'services:\n  web:\n    image: nginx\n    expose: ["8080"]\n    labels:\n      traefik.http.routers.web.rule: "Host(`example.test`)"\n'
 	manager.transform(source, db.App{}, service, db.Deployment{}) or {
-		assert err.str().contains('traefik.http.routers')
+		assert err.str().contains('routing configured in Settings')
 		return
 	}
-	assert false, 'expected route rule to be required'
+	assert false, 'expected settings routing to be required'
 }
 
 fn test_publish_atomically_writes_traefik_dynamic_config() {
@@ -105,23 +108,51 @@ fn test_publish_atomically_writes_traefik_dynamic_config() {
 	defer {
 		os.rmdir_all(dynamic_dir) or {}
 	}
-	manager := new(dynamic_dir, 'cairn-traefik')
-	route := Route{
-		uid:         'svc1'
-		rule:        'Host(`example.test`)'
-		port:        8080
-		scheme:      'https'
-		entrypoints: ['websecure']
-		tls:         true
+	manager := new(dynamic_dir, 'cairn-traefik', true)
+	routes := ServiceRoutes{
+		uid:       'svc1'
+		http_host: 'example.test'
+		http_port: 8080
+		tcp:       [PortRoute{ entrypoint: 'dns-tcp', port: 53 }]
+		udp:       [PortRoute{ entrypoint: 'dns-udp', port: 5353 }]
 	}
-	manager.publish(route, 'cairn-svc1-dep1')!
-	manager.publish(route, 'cairn-svc1-dep2')!
+	manager.publish(routes, 'cairn-svc1-dep1')!
+	manager.publish(routes, 'cairn-svc1-dep2')!
 	content := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))!
 	config_doc := yaml.parse_text(content)!
 	assert content.contains('Host(`example.test`)')
-	assert content.contains('https://cairn-svc1-dep2:8080')
-	assert !content.contains('https://cairn-svc1-dep1:8080')
-	assert content.contains('websecure')
+	assert content.contains('http://cairn-svc1-dep2:8080')
+	assert !content.contains('cairn-svc1-dep1')
+	assert content.contains('dns-tcp')
+	assert content.contains('HostSNI(`*`)')
+	assert content.contains('cairn-svc1-dep2:53')
+	assert content.contains('dns-udp')
+	assert content.contains('cairn-svc1-dep2:5353')
 	assert config_doc.value('http.routers.cairn-svc1.rule').string() == 'Host(`example.test`)'
-	assert config_doc.value('http.routers.cairn-svc1.tls').as_map().len == 0
+	assert config_doc.value('tcp.routers.cairn-svc1-tcp-0.rule').string() == 'HostSNI(`*`)'
+	assert config_doc.value('udp.routers.cairn-svc1-udp-0.service').string() == 'cairn-svc1-udp-0'
+
+	manager.unpublish('svc1')!
+	assert !os.exists(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))
+}
+
+fn test_parse_port_routes_rejects_bad_lines() {
+	routes := parse_port_routes('# comment\n\ndns-tcp:53\n', 'TCP')!
+	assert routes.len == 1
+	assert routes[0].entrypoint == 'dns-tcp'
+	assert routes[0].port == 53
+
+	parse_port_routes('dns-tcp', 'TCP') or {
+		assert err.str().contains('invalid TCP route')
+		parse_port_routes('dns-tcp:70000', 'TCP') or {
+			assert err.str().contains('invalid TCP route')
+			parse_port_routes('dns-tcp:53\ndns-tcp:54', 'TCP') or {
+				assert err.str().contains('duplicate TCP route')
+				return
+			}
+			assert false, 'expected duplicate entrypoint to be rejected'
+		}
+		assert false, 'expected out of range port to be rejected'
+	}
+	assert false, 'expected malformed route to be rejected'
 }

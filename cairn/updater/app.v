@@ -18,6 +18,8 @@ mut:
 
 pub interface AppRuntime {
 	deploy(compose string, service db.Service, deployment db.Deployment) !
+	stop(compose string, service db.Service, deployment db.Deployment) !
+	restart(compose string, service db.Service, deployment db.Deployment) !
 }
 
 pub interface ComposeTransformer {
@@ -75,12 +77,23 @@ pub fn (mut a AppUpdater) run_once() !int {
 			a.store.finish_deployment(deployment.uid, .failed, err.str())!
 			continue
 		}
-		compose := a.transformer.transform(app.compose, app, service, deployment) or {
-			a.store.finish_deployment(deployment.uid, .failed, err.str())!
-			continue
+		mut source := app.compose
+		if deployment.action != .stop {
+			source = a.transformer.transform(app.compose, app, service, deployment) or {
+				a.store.finish_deployment(deployment.uid, .failed, err.str())!
+				continue
+			}
 		}
-		a.runtime.deploy(compose, service, deployment) or {
-			a.store.finish_deployment(deployment.uid, .failed, err.str())!
+		mut failed := ''
+		if deployment.action == .stop {
+			a.runtime.stop(source, service, deployment) or { failed = err.str() }
+		} else if deployment.action == .restart {
+			a.runtime.restart(source, service, deployment) or { failed = err.str() }
+		} else {
+			a.runtime.deploy(source, service, deployment) or { failed = err.str() }
+		}
+		if failed != '' {
+			a.store.finish_deployment(deployment.uid, .failed, failed)!
 			continue
 		}
 		a.store.finish_deployment(deployment.uid, .succeeded, '')!

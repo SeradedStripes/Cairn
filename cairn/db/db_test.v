@@ -65,19 +65,24 @@ fn test_row_mapping_uses_uids() {
 	assert app.name == 'demo'
 	assert app.description == 'A demo app'
 	assert app.compose == 'services: {}'
-	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026"]',
+	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026","example.test",8080,"dns-tcp:53","dns-udp:53"]',
 		json2.DecoderOptions{})!
 	service := service_from_row(service_row)!
 	assert service.uid == 'svc1'
 	assert service.app_uid == 'app1'
 	assert service.rolling
-	deployment_row := json2.decode[[]json2.Any]('["dep1","app1","svc1","nginx","succeeded","","2026","2026"]',
+	assert service.http_host == 'example.test'
+	assert service.http_port == 8080
+	assert service.tcp_routes == 'dns-tcp:53'
+	assert service.udp_routes == 'dns-udp:53'
+	deployment_row := json2.decode[[]json2.Any]('["dep1","app1","svc1","nginx","succeeded","","2026","2026","restart"]',
 		json2.DecoderOptions{})!
 	deployment := deployment_from_row(deployment_row)!
 	assert deployment.uid == 'dep1'
 	assert deployment.app_uid == 'app1'
 	assert deployment.service_uid == 'svc1'
 	assert deployment.status == .succeeded
+	assert deployment.action == .restart
 }
 
 fn test_user_and_session_row_mapping() {

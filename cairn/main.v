@@ -19,15 +19,11 @@ fn run() ! {
 	cfg := config.load()!
 	database := db.new(cfg.rqlite_addr)
 	database.init()!
-	proxy_manager := proxy.new(cfg.proxy_dynamic_dir, cfg.proxy_network)
+	proxy_manager := proxy.new(cfg.proxy_dynamic_dir, cfg.proxy_network, cfg.enabled('proxy'))
 	proxy_enabled := cfg.enabled('proxy')
 	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket, cfg.data_dir, proxy_enabled,
 		cfg.proxy_dynamic_dir, cfg.proxy_network)
-	if proxy_enabled {
-		go updater.run_app_with_transformer(&database, nerdctl, proxy_manager, cfg.updater_poll_seconds)
-	} else {
-		go updater.run_app(&database, nerdctl, cfg.updater_poll_seconds)
-	}
+	go updater.run_app_with_transformer(&database, nerdctl, proxy_manager, cfg.updater_poll_seconds)
 	if cfg.enabled('self_update') && cfg.self_update_manifest_url != '' {
 		go updater.run_self(cfg.self_update_manifest_url, cfg.self_update_poll_seconds)
 	}

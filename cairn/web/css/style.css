@@ -548,6 +548,74 @@ pre {
 	color: #f0c674;
 }
 
+.app-dashboard {
+	display: grid;
+	grid-template-columns: 12rem minmax(0, 1fr);
+	gap: 2rem;
+	align-items: start;
+}
+
+.app-sidebar {
+	position: sticky;
+	top: 2rem;
+	display: grid;
+	gap: 0.35rem;
+}
+
+.app-sidebar a,
+.app-sidebar .app-nav-disabled {
+	padding: 0.55rem 0.75rem;
+	border-radius: 0.5rem;
+	color: var(--text);
+	text-decoration: none;
+}
+
+.app-sidebar a:hover {
+	background: var(--surface-hover);
+}
+
+.app-sidebar a[aria-current="page"] {
+	background: var(--accent-dim);
+	color: var(--accent);
+}
+
+.app-nav-disabled {
+	color: var(--muted);
+	cursor: not-allowed;
+}
+
+.app-content {
+	min-width: 0;
+}
+
+.app-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.6rem;
+	margin: 1rem 0;
+}
+
+.app-actions form {
+	margin: 0;
+}
+
+button:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.service-settings {
+	margin: 1rem 0;
+	padding: 1rem 1.25rem;
+	border: 1px solid var(--border);
+	border-radius: 0.65rem;
+	background: var(--surface);
+}
+
+.service-settings h3 {
+	margin-top: 0;
+}
+
 @media (max-width: 760px) {
 	.sidebar {
 		position: relative;
@@ -584,5 +652,21 @@ pre {
 		min-height: 0;
 		margin-left: 0;
 		padding: 1.4rem 1rem;
+	}
+
+	.app-dashboard {
+		grid-template-columns: 1fr;
+		gap: 1rem;
+	}
+
+	.app-sidebar {
+		position: static;
+		display: flex;
+		overflow-x: auto;
+	}
+
+	.app-sidebar a,
+	.app-sidebar .app-nav-disabled {
+		white-space: nowrap;
 	}
 }

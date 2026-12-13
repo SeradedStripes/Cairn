@@ -19,7 +19,7 @@ fn test_migrations_create_schema() {
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 3
+	assert list.len == 4
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -30,6 +30,10 @@ fn test_migration_files_are_embedded() {
 	assert list[2].version == 3
 	assert list[2].name == 'app_description'
 	assert list[2].source.contains('ADD COLUMN description')
+	assert list[3].version == 4
+	assert list[3].name == 'service_routing'
+	assert list[3].source.contains('ADD COLUMN http_host')
+	assert list[3].source.contains('ADD COLUMN action')
 }
 
 fn test_split_sql_statements() {
@@ -57,14 +61,20 @@ fn test_schema_defaults() {
 	assert app.vals[3] == 'services: {}'
 	assert app.vals[4] != ''
 	conn.exec("INSERT INTO services (uid, app_uid, name, image, rolling) VALUES ('svc1', 'app1', 'web', 'nginx', 1)")!
-	service := conn.exec_one("SELECT rolling, desired_state FROM services WHERE uid = 'svc1'")!
+	service := conn.exec_one("SELECT rolling, desired_state, http_host, http_port, tcp_routes, udp_routes FROM services WHERE uid = 'svc1'")!
 	assert service.vals[0] == '1'
 	assert service.vals[1] == 'running'
+	assert service.vals[2] == ''
+	assert service.vals[3] == '0'
+	assert service.vals[4] == ''
+	assert service.vals[5] == ''
 	conn.exec("INSERT INTO deployments (uid, app_uid, service_uid, image) VALUES ('dep1', 'app1', 'svc1', 'nginx')")!
 	deployment := conn.exec_one("SELECT status, error, finished_at FROM deployments WHERE uid = 'dep1'")!
 	assert deployment.vals[0] == 'pending'
 	assert deployment.vals[1] == ''
 	assert deployment.vals[2] == ''
+	action := conn.exec_one("SELECT action FROM deployments WHERE uid = 'dep1'")!
+	assert action.vals[0] == 'deploy'
 	conn.exec("INSERT INTO users (uid, username, password_hash) VALUES ('user1', 'admin', 'hash')")!
 	user := conn.exec_one("SELECT team, is_admin, created_at, updated_at FROM users WHERE uid = 'user1'")!
 	assert user.vals[0] == ''

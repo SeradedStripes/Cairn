@@ -2,6 +2,7 @@ module web
 
 import db
 import net.http
+import proxy
 
 const max_app_name_length = 64
 const max_description_length = 1024
@@ -110,17 +111,230 @@ fn (mut s Server) deploy_service(app_uid string, service_uid string, user db.Use
 	if service.app_uid != app_uid {
 		return not_found()
 	}
-	s.store.create_deployment(app_uid, service_uid, service.image) or {
+	s.store.create_deployment(app_uid, service_uid, service.image, .deploy) or {
 		return s.app_response(app_uid, .internal_server_error, 'Could not queue the deployment.',
 			user)
 	}
+	if service.desired_state != 'running' {
+		s.store.set_service_desired_state(service_uid, 'running') or {
+			return s.app_response(app_uid, .internal_server_error,
+				'Could not mark the service as running.', user)
+		}
+	}
 	return redirect('/apps/' + app_uid)
+}
+
+fn (mut s Server) app_action(app_uid string, action db.DeploymentAction, user db.User) http.Response {
+	if app_uid == '' {
+		return not_found()
+	}
+	s.store.app_by_uid(app_uid) or {
+		if err.str().contains('not found') {
+			return not_found()
+		}
+		return internal_error()
+	}
+	services := s.store.services(app_uid) or { return internal_error() }
+	mut queued := 0
+	for service in services {
+		mut applies := false
+		match action {
+			.deploy { applies = service.desired_state != 'running' }
+			.stop { applies = service.desired_state == 'running' }
+			.restart { applies = service.desired_state == 'running' }
+		}
+		if !applies {
+			continue
+		}
+		s.store.create_deployment(app_uid, service.uid, service.image, action) or {
+			return s.app_response(app_uid, .internal_server_error,
+				'Could not queue the ${action} action.', user)
+		}
+		queued++
+		desired := if action == .stop { 'stopped' } else { 'running' }
+		if service.desired_state != desired {
+			s.store.set_service_desired_state(service.uid, desired) or {
+				return s.app_response(app_uid, .internal_server_error,
+					'Could not update the service state.', user)
+			}
+		}
+	}
+	if queued == 0 {
+		message := match action {
+			.deploy { 'This app is already started.' }
+			.stop { 'This app is already stopped.' }
+			.restart { 'Start this app before restarting it.' }
+		}
+		if services.len == 0 {
+			return s.app_response(app_uid, .bad_request, 'This app has no services.', user)
+		}
+		return s.app_response(app_uid, .bad_request, message, user)
+	}
+	return redirect('/apps/' + app_uid)
+}
+
+fn (mut s Server) settings_page(app_uid string, user db.User) http.Response {
+	return s.settings_response(app_uid, .ok, '', user)
+}
+
+fn (mut s Server) settings_response(app_uid string, status http.Status, error_message string, user db.User) http.Response {
+	app := s.store.app_by_uid(app_uid) or {
+		if err.str().contains('not found') {
+			return not_found()
+		}
+		return internal_error()
+	}
+	services := s.store.services(app_uid) or { return internal_error() }
+	return html_response(status, render_app_settings(app, services, error_message,
+		user.username, s.auth_enabled))
+}
+
+fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) http.Response {
+	if app_uid == '' {
+		return not_found()
+	}
+	s.store.app_by_uid(app_uid) or {
+		if err.str().contains('not found') {
+			return not_found()
+		}
+		return internal_error()
+	}
+	services := s.store.services(app_uid) or { return internal_error() }
+	form := http.parse_form(req.data)
+	name := form['name'].trim_space()
+	description := form['description'].trim_space()
+	compose := form['compose']
+	if !valid_name(name, max_app_name_length) {
+		return s.settings_response(app_uid, .bad_request,
+			'Name must be 1 to ${max_app_name_length} characters using letters, digits, dot, dash, or underscore.',
+			user)
+	}
+	if description.len > max_description_length {
+		return s.settings_response(app_uid, .bad_request,
+			'Description must be at most ${max_description_length} characters.', user)
+	}
+	if compose.len > max_compose_length {
+		return s.settings_response(app_uid, .bad_request, 'Compose source is too large.',
+			user)
+	}
+	detected := detect_services(compose) or {
+		return s.settings_response(app_uid, .bad_request, '${err}', user)
+	}
+	mut detected_by_name := map[string]DetectedService{}
+	for service in detected {
+		if !valid_name(service.name, max_service_name_length) {
+			return s.settings_response(app_uid, .bad_request,
+				'Compose service name ${service.name} must be 1 to ${max_service_name_length} characters using letters, digits, dot, dash, or underscore.',
+				user)
+		}
+		if service.image != '' && !valid_image(service.image) {
+			return s.settings_response(app_uid, .bad_request,
+				'Compose service ${service.name} has an invalid image.', user)
+		}
+		detected_by_name[service.name] = service
+	}
+	if detected.len != services.len {
+		return s.settings_response(app_uid, .bad_request,
+			'Compose services must match the existing services. Add or remove services from the app page.',
+			user)
+	}
+	for service in services {
+		if service.name !in detected_by_name {
+			return s.settings_response(app_uid, .bad_request,
+				'Compose services must match the existing services. Add or remove services from the app page.',
+				user)
+		}
+	}
+	struct ServiceSettings {
+		uid        string
+		image      string
+		rolling    bool
+		http_host  string
+		http_port  int
+		tcp_routes string
+		udp_routes string
+	}
+	mut settings := []ServiceSettings{cap: services.len}
+	for service in services {
+		rolling := form['rolling_${service.name}'] != ''
+		mut http_host := form['http_host_${service.name}'].trim_space()
+		mut http_port := 0
+		mut tcp_routes := form['tcp_routes_${service.name}'].trim_space()
+		mut udp_routes := form['udp_routes_${service.name}'].trim_space()
+		if rolling {
+			port_text := form['http_port_${service.name}'].trim_space()
+			if port_text != '' {
+				http_port = port_text.int()
+				if port_text != http_port.str() {
+					return s.settings_response(app_uid, .bad_request,
+						'Service ${service.name} HTTP port must be a number.', user)
+				}
+			}
+			routes := proxy.parse_service_routes(db.Service{
+				uid:        service.uid
+				name:       service.name
+				rolling:    rolling
+				http_host:  http_host
+				http_port:  http_port
+				tcp_routes: tcp_routes
+				udp_routes: udp_routes
+			}) or {
+				return s.settings_response(app_uid, .bad_request,
+					'Service ${service.name}: ${err}', user)
+			}
+			if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+				return s.settings_response(app_uid, .bad_request,
+					'Service ${service.name} has rolling release on but no routing configured.',
+					user)
+			}
+		} else {
+			http_host = ''
+			tcp_routes = ''
+			udp_routes = ''
+		}
+		settings << ServiceSettings{
+			uid:        service.uid
+			image:      detected_by_name[service.name].image
+			rolling:    rolling
+			http_host:  http_host
+			http_port:  http_port
+			tcp_routes: tcp_routes
+			udp_routes: udp_routes
+		}
+	}
+	s.store.update_app(app_uid, name, description, compose) or {
+		message := if err.str().contains('UNIQUE constraint failed') {
+			'An app with that name already exists.'
+		} else {
+			'Could not save settings.'
+		}
+		return s.settings_response(app_uid, .bad_request, message, user)
+	}
+	for setting in settings {
+		s.store.update_service_settings(setting.uid, setting.image, setting.rolling,
+			setting.http_host, setting.http_port, setting.tcp_routes, setting.udp_routes) or {
+			return s.settings_page(app_uid, user)
+		}
+	}
+	return redirect('/apps/' + app_uid + '/settings')
 }
 
 fn (mut s Server) app_post(req http.Request, rest string, user db.User) http.Response {
 	parts := rest.split('/')
 	if parts.len == 2 && parts[0] != '' && parts[1] == 'services' {
 		return s.create_service(req, parts[0], user)
+	}
+	if parts.len == 2 && parts[0] != '' && parts[1] == 'settings' {
+		return s.save_settings(req, parts[0], user)
+	}
+	if parts.len == 2 && parts[0] != '' && parts[1] == 'start' {
+		return s.app_action(parts[0], .deploy, user)
+	}
+	if parts.len == 2 && parts[0] != '' && parts[1] == 'stop' {
+		return s.app_action(parts[0], .stop, user)
+	}
+	if parts.len == 2 && parts[0] != '' && parts[1] == 'restart' {
+		return s.app_action(parts[0], .restart, user)
 	}
 	if parts.len == 4 && parts[0] != '' && parts[1] == 'services' && parts[2] != ''
 		&& parts[3] == 'deploy' {

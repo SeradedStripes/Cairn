@@ -149,6 +149,14 @@ if [ "$app_uid" = "$app_location" ] || [ "$app_uid" = '' ]; then
 	exit 1
 fi
 
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
+	-X POST "${web_addr}/apps/${app_uid}/settings" \
+	--data-urlencode 'name=ci-smoke' \
+	--data-urlencode "compose=${app_compose}" \
+	--data-urlencode 'rolling_web=1' \
+	--data-urlencode 'http_host_web=cairn-ci.local' \
+	--data-urlencode 'http_port_web=80'
+
 app_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/apps/${app_uid}")
 if ! printf '%s' "$app_page" | grep -q '<td>yes</td>'; then
 	echo 'cairn integration: detected service was not created with rolling release on' >&2
