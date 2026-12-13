@@ -180,6 +180,16 @@ fn test_inspect_state_reads_health_and_healthcheck_config() {
 		assert err.str().contains('no IPv4 address')
 		''
 	} == ''
+	by_subnet := ReadyState{
+		network_ips: {
+			'unknown-eth0': '10.89.1.2'
+			'unknown-eth1': '10.4.0.9'
+		}
+	}
+	assert by_subnet.proxy_ip_in_subnets(['10.4.0.0/24'], 'cairn-traefik', 'candidate')! == '10.4.0.9'
+	assert ip_in_subnet('10.4.0.9', '10.4.0.0/24')
+	assert !ip_in_subnet('10.89.1.2', '10.4.0.0/24')
+	assert !ip_in_subnet('10.4.0.9', 'bad-cidr')
 }
 
 fn test_rolling_deploy_removes_candidate_when_healthcheck_fails() {

@@ -269,6 +269,7 @@ fn (c Client) wait_ready(name string) !string {
 	deadline := time.now().add(ready_timeout_seconds * time.second)
 	health_deadline := time.now().add(health_status_grace_seconds * time.second)
 	network_id := c.network_id(c.proxy_network)
+	subnets := c.network_subnets(c.proxy_network)
 	mut last := 'container not found'
 	for {
 		result := shell.run(.nerdctl_inspect, [c.nerdctl_bin, c.socket, name])!
@@ -288,9 +289,12 @@ fn (c Client) wait_ready(name string) !string {
 						!state.expects_health || time.now() >= health_deadline
 					}
 					if eligible {
-						ip := state.proxy_ip_matching(c.proxy_network, network_id, name) or {
-							last = '${err} (networks: ${state.network_ips.keys().join(',')})'
-							''
+						mut ip := state.proxy_ip_matching(c.proxy_network, network_id, name) or { '' }
+						if ip == '' {
+							ip = state.proxy_ip_in_subnets(subnets, c.proxy_network, name) or {
+								last = '${err} (networks: ${state.network_ips.keys().join(',')})'
+								''
+							}
 						}
 						if ip != '' {
 							return ip
@@ -335,6 +339,42 @@ fn (c Client) network_id(name string) string {
 	return (target.as_map()['Id'] or { json2.Any('') }).str()
 }
 
+// network_subnets lists the IPv4 subnets of a network on a best-effort basis.
+// It lets readiness matching work when inspect output uses placeholder
+// network keys such as unknown-eth0 instead of names or IDs.
+fn (c Client) network_subnets(name string) []string {
+	result := shell.run(.nerdctl_network_inspect, [c.nerdctl_bin, c.socket, name]) or {
+		return []
+	}
+	if result.exit_code != 0 {
+		return []
+	}
+	document := json2.decode[json2.Any](result.stdout, json2.DecoderOptions{}) or {
+		return []
+	}
+	return collect_subnets(document, [])
+}
+
+fn collect_subnets(value json2.Any, found []string) []string {
+	mut result := found.clone()
+	if value is map[string]json2.Any {
+		for key, item in value {
+			if key == 'Subnet' && item is string && item != '' {
+				result << item
+			} else {
+				result = collect_subnets(item, result)
+			}
+		}
+		return result
+	}
+	if value is []json2.Any {
+		for item in value {
+			result = collect_subnets(item, result)
+		}
+	}
+	return result
+}
+
 fn (c Client) ensure_network(name string, create bool) !bool {
 	result := shell.run(.nerdctl_network_inspect, [c.nerdctl_bin, c.socket, name])!
 	if result.exit_code == 0 {
@@ -375,6 +415,55 @@ fn (s ReadyState) proxy_ip_matching(network string, network_id string, name stri
 		}
 	}
 	return s.proxy_ip_by_name(network, name)
+}
+
+fn (s ReadyState) proxy_ip_in_subnets(subnets []string, network string, name string) !string {
+	for _, ip in s.network_ips {
+		for subnet in subnets {
+			if ip_in_subnet(ip, subnet) {
+				return ip
+			}
+		}
+	}
+	return error('container ${name} has no IPv4 address on network ${network}')
+}
+
+fn ip_in_subnet(ip string, cidr string) bool {
+	parts := cidr.split('/')
+	if parts.len != 2 {
+		return false
+	}
+	prefix_text := parts[1].trim_space()
+	prefix := prefix_text.int()
+	if prefix_text != prefix.str() || prefix < 0 || prefix > 32 {
+		return false
+	}
+	address := parse_ipv4(ip)
+	network := parse_ipv4(parts[0].trim_space())
+	if address == 0 || network == 0 {
+		return false
+	}
+	if prefix == 0 {
+		return true
+	}
+	mask := u32(0xffffffff) << u32(32 - prefix)
+	return address & mask == network & mask
+}
+
+fn parse_ipv4(value string) u32 {
+	parts := value.trim_space().split('.')
+	if parts.len != 4 {
+		return 0
+	}
+	mut result := u32(0)
+	for part in parts {
+		number := part.int()
+		if part != number.str() || number < 0 || number > 255 {
+			return 0
+		}
+		result = (result << 8) | u32(number)
+	}
+	return result
 }
 
 fn (s ReadyState) proxy_ip_by_name(network string, name string) !string {
