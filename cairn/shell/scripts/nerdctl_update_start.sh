@@ -13,6 +13,7 @@ shift 8
 target_image=$1
 pull_policy=$2
 compose_env=$3
+traefik_image=$4
 
 host_path() {
 	key=$1
@@ -62,6 +63,7 @@ exec "$nerdctl" --address "$socket" run --detach \
 	--volume "${cni_conf_dir}:/etc/cni/net.d" \
 	--volume "${cni_data_dir}:/var/lib/cni" \
 	--env "CAIRN_UPDATE_IMAGE=${target_image}" \
+	--env "CAIRN_TRAEFIK_IMAGE=${traefik_image}" \
 	--env "CAIRN_UPDATE_PULL_POLICY=${pull_policy}" \
 	--entrypoint /bin/sh \
 	"$image" /usr/local/bin/cairn-update-helper "$action" "$data_dir/server-update.state" \

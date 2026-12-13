@@ -63,6 +63,19 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect Traefik image changes
+        id: traefik-changes
+        run: |
+          previous=$(git tag --sort=-v:refname | grep -v "^${GITHUB_REF_NAME}$" | head -n 1 || true)
+          if [ -z "$previous" ] || ! git diff --quiet "$previous" "$GITHUB_SHA" -- docker/traefik; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "cairn-traefik changed since ${previous:-the first tag}, publishing"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "cairn-traefik unchanged since ${previous}, skipping publish"
+          fi
       - name: Download Cairn binary
         uses: actions/download-artifact@v4
         with:
@@ -95,6 +108,7 @@ jobs:
           tags: ${{ steps.cairn-meta.outputs.tags }}
           labels: ${{ steps.cairn-meta.outputs.labels }}
       - name: Traefik image metadata
+        if: steps.traefik-changes.outputs.publish == 'true'
         id: traefik-meta
         uses: docker/metadata-action@v5
         with:
@@ -103,6 +117,7 @@ jobs:
             type=ref,event=tag
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
       - name: Build Traefik OCI image
+        if: steps.traefik-changes.outputs.publish == 'true'
         uses: docker/build-push-action@v6
         with:
           context: docker/traefik

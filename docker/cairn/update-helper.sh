@@ -11,6 +11,7 @@ socket=${CAIRN_UPDATE_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
 compose_file=${CAIRN_UPDATE_COMPOSE_FILE:-/etc/cairn/compose.yaml}
 compose_env=${CAIRN_UPDATE_COMPOSE_ENV:-/etc/cairn/compose.env}
 latest_image=${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
+traefik_target_image=${CAIRN_TRAEFIK_IMAGE:-ghcr.io/seradedstripes/cairn-traefik:latest}
 pull_policy=${CAIRN_UPDATE_PULL_POLICY:-always}
 
 load_compose_env() {
@@ -37,13 +38,14 @@ flatten_error() {
 	printf '%s' "$1" | tr '\n' ' ' | cut -c 1-240
 }
 
-persist_image() {
-	image=$1
+persist_setting() {
+	key=$1
+	value=$2
 	tmp_file="${state_file}.compose-env-${job_id}"
-	awk -v image="$image" '
-		/^CAIRN_IMAGE=/ { print "CAIRN_IMAGE=" image; updated = 1; next }
+	awk -v key="$key" -v value="$value" '
+		index($0, key "=") == 1 { print key "=" value; updated = 1; next }
 		{ print }
-		END { if (!updated) print "CAIRN_IMAGE=" image }
+		END { if (!updated) print key "=" value }
 	' "$compose_env" > "$tmp_file"
 	cat "$tmp_file" > "$compose_env"
 	rm -f "$tmp_file"
@@ -81,10 +83,47 @@ rollback_update() {
 		exit 1
 	fi
 	if wait_for_web 60; then
-		persist_image "$rollback_image"
+		persist_setting CAIRN_IMAGE "$rollback_image"
 		write_state failed "$latest_version" 'Update failed. The previous Cairn image was restored.'
 	else
 		write_state failed "$latest_version" 'Update and rollback failed. Check nerdctl logs.'
+	fi
+	exit 1
+}
+
+wait_for_traefik() {
+	wait_attempts=$1
+	wait_attempt=0
+	while [ "$wait_attempt" -lt "$wait_attempts" ]; do
+		container_status=$("$nerdctl" --address "$socket" inspect \
+			--format '{{.State.Status}}' cairn-traefik 2>/dev/null || true)
+		if [ "$container_status" = running ]; then
+			return 0
+		fi
+		wait_attempt=$((wait_attempt + 1))
+		sleep 1
+	done
+	return 1
+}
+
+rollback_traefik_update() {
+	reason=$1
+	echo "cairn update failed: ${reason}. Restoring the previous Traefik image." >&2
+	if rollback_output=$(TRAEFIK_IMAGE="$traefik_rollback_image" "$nerdctl" --address "$socket" compose \
+		--project-name cairn -f "$compose_file" up \
+		--detach --force-recreate --pull never traefik 2>&1); then
+		:
+	else
+		printf '%s\n' "$rollback_output" >&2
+		message=$(flatten_error "$rollback_output")
+		write_state failed "$latest_version" "Cairn updated, but the Traefik rollback could not start: ${message}"
+		exit 1
+	fi
+	if wait_for_traefik 60; then
+		persist_setting TRAEFIK_IMAGE "$previous_traefik_image"
+		write_state failed "$latest_version" 'Cairn updated, but the Traefik update failed. The previous Traefik image was restored.'
+	else
+		write_state failed "$latest_version" 'Cairn updated, but Traefik update and rollback failed. Check nerdctl logs.'
 	fi
 	exit 1
 }
@@ -122,11 +161,21 @@ current_image_id=$("$nerdctl" --address "$socket" inspect --format '{{.Image}}' 
 	write_state failed '' 'Could not inspect the running Cairn image.'
 	exit 1
 }
+current_traefik_image_id=$("$nerdctl" --address "$socket" inspect \
+	--format '{{.Image}}' cairn-traefik 2>/dev/null || true)
+previous_traefik_image=${TRAEFIK_IMAGE:-$traefik_target_image}
+if [ "$pull_policy" = never ] && [ -n "${TRAEFIK_IMAGE:-}" ]; then
+	traefik_target_image=$TRAEFIK_IMAGE
+fi
 case "$pull_policy" in
 	always)
 		CAIRN_IMAGE="$latest_image" "$nerdctl" --address "$socket" compose \
 			--project-name cairn -f "$compose_file" pull cairn || {
 			write_state failed '' 'Could not pull the latest Cairn image.'
+			exit 1
+		}
+		"$nerdctl" --address "$socket" pull "$traefik_target_image" || {
+			write_state failed '' 'Could not pull the latest Traefik image.'
 			exit 1
 		}
 		;;
@@ -142,14 +191,27 @@ latest_image_id=$("$nerdctl" --address "$socket" image inspect --format '{{.Id}}
 	exit 1
 }
 latest_version=$(image_version "$latest_image")
+latest_traefik_image_id=$("$nerdctl" --address "$socket" image inspect \
+	--format '{{.Id}}' "$traefik_target_image" 2>/dev/null || true)
+traefik_changed=false
+traefik_version=latest
+if [ -n "$current_traefik_image_id" ] && [ -n "$latest_traefik_image_id" ] \
+	&& [ "$current_traefik_image_id" != "$latest_traefik_image_id" ]; then
+	traefik_changed=true
+	traefik_version=$(image_version "$traefik_target_image")
+fi
 
-if [ "$current_image_id" = "$latest_image_id" ]; then
+if [ "$current_image_id" = "$latest_image_id" ] && [ "$traefik_changed" = false ]; then
 	write_state up_to_date "$latest_version" 'Cairn is already using the latest image.'
 	exit 0
 fi
 
 if [ "$action" = check ]; then
-	write_state available "$latest_version" 'A newer Cairn image is available.'
+	if [ "$current_image_id" != "$latest_image_id" ]; then
+		write_state available "$latest_version" 'A newer Cairn image is available.'
+	else
+		write_state available "$traefik_version" 'A newer Traefik image is available.'
+	fi
 	exit 0
 fi
 
@@ -158,7 +220,17 @@ rollback_image="cairn-rollback:${job_id}"
 	write_state failed "$latest_version" 'Could not preserve the previous Cairn image for rollback.'
 	exit 1
 }
-write_state updating "$latest_version" 'Updating Cairn and its bundled database. Traefik and application containers will remain running.'
+traefik_rollback_image=''
+if [ "$traefik_changed" = true ]; then
+	traefik_rollback_image="cairn-traefik-rollback:${job_id}"
+	"$nerdctl" --address "$socket" tag "$current_traefik_image_id" "$traefik_rollback_image" || {
+		write_state failed "$latest_version" 'Could not preserve the previous Traefik image for rollback.'
+		exit 1
+	}
+	write_state updating "$latest_version" 'Updating Cairn and Traefik. Application containers will remain running.'
+else
+	write_state updating "$latest_version" 'Updating Cairn and its bundled database. Traefik and application containers will remain running.'
+fi
 
 if update_output=$(CAIRN_IMAGE="$latest_image" "$nerdctl" --address "$socket" compose \
 	--project-name cairn -f "$compose_file" up \
@@ -173,6 +245,24 @@ if ! wait_for_web 120; then
 	rollback_update 'the new Cairn container did not become ready'
 fi
 
-persist_image "$latest_image"
-write_state updated "$latest_version" 'Cairn updated successfully.'
+persist_setting CAIRN_IMAGE "$latest_image"
+
+if [ "$traefik_changed" = true ]; then
+	if traefik_output=$(TRAEFIK_IMAGE="$traefik_target_image" "$nerdctl" --address "$socket" compose \
+		--project-name cairn -f "$compose_file" up \
+		--detach --force-recreate --pull never traefik 2>&1); then
+		:
+	else
+		printf '%s\n' "$traefik_output" >&2
+		rollback_traefik_update "the Traefik service could not be recreated: $(flatten_error "$traefik_output")"
+	fi
+	if ! wait_for_traefik 60; then
+		rollback_traefik_update 'the new Traefik container did not become ready'
+	fi
+	persist_setting TRAEFIK_IMAGE "$traefik_target_image"
+	write_state updated "$latest_version" 'Cairn updated successfully. Traefik was also updated.'
+	"$nerdctl" --address "$socket" image rm "$traefik_rollback_image" >/dev/null 2>&1 || true
+else
+	write_state updated "$latest_version" 'Cairn updated successfully.'
+fi
 "$nerdctl" --address "$socket" image rm "$rollback_image" >/dev/null 2>&1 || true

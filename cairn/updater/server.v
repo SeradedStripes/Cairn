@@ -22,6 +22,7 @@ pub:
 	running_version string
 	web_port        string
 	update_image    string
+	traefik_image   string
 	pull_policy     string
 }
 
@@ -31,9 +32,10 @@ pub fn new_server_update_manager(nerdctl_bin string, socket string, data_dir str
 		socket:          socket
 		data_dir:        data_dir
 		current_version: cairn_version
-		running_version: detect_running_image(nerdctl_bin, socket, cairn_version).version
+		running_version: detect_running_image(nerdctl_bin, socket, 'cairn', cairn_version).version
 		web_port:        web_port
 		update_image:    env_or('CAIRN_UPDATE_IMAGE', 'ghcr.io/seradedstripes/cairn:latest')
+		traefik_image:   env_or('CAIRN_TRAEFIK_IMAGE', 'ghcr.io/seradedstripes/cairn-traefik:latest')
 		pull_policy:     env_or('CAIRN_UPDATE_PULL_POLICY', 'always')
 	}
 }
@@ -66,8 +68,9 @@ pub fn (m ServerUpdateManager) status() ServerUpdateStatus {
 pub fn (m ServerUpdateManager) start_check() ! {
 	if m.uses_registry_metadata() {
 		running := m.running_image()
+		running_traefik := m.running_traefik_image()
 		m.write_state('checking', running, '', 'Checking the latest published Cairn image.')!
-		spawn m.check_registry_metadata(running)
+		spawn m.check_registry_metadata(running, running_traefik)
 		return
 	}
 	m.start('check')!
@@ -105,6 +108,7 @@ fn (m ServerUpdateManager) start(action string) ! {
 		m.update_image,
 		m.pull_policy,
 		'/etc/cairn/compose.env',
+		m.traefik_image,
 	])!
 	if started.exit_code != 0 {
 		return error('could not start the Cairn update helper: ${started.stderr.trim_space()}')
@@ -125,16 +129,20 @@ struct RunningImage {
 
 fn (m ServerUpdateManager) running_image() RunningImage {
 	fallback := if m.current_version == '' { cairn_version } else { m.current_version }
-	return detect_running_image(m.nerdctl_bin, m.socket, fallback)
+	return detect_running_image(m.nerdctl_bin, m.socket, 'cairn', fallback)
 }
 
-fn detect_running_image(nerdctl_bin string, socket string, fallback string) RunningImage {
+fn (m ServerUpdateManager) running_traefik_image() RunningImage {
+	return detect_running_image(m.nerdctl_bin, m.socket, 'cairn-traefik', '')
+}
+
+fn detect_running_image(nerdctl_bin string, socket string, container_name string, fallback string) RunningImage {
 	if nerdctl_bin == '' || socket == '' {
 		return RunningImage{
 			version: fallback
 		}
 	}
-	result := shell.run(.nerdctl_inspect, [nerdctl_bin, socket, 'cairn']) or {
+	result := shell.run(.nerdctl_inspect, [nerdctl_bin, socket, container_name]) or {
 		return RunningImage{
 			version: fallback
 		}
@@ -170,7 +178,22 @@ fn (m ServerUpdateManager) uses_registry_metadata() bool {
 	return reference.remote
 }
 
-fn (m ServerUpdateManager) check_registry_metadata(running RunningImage) {
+fn (m ServerUpdateManager) traefik_remote() bool {
+	reference := parse_image_reference(m.traefik_image) or { return false }
+	return reference.remote
+}
+
+fn image_up_to_date(remote RegistryImage, running RunningImage) bool {
+	if remote.config_digest != '' && running.digest != '' && remote.config_digest == running.digest {
+		return true
+	}
+	if remote.digest != '' && remote.digest == running.digest {
+		return true
+	}
+	return remote.version != '' && running.version != '' && remote.version == running.version
+}
+
+fn (m ServerUpdateManager) check_registry_metadata(running RunningImage, running_traefik RunningImage) {
 	os_name, arch := host_platform()
 	remote := registry_image(m.update_image, os_name, arch) or {
 		message := flatten_message('Update check failed: ${err}')
@@ -178,17 +201,39 @@ fn (m ServerUpdateManager) check_registry_metadata(running RunningImage) {
 		eprintln('cairn server: update check failed: ${err}')
 		return
 	}
-	up_to_date := (remote.digest != '' && remote.digest == running.digest)
-		|| (remote.version != '' && remote.version == running.version)
-	if up_to_date {
+	cairn_up_to_date := image_up_to_date(remote, running)
+	mut traefik_up_to_date := true
+	mut traefik_remote_image := RegistryImage{}
+	if m.traefik_remote() {
+		traefik_remote_image = registry_image(m.traefik_image, os_name, arch) or {
+			message := flatten_message('Update check failed: ${err}')
+			m.write_state('failed', running, '', message) or {}
+			eprintln('cairn server: Traefik update check failed: ${err}')
+			return
+		}
+		traefik_up_to_date = running_traefik.digest == '' || image_up_to_date(traefik_remote_image,
+			running_traefik)
+	}
+	if cairn_up_to_date && traefik_up_to_date {
 		m.write_state('up_to_date', running, running.version,
 			'Cairn is already using the latest image.') or {
 			eprintln('cairn server: could not record the update check: ${err}')
 		}
 		return
 	}
-	version := if remote.version == '' { 'latest' } else { remote.version }
-	m.write_state('available', running, version, 'A newer Cairn image is available.') or {
+	if !cairn_up_to_date {
+		version := if remote.version == '' { 'latest' } else { remote.version }
+		m.write_state('available', running, version, 'A newer Cairn image is available.') or {
+			eprintln('cairn server: could not record the update check: ${err}')
+		}
+		return
+	}
+	version := if traefik_remote_image.version == '' {
+		'latest'
+	} else {
+		traefik_remote_image.version
+	}
+	m.write_state('available', running, version, 'A newer Traefik image is available.') or {
 		eprintln('cairn server: could not record the update check: ${err}')
 	}
 }

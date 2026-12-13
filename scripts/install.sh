@@ -42,7 +42,7 @@ cairn_update_pull_policy=${CAIRN_UPDATE_PULL_POLICY:-always}
 cairn_traefik_http_port=${TRAEFIK_HTTP_PORT:-80}
 cairn_traefik_https_port=${TRAEFIK_HTTPS_PORT:-443}
 cairn_image=${CAIRN_IMAGE:-ghcr.io/seradedstripes/cairn:${cairn_version}}
-traefik_image=${TRAEFIK_IMAGE:-ghcr.io/seradedstripes/cairn-traefik:${cairn_version}}
+traefik_image=${TRAEFIK_IMAGE:-ghcr.io/seradedstripes/cairn-traefik:latest}
 case "$cairn_pull_policy" in
 	always | missing | never) ;;
 	*)

@@ -49,13 +49,16 @@ The release tag script updates both `cairn/v.mod` and `updater.cairn_version` in
 
 ## Container updater
 
-The Server page checks the public GHCR `latest` image against the image currently running as Cairn.
+The Server page checks the public GHCR `latest` images against the images currently running as Cairn and Traefik.
 The check reads the registry image index, platform manifest, and image config without pulling image layers.
-The full image is pulled only when an update runs.
-When `CAIRN_UPDATE_PULL_POLICY` is `never` or the image reference is local, the check compares locally stored image IDs instead.
+The full images are pulled only when an update runs.
+When `CAIRN_UPDATE_PULL_POLICY` is `never` or an image reference is local, the check compares locally stored image IDs instead.
 The update operation runs in a detached helper container so the updater remains alive while Cairn is recreated.
 The helper uses the host nerdctl binary mounted at its original path and the host containerd socket.
-It recreates only the Cairn Compose service and does not touch Traefik or application containers.
-The helper waits for the new Cairn web endpoint to respond and restores the previous image if it does not become ready.
+It recreates the Cairn Compose service and then the Traefik service only when the Traefik image digest changed.
+Application containers are not touched.
+The helper waits for the new Cairn web endpoint to respond and restores the previous Cairn image if it does not become ready.
+If the Traefik recreate fails, it restores the previous Traefik image.
+The Traefik image reference defaults to `ghcr.io/seradedstripes/cairn-traefik:latest` and can be set with `CAIRN_TRAEFIK_IMAGE`.
 The installer saves the Compose file and its environment under `/etc/cairn` so updates do not depend on the source checkout.
 Existing installations must run the matching installer once to save these files before using container updates.

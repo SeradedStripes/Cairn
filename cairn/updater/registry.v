@@ -20,8 +20,9 @@ struct ImageReference {
 }
 
 struct RegistryImage {
-	digest  string
-	version string
+	digest        string
+	config_digest string
+	version       string
 }
 
 struct RegistryAuth {
@@ -150,8 +151,9 @@ fn registry_image_at(base string, reference ImageReference, os_name string, arch
 		return error('registry image config request failed with HTTP ${config_response.status_code}')
 	}
 	return RegistryImage{
-		digest:  digest
-		version: image_config_version(config_response.body)
+		digest:        digest
+		config_digest: config_digest
+		version:       image_config_version(config_response.body)
 	}
 }
 

@@ -49,6 +49,7 @@ fn test_update_start_runs_helper_with_explicit_host_mounts() {
 		'ghcr.io/seradedstripes/cairn:latest',
 		'always',
 		compose_env,
+		'ghcr.io/seradedstripes/cairn-traefik:latest',
 	])!
 	assert result.exit_code == 0
 	log := os.read_file(log_path)!
@@ -56,6 +57,7 @@ fn test_update_start_runs_helper_with_explicit_host_mounts() {
 	assert log.contains('--volume /tmp/cairn-data:/var/lib/cairn')
 	assert log.contains('--volume /usr/bin/nerdctl:/usr/bin/nerdctl:ro')
 	assert log.contains('--env CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:latest')
+	assert log.contains('--env CAIRN_TRAEFIK_IMAGE=ghcr.io/seradedstripes/cairn-traefik:latest')
 	assert log.contains('--entrypoint /bin/sh')
 	assert log.contains('/usr/local/bin/cairn-update-helper')
 	assert log.contains('ghcr.io/seradedstripes/cairn:v0.0.1 /usr/local/bin/cairn-update-helper check /var/lib/cairn/server-update.state v0.0.1 8080 12345')

@@ -26,6 +26,12 @@ set -eu
 args=$*
 printf '%s | %s\n' "${CAIRN_IMAGE:-}" "$args" >> "$FAKE_NERDCTL_LOG"
 case "$args" in
+	*'inspect --format {{.Image}} cairn-traefik'*)
+		printf 'sha256:traefik-old\n'
+		;;
+	*'inspect --format {{.State.Status}} cairn-traefik'*)
+		printf 'running\n'
+		;;
 	*'inspect --format {{.Image}} cairn'*)
 		printf 'sha256:old\n'
 		;;
@@ -38,10 +44,14 @@ case "$args" in
 	*'image inspect --format {{index .Config.Labels "org.opencontainers.image.version"}} '*)
 		printf 'v0.0.2\n'
 		;;
+	*' pull '*)
+		;;
 	*' pull cairn'*)
 		;;
 	*' compose '*up*)
 		printf '%s' "$CAIRN_IMAGE" > "$FAKE_CURRENT_IMAGE"
+		;;
+	*'tag sha256:traefik-old '*)
 		;;
 	*'tag sha256:old '*)
 		;;
@@ -93,10 +103,9 @@ test "$(sed -n '3p' "${tmp_dir}/data/check.state")" = v0.0.2
 test "$(sed -n '1p' "${tmp_dir}/data/update.state")" = updated
 grep -q '^CAIRN_IMAGE=ghcr.io/seradedstripes/cairn:latest$' "${tmp_dir}/etc/cairn/compose.env"
 grep -q 'force-recreate.*cairn' "$FAKE_NERDCTL_LOG"
-if grep -q 'compose .* up .*traefik' "$FAKE_NERDCTL_LOG"; then
-	echo 'Cairn update helper unexpectedly targeted Traefik' >&2
-	exit 1
-fi
+grep -q 'force-recreate.*traefik' "$FAKE_NERDCTL_LOG"
+grep -q '^TRAEFIK_IMAGE=ghcr.io/seradedstripes/cairn-traefik:latest$' "${tmp_dir}/etc/cairn/compose.env"
+grep -q 'Traefik was also updated' "${tmp_dir}/data/update.state"
 if grep -q 'compose .*no-deps' "$FAKE_NERDCTL_LOG"; then
 	echo 'Cairn update helper used an unsupported Compose flag' >&2
 	exit 1
@@ -108,10 +117,15 @@ fi
 
 export CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:v0.0.3
 export FAIL_NEW_IMAGE=1
+: > "$FAKE_NERDCTL_LOG"
 "${tmp_dir}/update-helper.sh" update "${tmp_dir}/data/rollback.state" v0.0.2 8080 rollback1 \
 	>"${tmp_dir}/rollback.stdout" 2>"${tmp_dir}/rollback.stderr" || true
 test "$(sed -n '1p' "${tmp_dir}/data/rollback.state")" = failed
 grep -q 'previous Cairn image was restored' "${tmp_dir}/data/rollback.state"
 grep -q '^CAIRN_IMAGE=cairn-rollback:rollback1$' "${tmp_dir}/etc/cairn/compose.env"
+if grep -q 'force-recreate.*traefik' "$FAKE_NERDCTL_LOG"; then
+	echo 'Cairn update helper targeted Traefik during a Cairn rollback' >&2
+	exit 1
+fi
 
 echo 'Cairn update helper tests passed.'

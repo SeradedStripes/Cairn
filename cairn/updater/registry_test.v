@@ -106,5 +106,6 @@ fn test_registry_image_reads_metadata_with_bearer_auth() {
 	reference := parse_image_reference('registry.test/team/app:latest')!
 	image := registry_image_at('http://${server.addr}', reference, 'linux', 'amd64')!
 	assert image.digest == 'sha256:platform-amd64'
+	assert image.config_digest == 'sha256:config'
 	assert image.version == 'v0.0.9'
 }
