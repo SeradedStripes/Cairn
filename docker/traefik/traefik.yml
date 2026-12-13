@@ -3,6 +3,16 @@ entryPoints:
   web:
     address: ":80"
     reusePort: true
+    http:
+      aliasHeadersStrategy: delete
+      encodedCharacters:
+        allowEncodedSlash: true
+        allowEncodedNullCharacter: false
+        allowEncodedBackSlash: false
+        allowEncodedPercent: true
+        allowEncodedSemicolon: false
+        allowEncodedHash: false
+        allowEncodedQuestionMark: false
     transport:
       lifeCycle:
         requestAcceptGraceTimeout: 10s
@@ -10,6 +20,16 @@ entryPoints:
   websecure:
     address: ":443"
     reusePort: true
+    http:
+      aliasHeadersStrategy: delete
+      encodedCharacters:
+        allowEncodedSlash: true
+        allowEncodedNullCharacter: false
+        allowEncodedBackSlash: false
+        allowEncodedPercent: true
+        allowEncodedSemicolon: false
+        allowEncodedHash: false
+        allowEncodedQuestionMark: false
     transport:
       lifeCycle:
         requestAcceptGraceTimeout: 10s

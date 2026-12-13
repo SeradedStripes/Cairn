@@ -183,6 +183,9 @@ fn apply_entrypoint_defaults(mut entrypoints map[string]yaml.Any) !bool {
 			config['reusePort'] = yaml.Any(true)
 			changed = true
 		}
+		if apply_entrypoint_http_defaults(mut config)! {
+			changed = true
+		}
 		mut transport_raw := config['transport'] or { yaml.null }
 		mut transport := map[string]yaml.Any{}
 		if transport_raw !is yaml.Null {
@@ -208,6 +211,43 @@ fn apply_entrypoint_defaults(mut entrypoints map[string]yaml.Any) !bool {
 		config['transport'] = yaml.Any(transport)
 		entrypoints[name] = yaml.Any(config)
 	}
+	return changed
+}
+
+// apply_entrypoint_http_defaults hardens header handling on one entrypoint.
+fn apply_entrypoint_http_defaults(mut config map[string]yaml.Any) !bool {
+	mut changed := false
+	mut http_raw := config['http'] or { yaml.null }
+	mut http_cfg := map[string]yaml.Any{}
+	if http_raw !is yaml.Null {
+		http_cfg = object(http_raw, 'Traefik entrypoint http')!.clone()
+	}
+	if scalar(http_cfg['aliasHeadersStrategy'] or { yaml.null }) != 'delete' {
+		http_cfg['aliasHeadersStrategy'] = yaml.Any('delete')
+		changed = true
+	}
+	desired_encoded := {
+		'allowEncodedSlash':         true
+		'allowEncodedNullCharacter': false
+		'allowEncodedBackSlash':     false
+		'allowEncodedPercent':       true
+		'allowEncodedSemicolon':     false
+		'allowEncodedHash':          false
+		'allowEncodedQuestionMark':  false
+	}
+	mut encoded_raw := http_cfg['encodedCharacters'] or { yaml.null }
+	mut encoded := map[string]yaml.Any{}
+	if encoded_raw !is yaml.Null {
+		encoded = object(encoded_raw, 'Traefik entrypoint encodedCharacters')!.clone()
+	}
+	for key, want in desired_encoded {
+		if scalar(encoded[key] or { yaml.null }) != want.str() {
+			encoded[key] = yaml.Any(want)
+			changed = true
+		}
+	}
+	http_cfg['encodedCharacters'] = yaml.Any(encoded)
+	config['http'] = yaml.Any(http_cfg)
 	return changed
 }
 

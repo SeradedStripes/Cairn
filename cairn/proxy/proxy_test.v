@@ -243,6 +243,9 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 	doc := yaml.parse_text(os.read_file(static_path)!)!
 	assert doc.value('entryPoints.web.address').string() == ':80'
 	assert doc.value('entryPoints.web.reusePort').string() == 'true'
+	assert doc.value('entryPoints.web.http.aliasHeadersStrategy').string() == 'delete'
+	assert doc.value('entryPoints.web.http.encodedCharacters.allowEncodedNullCharacter').string() == 'false'
+	assert doc.value('entryPoints.web.http.encodedCharacters.allowEncodedSlash').string() == 'true'
 	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'
 	assert doc.value('entryPoints.web.transport.lifeCycle.requestAcceptGraceTimeout').string() == '10s'
 	assert doc.value('entryPoints.dns-tcp.address').string() == ':5353'
@@ -299,6 +302,9 @@ fn test_sync_entrypoints_applies_defaults_without_routes() {
 	assert os.exists(ports_path)
 	doc := yaml.parse_text(os.read_file(static_path)!)!
 	assert doc.value('entryPoints.web.reusePort').string() == 'true'
+	assert doc.value('entryPoints.web.http.aliasHeadersStrategy').string() == 'delete'
+	assert doc.value('entryPoints.web.http.encodedCharacters.allowEncodedNullCharacter').string() == 'false'
+	assert doc.value('entryPoints.web.http.encodedCharacters.allowEncodedSlash').string() == 'true'
 	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'
 
 	again := sync_entrypoints(static_path, ports_path, []db.Service{}, '', [])!
