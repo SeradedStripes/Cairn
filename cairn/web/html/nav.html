@@ -1,14 +1,14 @@
 <nav class="sidebar-nav" aria-label="Primary navigation">
-	<a href="/" {{apps_active}}>
+	<a href="/" {{apps_active}} aria-label="Apps">
 		<span class="nav-icon" aria-hidden="true">▦</span>
-		<span>Apps</span>
+		<span class="nav-label">Apps</span>
 	</a>
-	<a href="/deployments" {{deployments_active}}>
+	<a href="/deployments" {{deployments_active}} aria-label="Deployments">
 		<span class="nav-icon" aria-hidden="true">◷</span>
-		<span>Deployments</span>
+		<span class="nav-label">Deployments</span>
 	</a>
-	<a href="/server" {{server_active}}>
+	<a href="/server" {{server_active}} aria-label="Server">
 		<span class="nav-icon" aria-hidden="true">⌘</span>
-		<span>Server</span>
+		<span class="nav-label">Server</span>
 	</a>
 </nav>

@@ -14,6 +14,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `assets.v`: embedded templates, stylesheet, scripts, rendering, and escaping.
 - `js/live.js`: client-side polling for elements marked with `data-live-url`.
 - `js/new_app.js`: client-side service detection and Compose link loading for the new app form.
+- `js/sidebar.js`: collapsible main and app sidebars with persisted icon-only state.
 
 ## Routes
 
@@ -45,6 +46,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `GET /style.css`: embedded stylesheet.
 - `GET /live.js`: embedded live-region polling script.
 - `GET /new-app.js`: embedded new app form script.
+- `GET /sidebar.js`: embedded sidebar collapse script.
 
 ## Live regions
 
@@ -74,7 +76,10 @@ Every app page uses a second sidebar with Overview, Environment, Flipper, Metric
 Only Overview, Environment, and Settings are implemented.
 The other entries render disabled until their pages exist.
 Start, Stop, and Restart act on the whole app and queue per-service deployment actions.
+Only usable actions render, on one line.
 Button availability follows each service's desired state and the server checks it again on submit.
+Both sidebars collapse to icon-only mode and remember the choice.
+On narrow screens both sidebars stay as icon-only sidebars instead of becoming top bars.
 Settings edits the app name, description, and Compose source.
 The Compose service names must still match the existing services when saving.
 Settings also edits each service's image through the Compose source plus its rolling toggle and routing fields.

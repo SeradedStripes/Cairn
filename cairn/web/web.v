@@ -100,6 +100,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/new-app.js' {
 					return new_app_script_response()
 				}
+				'/sidebar.js' {
+					return sidebar_script_response()
+				}
 				else {
 					if path.starts_with('/apps/') {
 						rest := path.all_after('/apps/')
@@ -220,7 +223,7 @@ fn (s Server) update_server() http.Response {
 
 fn is_public_path(path string) bool {
 	return path == '/login' || path == '/setup' || path == '/style.css' || path == '/live.js'
-		|| path == '/new-app.js'
+		|| path == '/new-app.js' || path == '/sidebar.js'
 }
 
 fn stylesheet_response() http.Response {
@@ -239,6 +242,13 @@ fn live_script_response() http.Response {
 
 fn new_app_script_response() http.Response {
 	mut resp := http.new_response(status: .ok, body: new_app_script)
+	resp.header.add(.content_type, 'text/javascript; charset=utf-8')
+	resp.header.add(.cache_control, 'no-cache')
+	return resp
+}
+
+fn sidebar_script_response() http.Response {
+	mut resp := http.new_response(status: .ok, body: sidebar_script)
 	resp.header.add(.content_type, 'text/javascript; charset=utf-8')
 	resp.header.add(.cache_control, 'no-cache')
 	return resp

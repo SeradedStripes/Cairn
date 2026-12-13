@@ -1,5 +1,7 @@
 :root {
 	color-scheme: dark;
+	--main-sidebar-width: 16rem;
+	--app-sidebar-width: 12rem;
 	--background: #0c1117;
 	--sidebar: #101820;
 	--surface: #151f29;
@@ -51,11 +53,67 @@ textarea:focus-visible {
 	z-index: 10;
 	inset: 0 auto 0 0;
 	display: flex;
-	width: 16rem;
+	width: var(--main-sidebar-width);
 	flex-direction: column;
 	padding: 1.35rem 1rem;
 	border-right: 1px solid var(--border);
 	background: var(--sidebar);
+	transition: width 150ms ease;
+}
+
+html.main-sidebar-collapsed {
+	--main-sidebar-width: 4.5rem;
+}
+
+.brand-row {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+}
+
+.sidebar-toggle {
+	display: grid;
+	width: 2rem;
+	height: 2rem;
+	flex: 0 0 auto;
+	place-items: center;
+	margin-left: auto;
+	padding: 0;
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--muted);
+	font-size: 1.1rem;
+	line-height: 1;
+}
+
+.sidebar-toggle:hover {
+	background: var(--surface-hover);
+	color: var(--text);
+}
+
+html.main-sidebar-collapsed .brand-row {
+	flex-direction: column;
+}
+
+html.main-sidebar-collapsed .brand-name,
+html.main-sidebar-collapsed .nav-label,
+html.main-sidebar-collapsed .profile-button-label,
+html.main-sidebar-collapsed .profile-chevron {
+	display: none;
+}
+
+html.main-sidebar-collapsed .sidebar-toggle {
+	margin-left: 0;
+}
+
+html.main-sidebar-collapsed .sidebar-nav a {
+	justify-content: center;
+	padding-inline: 0;
+}
+
+html.main-sidebar-collapsed .profile-button {
+	justify-content: center;
+	padding-inline: 0;
 }
 
 .brand {
@@ -245,8 +303,9 @@ textarea:focus-visible {
 
 .main-content {
 	min-height: 100vh;
-	margin-left: 16rem;
+	margin-left: var(--main-sidebar-width);
 	padding: 2.4rem clamp(1.25rem, 4vw, 4rem);
+	transition: margin-left 150ms ease;
 }
 
 .page-content {
@@ -550,9 +609,14 @@ pre {
 
 .app-dashboard {
 	display: grid;
-	grid-template-columns: 12rem minmax(0, 1fr);
+	grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr);
 	gap: 2rem;
 	align-items: start;
+	transition: grid-template-columns 150ms ease;
+}
+
+.app-dashboard.app-sidebar-collapsed {
+	--app-sidebar-width: 4rem;
 }
 
 .app-sidebar {
@@ -562,12 +626,42 @@ pre {
 	gap: 0.35rem;
 }
 
+.app-sidebar-toggle {
+	justify-self: end;
+	margin-bottom: 0.35rem;
+}
+
 .app-sidebar a,
 .app-sidebar .app-nav-disabled {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
 	padding: 0.55rem 0.75rem;
 	border-radius: 0.5rem;
 	color: var(--text);
 	text-decoration: none;
+}
+
+.app-nav-icon {
+	display: inline-grid;
+	width: 1.35rem;
+	flex: 0 0 auto;
+	place-items: center;
+	color: var(--accent);
+}
+
+.app-dashboard.app-sidebar-collapsed .app-nav-label {
+	display: none;
+}
+
+.app-dashboard.app-sidebar-collapsed .app-sidebar-toggle {
+	justify-self: center;
+}
+
+.app-dashboard.app-sidebar-collapsed .app-sidebar a,
+.app-dashboard.app-sidebar-collapsed .app-sidebar .app-nav-disabled {
+	justify-content: center;
+	padding-inline: 0.25rem;
 }
 
 .app-sidebar a:hover {
@@ -590,9 +684,14 @@ pre {
 
 .app-actions {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	gap: 0.6rem;
 	margin: 1rem 0;
+	overflow-x: auto;
+}
+
+.app-actions button {
+	white-space: nowrap;
 }
 
 .app-actions form {
@@ -618,55 +717,52 @@ button:disabled {
 
 @media (max-width: 760px) {
 	.sidebar {
-		position: relative;
-		width: 100%;
-		padding: 1rem;
-		border-right: 0;
-		border-bottom: 1px solid var(--border);
+		width: 4.5rem;
+		padding: 1rem 0.65rem;
+	}
+
+	.sidebar-toggle {
+		display: none;
+	}
+
+	.brand-row {
+		flex-direction: column;
+	}
+
+	.brand-name,
+	.nav-label,
+	.profile-button-label,
+	.profile-chevron {
+		display: none;
 	}
 
 	.sidebar-nav {
-		display: flex;
-		overflow-x: auto;
-		margin-top: 1rem;
+		margin-top: 1.5rem;
 	}
 
 	.sidebar-nav a {
-		white-space: nowrap;
+		justify-content: center;
+		padding-inline: 0;
 	}
 
-	.sidebar-footer {
-		margin-top: 0.75rem;
-		padding-top: 0.75rem;
+	.profile-button {
+		justify-content: center;
+		padding-inline: 0;
 	}
 
 	.profile-popover {
-		top: calc(100% + 0.5rem);
 		right: auto;
-		bottom: auto;
 		left: 0;
 		width: min(18rem, calc(100vw - 2rem));
 	}
 
 	.main-content {
 		min-height: 0;
-		margin-left: 0;
+		margin-left: 4.5rem;
 		padding: 1.4rem 1rem;
 	}
 
 	.app-dashboard {
-		grid-template-columns: 1fr;
 		gap: 1rem;
-	}
-
-	.app-sidebar {
-		position: static;
-		display: flex;
-		overflow-x: auto;
-	}
-
-	.app-sidebar a,
-	.app-sidebar .app-nav-disabled {
-		white-space: nowrap;
 	}
 }

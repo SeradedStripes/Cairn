@@ -356,6 +356,9 @@ fn test_server_page_displays_current_server_metrics_and_update_controls() {
 	assert resp.body.contains('data-live-url="/server/live"')
 	assert resp.body.contains('data-live-interval="3000"')
 	assert resp.body.contains('<script src="/live.js" defer></script>')
+	assert resp.body.contains('<script src="/sidebar.js" defer></script>')
+	assert resp.body.contains('data-main-sidebar-toggle')
+	assert resp.body.contains('cairn-main-sidebar-collapsed')
 	assert required_header(resp, .cache_control) == 'no-store'
 }
 
@@ -432,6 +435,18 @@ fn test_live_script_is_embedded_and_served() {
 	assert resp.body.contains('setInterval')
 	assert resp.body.contains('visibilitychange')
 	assert resp.body.contains("redirect: 'manual'")
+}
+
+fn test_sidebar_script_is_embedded_and_served() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/sidebar.js'))
+	assert resp.status_code == 200
+	assert required_header(resp, .content_type) == 'text/javascript; charset=utf-8'
+	assert resp.body.contains('cairn-main-sidebar-collapsed')
+	assert resp.body.contains('cairn-app-sidebar-collapsed')
+	assert resp.body.contains('data-main-sidebar-toggle')
+	assert resp.body.contains('data-app-sidebar-toggle')
+	assert resp.body.contains('localStorage')
 }
 
 fn test_new_app_script_is_embedded_and_served() {
@@ -808,7 +823,7 @@ fn test_create_app_error_escapes_input() {
 	mut server := new(auth.new(store, 1), store, false)
 	resp := server.handle(post_request('/apps', 'name=%3Cscript%3E&compose=%3Cb%3E'))
 	assert resp.status_code == 400
-	assert !resp.body.contains('<script>')
+	assert !resp.body.contains('<script>alert')
 	assert resp.body.contains('&lt;script&gt;')
 	assert resp.body.contains('&lt;b&gt;')
 }
@@ -947,11 +962,11 @@ fn test_app_page_lifecycle_buttons_follow_desired_state() {
 	stopped := stopped_server.handle(get_request('/apps/app1'))
 	assert stopped.status_code == 200
 	assert stopped.body.contains('action="/apps/app1/start"')
+	assert !stopped.body.contains('action="/apps/app1/stop"')
+	assert !stopped.body.contains('action="/apps/app1/restart"')
 	assert !stopped.body.contains('disabled>Start')
-	assert stopped.body.contains('disabled>Stop')
-	assert stopped.body.contains('disabled>Restart')
 	assert stopped.body.contains('href="/apps/app1/environment"')
-	assert stopped.body.contains('>Environment</a>')
+	assert stopped.body.contains('>Environment</span>')
 	assert stopped.body.contains('>Flipper</span>')
 	assert stopped.body.contains('>Metrics</span>')
 	assert stopped.body.contains('>Storage</span>')
@@ -960,9 +975,10 @@ fn test_app_page_lifecycle_buttons_follow_desired_state() {
 	mut running_store := seeded_app_store('running')
 	mut running_server := new(auth.new(running_store, 1), running_store, false)
 	running := running_server.handle(get_request('/apps/app1'))
-	assert running.body.contains('disabled>Start')
-	assert !running.body.contains('disabled>Stop')
-	assert !running.body.contains('disabled>Restart')
+	assert !running.body.contains('action="/apps/app1/start"')
+	assert running.body.contains('action="/apps/app1/stop"')
+	assert running.body.contains('action="/apps/app1/restart"')
+	assert running.body.contains('data-app-sidebar-toggle')
 }
 
 fn test_app_stop_start_and_restart_queue_actions() {

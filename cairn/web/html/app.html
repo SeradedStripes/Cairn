@@ -2,17 +2,7 @@
 <h1>{{app_name}}</h1>
 <p class="meta">{{app_description}}</p>
 <p class="meta">updated {{updated_at}}</p>
-<div class="app-actions">
-	<form method="post" action="/apps/{{app_uid}}/start">
-		<button type="submit" {{start_disabled}}>Start</button>
-	</form>
-	<form method="post" action="/apps/{{app_uid}}/stop">
-		<button type="submit" {{stop_disabled}}>Stop</button>
-	</form>
-	<form method="post" action="/apps/{{app_uid}}/restart">
-		<button type="submit" {{restart_disabled}}>Restart</button>
-	</form>
-</div>
+{{lifecycle_actions}}
 <details>
 	<summary>Compose</summary>
 	<pre>{{compose}}</pre>

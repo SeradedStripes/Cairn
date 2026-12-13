@@ -1,8 +1,27 @@
 <nav class="app-sidebar" aria-label="App">
-	<a href="/apps/{{app_uid}}" {{overview_active}}>Overview</a>
-	<a href="/apps/{{app_uid}}/environment" {{environment_active}}>Environment</a>
-	<span class="app-nav-disabled" aria-disabled="true">Flipper</span>
-	<span class="app-nav-disabled" aria-disabled="true">Metrics</span>
-	<span class="app-nav-disabled" aria-disabled="true">Storage</span>
-	<a href="/apps/{{app_uid}}/settings" {{settings_active}}>Settings</a>
+	<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle app sidebar" aria-expanded="true">‹</button>
+	<a href="/apps/{{app_uid}}" {{overview_active}} aria-label="Overview">
+		<span class="app-nav-icon" aria-hidden="true">◉</span>
+		<span class="app-nav-label">Overview</span>
+	</a>
+	<a href="/apps/{{app_uid}}/environment" {{environment_active}} aria-label="Environment">
+		<span class="app-nav-icon" aria-hidden="true">≡</span>
+		<span class="app-nav-label">Environment</span>
+	</a>
+	<span class="app-nav-disabled" aria-disabled="true" aria-label="Flipper">
+		<span class="app-nav-icon" aria-hidden="true">⇄</span>
+		<span class="app-nav-label">Flipper</span>
+	</span>
+	<span class="app-nav-disabled" aria-disabled="true" aria-label="Metrics">
+		<span class="app-nav-icon" aria-hidden="true">▥</span>
+		<span class="app-nav-label">Metrics</span>
+	</span>
+	<span class="app-nav-disabled" aria-disabled="true" aria-label="Storage">
+		<span class="app-nav-icon" aria-hidden="true">▤</span>
+		<span class="app-nav-label">Storage</span>
+	</span>
+	<a href="/apps/{{app_uid}}/settings" {{settings_active}} aria-label="Settings">
+		<span class="app-nav-icon" aria-hidden="true">⚙︎</span>
+		<span class="app-nav-label">Settings</span>
+	</a>
 </nav>

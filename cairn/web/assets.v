@@ -19,6 +19,7 @@ const server_template = $embed_file('html/server.html').to_string()
 const server_cards_template = $embed_file('html/server_cards.html').to_string()
 const live_script = $embed_file('js/live.js').to_string()
 const new_app_script = $embed_file('js/new_app.js').to_string()
+const sidebar_script = $embed_file('js/sidebar.js').to_string()
 const login_template = $embed_file('html/login.html').to_string()
 const setup_template = $embed_file('html/setup.html').to_string()
 const not_found_template = $embed_file('html/not_found.html').to_string()
@@ -103,15 +104,6 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 	}
 	mut content := render_section(app_template, 'services', service_rows(app.uid, services))
 	content = render_section(content, 'deployments', deployment_rows(deployments, service_names))
-	mut any_running := false
-	mut any_stopped := false
-	for service in services {
-		if service.desired_state == 'running' {
-			any_running = true
-		} else {
-			any_stopped = true
-		}
-	}
 	content = render(content, {
 		'app_uid':           app.uid
 		'app_name':          app.name
@@ -119,12 +111,10 @@ fn render_app(app db.App, services []db.Service, deployments []db.Deployment, se
 		'compose':           app.compose
 		'updated_at':        app.updated_at
 		'service_error':     service_error
-		'start_disabled':    if services.len == 0 || !any_stopped { 'disabled' } else { '' }
-		'stop_disabled':     if !any_running { 'disabled' } else { '' }
-		'restart_disabled':  if !any_running { 'disabled' } else { '' }
 		'empty_services':    if services.len == 0 { 'No services yet.' } else { '' }
 		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
 	})
+	content = content.replace('{{lifecycle_actions}}', lifecycle_actions(app.uid, services))
 	content = render_app_dashboard(app.uid, 'overview', content)
 	return render_layout(app.name, content, render_navigation('apps'), render_account(username,
 		auth_enabled))
@@ -143,6 +133,31 @@ fn render_app_settings(app db.App, services []db.Service, error_message string, 
 	content = render_app_dashboard(app.uid, 'settings', content)
 	return render_layout('Settings', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
+}
+
+fn lifecycle_actions(app_uid string, services []db.Service) string {
+	mut any_running := false
+	mut any_stopped := false
+	for service in services {
+		if service.desired_state == 'running' {
+			any_running = true
+		} else {
+			any_stopped = true
+		}
+	}
+	uid := escape_html(app_uid)
+	mut html := ''
+	if services.len > 0 && any_stopped {
+		html += '<form method="post" action="/apps/${uid}/start"><button type="submit">Start</button></form>'
+	}
+	if any_running {
+		html += '<form method="post" action="/apps/${uid}/stop"><button type="submit">Stop</button></form>'
+		html += '<form method="post" action="/apps/${uid}/restart"><button type="submit">Restart</button></form>'
+	}
+	if html == '' {
+		return ''
+	}
+	return '<div class="app-actions">' + html + '</div>'
 }
 
 fn render_app_environment(app db.App, content string, error_message string, username string, auth_enabled bool) string {
