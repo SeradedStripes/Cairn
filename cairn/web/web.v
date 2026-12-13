@@ -100,6 +100,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server/live' {
 					return s.server_live()
 				}
+				'/profile' {
+					return s.profile_page(user)
+				}
 				'/apps/new' {
 					return s.new_app_page(user)
 				}
@@ -222,6 +225,13 @@ fn (s Server) server_page(user db.User) http.Response {
 	info := s.server_info()
 	status := s.update_manager.status()
 	return html_response(.ok, render_server(info, status, user.username, s.auth_enabled))
+}
+
+fn (s Server) profile_page(user db.User) http.Response {
+	if !s.auth_enabled {
+		return redirect('/')
+	}
+	return html_response(.ok, render_profile(user, user.username, s.auth_enabled))
 }
 
 fn (s Server) server_live() http.Response {

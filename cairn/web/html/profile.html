@@ -1,0 +1,23 @@
+<h1>Profile</h1>
+<p class="meta">Your Cairn account.</p>
+<dl class="profile-card">
+	<div class="profile-row">
+		<dt>Username</dt>
+		<dd>{{profile_username}}</dd>
+	</div>
+	<div class="profile-row">
+		<dt>Role</dt>
+		<dd>{{profile_role}}</dd>
+	</div>
+	<div class="profile-row">
+		<dt>Team</dt>
+		<dd>{{profile_team}}</dd>
+	</div>
+	<div class="profile-row">
+		<dt>Member since</dt>
+		<dd>{{profile_created}}</dd>
+	</div>
+</dl>
+<form method="post" action="/logout">
+	<button class="sign-out-button" type="submit">Sign out</button>
+</form>

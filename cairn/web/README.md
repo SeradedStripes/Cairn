@@ -36,6 +36,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `POST /apps/<uid>/restart`: queues restart actions for running services.
 - `GET /deployments`: recent deployments across all apps.
 - `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
+- `GET /profile`: signed-in account details with sign out.
 - `GET /server/live`: live HTML fragment for the server metrics and update cards.
 - `POST /server/check-update`: starts a background check of the configured Cairn image.
 - `POST /server/update`: starts a Cairn-only image update when one is available.

@@ -556,11 +556,25 @@ fn test_setup_creates_admin_and_signs_in() {
 	assert index.body.contains('<aside class="sidebar">')
 	assert index.body.contains('<nav class="sidebar-nav"')
 	assert index.body.contains('href="/" aria-current="page"')
-	assert index.body.contains('Signed in as')
-	assert index.body.contains('<strong class="profile-username">admin</strong>')
-	assert index.body.contains('action="/logout"')
-	assert index.body.contains('>Sign out</button>')
+	assert index.body.contains('href="/profile" aria-label="Profile"')
+	assert index.body.contains('>Profile</span>')
+	assert !index.body.contains('action="/logout"')
 	assert index.body.contains('<h1>Apps</h1>')
+
+	profile := server.handle(get_request_with_cookie('/profile', token))
+	assert profile.status_code == 200
+	assert profile.body.contains('<h1>Profile</h1>')
+	assert profile.body.contains('<dd>admin</dd>')
+	assert profile.body.contains('<dd>Administrator</dd>')
+	assert profile.body.contains('action="/logout"')
+	assert profile.body.contains('>Sign out</button>')
+}
+
+fn test_profile_page_requires_login() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
+	resp := server.handle(get_request('/profile'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/login'
 }
 
 fn test_login_rejects_bad_password() {

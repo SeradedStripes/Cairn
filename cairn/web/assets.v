@@ -14,6 +14,7 @@ const app_nav_template = $embed_file('html/app_nav.html').to_string()
 const app_settings_template = $embed_file('html/app_settings.html').to_string()
 const app_environment_template = $embed_file('html/app_environment.html').to_string()
 const app_deployments_template = $embed_file('html/app_deployments.html').to_string()
+const profile_template = $embed_file('html/profile.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
 const server_template = $embed_file('html/server.html').to_string()
@@ -284,6 +285,18 @@ fn render_login(username string, error_message string) string {
 		'error':    error_message
 	})
 	return render_layout('Sign in', content, '', '')
+}
+
+fn render_profile(user db.User, username string, auth_enabled bool) string {
+	role := if user.is_admin { 'Administrator' } else { 'Member' }
+	content := render(profile_template, {
+		'profile_username': user.username
+		'profile_role':     role
+		'profile_team':     display(user.team)
+		'profile_created':  display(user.created_at)
+	})
+	return render_layout('Profile', content, render_navigation(''), render_account(username,
+		auth_enabled))
 }
 
 fn render_setup(username string, error_message string) string {
