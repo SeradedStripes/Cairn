@@ -1,6 +1,7 @@
 module web
 
 import auth
+import containerd
 import db
 import net.http
 import time
@@ -10,13 +11,15 @@ const recent_deployment_limit = 50
 
 pub struct Server {
 mut:
-	auth            auth.Auth
-	store           Store
-	auth_enabled    bool
-	update_manager  updater.ServerUpdateManager
-	traefik_sync    updater.TraefikSyncConfig
-	started_at      time.Time
-	start_cpu_ticks u64
+	auth               auth.Auth
+	store              Store
+	auth_enabled       bool
+	update_manager     updater.ServerUpdateManager
+	traefik_sync       updater.TraefikSyncConfig
+	containers_fn      fn () ![]containerd.Container
+	containers_enabled bool
+	started_at         time.Time
+	start_cpu_ticks    u64
 }
 
 pub fn new(auth_service auth.Auth, store Store, auth_enabled bool) Server {
@@ -45,10 +48,19 @@ pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) 
 }
 
 pub fn run_with_traefik_sync(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig) {
+	run_with_runtime(addr, auth_service, store, auth_enabled, update_manager, traefik_sync,
+		no_containers, false)
+}
+
+pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool) {
+	mut handler := new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
+		traefik_sync)
+	if containers_enabled {
+		handler.set_container_lister(containers_fn)
+	}
 	mut server := http.Server{}
 	server.addr = addr
-	server.handler = new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
-		traefik_sync)
+	server.handler = handler
 	server.listen_and_serve()
 }
 
@@ -116,6 +128,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 						if parts.len == 2 && parts[1] == 'environment' {
 							return s.environment_page(parts[0], user)
 						}
+						if parts.len == 2 && parts[1] == 'deployments' {
+							return s.app_deployments_page(parts[0], user)
+						}
 						return not_found()
 					}
 					return not_found()
@@ -176,8 +191,24 @@ fn (mut s Server) app_page(uid string, user db.User) http.Response {
 	}
 	services := s.store.services(uid) or { return internal_error() }
 	deployments := s.store.deployments(uid) or { return internal_error() }
-	return html_response(.ok, render_app(app, services, deployments, '', user.username,
-		s.auth_enabled))
+	return html_response(.ok, render_app(app, services, s.current_states(services, deployments),
+		'', user.username, s.auth_enabled))
+}
+
+fn (mut s Server) app_deployments_page(uid string, user db.User) http.Response {
+	if uid == '' || uid.contains('/') {
+		return not_found()
+	}
+	app := s.store.app_by_uid(uid) or {
+		if err.str().contains('not found') {
+			return not_found()
+		}
+		return internal_error()
+	}
+	services := s.store.services(uid) or { return internal_error() }
+	deployments := s.store.deployments(uid) or { return internal_error() }
+	return html_response(.ok, render_app_deployments(app, services, deployments,
+		user.username, s.auth_enabled))
 }
 
 fn (mut s Server) deployments_page(user db.User) http.Response {

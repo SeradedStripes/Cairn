@@ -372,8 +372,8 @@ fn (mut s Server) app_response(app_uid string, status http.Status, service_error
 	}
 	services := s.store.services(app_uid) or { return internal_error() }
 	deployments := s.store.deployments(app_uid) or { return internal_error() }
-	return html_response(status, render_app(app, services, deployments, service_error,
-		user.username, s.auth_enabled))
+	return html_response(status, render_app(app, services, s.current_states(services, deployments),
+		service_error, user.username, s.auth_enabled))
 }
 
 fn valid_name(value string, max int) bool {

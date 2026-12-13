@@ -1,0 +1,23 @@
+<p class="crumbs"><a href="/">Apps</a> / <a href="/apps/{{app_uid}}">{{app_name}}</a> / Deployments</p>
+<h1>Deployments</h1>
+<p class="empty">{{empty_deployments}}</p>
+<div class="table-wrap">
+<table class="deployments">
+	<thead>
+		<tr><th>Service</th><th>Image</th><th>Action</th><th>Status</th><th>Error</th><th>Started</th><th>Finished</th></tr>
+	</thead>
+	<tbody>
+{{#deployments}}
+		<tr>
+			<td>{{deployment_service}}</td>
+			<td>{{deployment_image}}</td>
+			<td>{{deployment_action}}</td>
+			<td><span class="status {{deployment_status}}">{{deployment_status}}</span></td>
+			<td>{{deployment_error}}</td>
+			<td>{{deployment_started}}</td>
+			<td>{{deployment_finished}}</td>
+		</tr>
+{{/deployments}}
+	</tbody>
+</table>
+</div>

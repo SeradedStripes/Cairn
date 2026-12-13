@@ -11,9 +11,10 @@
 <h2>Services</h2>
 <p class="empty">{{empty_services}}</p>
 <p class="error">{{service_error}}</p>
+<div class="table-wrap">
 <table class="services">
 	<thead>
-		<tr><th>Name</th><th>Image</th><th>Rolling</th><th>Desired state</th><th>Updated</th><th></th></tr>
+		<tr><th>Name</th><th>Image</th><th>Rolling</th><th>Current state</th><th>Updated</th><th></th></tr>
 	</thead>
 	<tbody>
 {{#services}}
@@ -32,6 +33,7 @@
 {{/services}}
 	</tbody>
 </table>
+</div>
 
 <h3>Add service</h3>
 <form class="stack" method="post" action="/apps/{{app_uid}}/services">
@@ -46,24 +48,3 @@
 	</label>
 	<button type="submit">Add service</button>
 </form>
-
-<h2>Deployments</h2>
-<p class="empty">{{empty_deployments}}</p>
-<table class="deployments">
-	<thead>
-		<tr><th>Service</th><th>Image</th><th>Action</th><th>Status</th><th>Error</th><th>Started</th><th>Finished</th></tr>
-	</thead>
-	<tbody>
-{{#deployments}}
-		<tr>
-			<td>{{deployment_service}}</td>
-			<td>{{deployment_image}}</td>
-			<td>{{deployment_action}}</td>
-			<td><span class="status {{deployment_status}}">{{deployment_status}}</span></td>
-			<td>{{deployment_error}}</td>
-			<td>{{deployment_started}}</td>
-			<td>{{deployment_finished}}</td>
-		</tr>
-{{/deployments}}
-	</tbody>
-</table>

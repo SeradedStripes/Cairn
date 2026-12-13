@@ -1,6 +1,7 @@
 module web
 
 import auth
+import containerd
 import db
 import net.http
 import updater
@@ -423,6 +424,8 @@ fn test_stylesheet_is_embedded_and_served() {
 	assert required_header(resp, .content_type) == 'text/css; charset=utf-8'
 	assert resp.body.contains('color-scheme: dark')
 	assert resp.body.contains('.sidebar')
+	assert resp.body.contains('.table-wrap')
+	assert resp.body.contains('overflow-x: hidden')
 	assert resp.body.contains('font-family')
 }
 
@@ -704,7 +707,33 @@ fn test_app_detail_lists_services_and_deployments() {
 	assert resp.body.contains('web')
 	assert resp.body.contains('nginx')
 	assert resp.body.contains('yes')
-	assert resp.body.contains('succeeded')
+	assert resp.body.contains('<td>running</td>')
+	assert !resp.body.contains('succeeded')
+	assert resp.body.contains('href="/apps/app1/deployments"')
+
+	deployments_page := server.handle(get_request('/apps/app1/deployments'))
+	assert deployments_page.status_code == 200
+	assert deployments_page.body.contains('<h1>Deployments</h1>')
+	assert deployments_page.body.contains('succeeded')
+	assert deployments_page.body.contains('nginx')
+}
+
+fn test_app_page_current_state_uses_live_containers_when_available() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+	server.set_container_lister(fn () ![]containerd.Container {
+		return []
+	})
+	stopped := server.handle(get_request('/apps/app1'))
+	assert stopped.body.contains('<td>stopped</td>')
+
+	mut running_store := seeded_app_store('stopped')
+	mut running_server := new(auth.new(running_store, 1), running_store, false)
+	running_server.set_container_lister(fn () ![]containerd.Container {
+		return [containerd.Container{ name: 'cairn-app1-web-1', status: 'Up' }]
+	})
+	running := running_server.handle(get_request('/apps/app1'))
+	assert running.body.contains('<td>running</td>')
 }
 
 fn test_missing_app_returns_404() {
@@ -779,8 +808,9 @@ fn test_create_app_redirects_to_detail() {
 	assert detail.body.contains('A demo app')
 	assert detail.body.contains('nginx')
 	assert detail.body.contains('postgres')
-	assert detail.body.contains('stopped')
-	assert detail.body.contains('No deployments yet.')
+	assert detail.body.contains('<td>not deployed</td>')
+	deployments_page := server.handle(get_request(location + '/deployments'))
+	assert deployments_page.body.contains('No deployments yet.')
 	list := server.handle(get_request('/'))
 	assert list.status_code == 200
 	assert list.body.contains('A demo app')

@@ -41,6 +41,8 @@ fn run() ! {
 	auth_service := auth.new(database, cfg.auth_session_ttl_hours)
 	update_manager := updater.new_server_update_manager(cfg.nerdctl_bin, cfg.containerd_socket,
 		cfg.data_dir, cfg.web_addr.all_after_last(':'))
-	web.run_with_traefik_sync(cfg.web_addr, auth_service, database, cfg.enabled('auth'),
-		update_manager, traefik_sync)
+	web.run_with_runtime(cfg.web_addr, auth_service, database, cfg.enabled('auth'),
+		update_manager, traefik_sync, fn [nerdctl] () ![]containerd.Container {
+			return nerdctl.containers()
+		}, true)
 }

@@ -13,6 +13,7 @@ const app_dashboard_template = $embed_file('html/app_dashboard.html').to_string(
 const app_nav_template = $embed_file('html/app_nav.html').to_string()
 const app_settings_template = $embed_file('html/app_settings.html').to_string()
 const app_environment_template = $embed_file('html/app_environment.html').to_string()
+const app_deployments_template = $embed_file('html/app_deployments.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
 const server_template = $embed_file('html/server.html').to_string()
@@ -90,34 +91,47 @@ fn render_apps(apps []db.AppSummary, username string, auth_enabled bool) string 
 fn render_app_dashboard(app_uid string, current string, content string) string {
 	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
 	environment_active := if current == 'environment' { 'aria-current="page"' } else { '' }
+	deployments_active := if current == 'deployments' { 'aria-current="page"' } else { '' }
 	settings_active := if current == 'settings' { 'aria-current="page"' } else { '' }
 	nav := app_nav_template.replace('{{app_uid}}', app_uid).replace('{{overview_active}}',
-		overview_active).replace('{{environment_active}}', environment_active).replace('{{settings_active}}',
-		settings_active)
+		overview_active).replace('{{environment_active}}', environment_active).replace('{{deployments_active}}',
+		deployments_active).replace('{{settings_active}}', settings_active)
 	return app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
 }
 
-fn render_app(app db.App, services []db.Service, deployments []db.Deployment, service_error string, username string, auth_enabled bool) string {
-	mut service_names := map[string]string{}
-	for service in services {
-		service_names[service.uid] = service.name
-	}
-	mut content := render_section(app_template, 'services', service_rows(app.uid, services))
-	content = render_section(content, 'deployments', deployment_rows(deployments, service_names))
+fn render_app(app db.App, services []db.Service, current_states map[string]string, service_error string, username string, auth_enabled bool) string {
+	mut content := render_section(app_template, 'services',
+		service_rows(app.uid, services, current_states))
 	content = render(content, {
-		'app_uid':           app.uid
-		'app_name':          app.name
-		'app_description':   app.description
-		'compose':           app.compose
-		'updated_at':        app.updated_at
-		'service_error':     service_error
-		'empty_services':    if services.len == 0 { 'No services yet.' } else { '' }
-		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
+		'app_uid':         app.uid
+		'app_name':        app.name
+		'app_description': app.description
+		'compose':         app.compose
+		'updated_at':      app.updated_at
+		'service_error':   service_error
+		'empty_services':  if services.len == 0 { 'No services yet.' } else { '' }
 	})
 	content = content.replace('{{lifecycle_actions}}', lifecycle_actions(app.uid, services))
 	content = render_app_dashboard(app.uid, 'overview', content)
 	return render_layout(app.name, content, render_navigation('apps'), render_account(username,
 		auth_enabled))
+}
+
+fn render_app_deployments(app db.App, services []db.Service, deployments []db.Deployment, username string, auth_enabled bool) string {
+	mut service_names := map[string]string{}
+	for service in services {
+		service_names[service.uid] = service.name
+	}
+	mut content := render_section(app_deployments_template, 'deployments',
+		deployment_rows(deployments, service_names))
+	content = render(content, {
+		'app_uid':           app.uid
+		'app_name':          app.name
+		'empty_deployments': if deployments.len == 0 { 'No deployments yet.' } else { '' }
+	})
+	content = render_app_dashboard(app.uid, 'deployments', content)
+	return render_layout('Deployments', content, render_navigation('apps'),
+		render_account(username, auth_enabled))
 }
 
 fn render_app_settings(app db.App, services []db.Service, error_message string, username string, auth_enabled bool) string {
@@ -303,17 +317,18 @@ fn app_rows(apps []db.AppSummary) []map[string]string {
 	return rows
 }
 
-fn service_rows(app_uid string, services []db.Service) []map[string]string {
+fn service_rows(app_uid string, services []db.Service, current_states map[string]string) []map[string]string {
 	mut rows := []map[string]string{cap: services.len}
 	for service in services {
 		rolling := if service.rolling { 'yes' } else { 'no' }
+		states := current_states[service.uid] or { 'not deployed' }
 		rows << {
 			'app_uid':         app_uid
 			'service_uid':     service.uid
 			'service_name':    service.name
 			'service_image':   display(service.image)
 			'service_rolling': rolling
-			'service_state':   service.desired_state
+			'service_state':   states
 			'service_updated': service.updated_at
 		}
 	}

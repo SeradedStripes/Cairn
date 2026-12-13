@@ -22,7 +22,8 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `GET /apps/new`: form for a new app.
 - `POST /apps`: creates an app plus one stopped service per service detected in its Compose source, then redirects to the app page without starting anything.
 - `POST /apps/fetch-compose`: downloads a Compose file from an http or https link and returns it as plain text.
-- `GET /apps/<uid>`: app dashboard with lifecycle actions, compose source, services, and deployments.
+- `GET /apps/<uid>`: app dashboard with lifecycle actions, compose source, and services.
+- `GET /apps/<uid>/deployments`: deployment history for the app.
 - `GET /apps/<uid>/settings`: app dashboard settings for the app, its Compose source, and per-service rolling routing.
 - `POST /apps/<uid>/settings`: saves app fields, Compose source, service images, and per-service rolling routing.
 - `GET /apps/<uid>/environment`: upload, view, and edit the app env variables.
@@ -72,7 +73,7 @@ Creating an app never queues a deployment, so nothing starts until a service is 
 
 ## App dashboard
 
-Every app page uses a second sidebar with Overview, Environment, Flipper, Metrics, Storage, and Settings.
+Every app page uses a second sidebar with Overview, Environment, Deployments, Flipper, Metrics, Storage, and Settings.
 Only Overview, Environment, and Settings are implemented.
 The other entries render disabled until their pages exist.
 Start, Stop, and Restart act on the whole app and queue per-service deployment actions.
