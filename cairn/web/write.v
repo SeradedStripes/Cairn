@@ -53,7 +53,7 @@ fn (mut s Server) create_app(req http.Request, user db.User) http.Response {
 		services << db.NewService{
 			name:    service.name
 			image:   service.image
-			rolling: form['rolling_${service.name}'] != ''
+			rolling: false
 		}
 	}
 	uid := s.store.create_app_with_services(name, description, compose, services) or {

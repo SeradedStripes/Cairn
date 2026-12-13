@@ -13,7 +13,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `store.v`: the DB surface the dashboard uses.
 - `assets.v`: embedded templates, stylesheet, scripts, rendering, and escaping.
 - `js/live.js`: client-side polling for elements marked with `data-live-url`.
-- `js/new_app.js`: client-side service detection and Compose link loading for the new app form.
+- `js/new_app.js`: client-side Compose link loading for the new app form.
 - `js/sidebar.js`: collapsible main and app sidebars with persisted icon-only state.
 
 ## Routes
@@ -67,10 +67,8 @@ The Server page uses this for metrics and update status so uptime and check resu
 The new app form takes a name, an optional description, and Compose source.
 Compose source can be pasted into the editor or loaded from an http or https link.
 The Load from link button posts the link to `POST /apps/fetch-compose` and fills the editor with the response.
-`js/new_app.js` lists the services it detects in the editor and shows a rolling release toggle for each one.
-Toggles start off and checked services are submitted as `rolling_<service>` fields.
-Browser detection is a best-effort preview only.
-The server re-parses the Compose source on submit and creates one stopped service per detected service.
+The server detects the Compose services on submit and creates them stopped with rolling off.
+Configure rolling and routing for them afterwards on the app Settings page.
 Creating an app never queues a deployment, so nothing starts until a service is deployed from its app page.
 
 ## App dashboard

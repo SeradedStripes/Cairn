@@ -469,10 +469,10 @@ fn test_new_app_script_is_embedded_and_served() {
 	resp := server.handle(get_request('/new-app.js'))
 	assert resp.status_code == 200
 	assert required_header(resp, .content_type) == 'text/javascript; charset=utf-8'
-	assert resp.body.contains('detectServices')
 	assert resp.body.contains('/apps/fetch-compose')
-	assert resp.body.contains('rolling_')
-	assert resp.body.contains('Rolling release')
+	assert resp.body.contains('Load from link')
+	assert !resp.body.contains('detectServices')
+	assert !resp.body.contains('rolling_')
 }
 
 struct TestComposeHandler {}
@@ -804,7 +804,8 @@ fn test_new_app_page() {
 	assert resp.body.contains('id="fetch-compose"')
 	assert resp.body.contains('Load from link')
 	assert resp.body.contains('id="compose-source"')
-	assert resp.body.contains('id="detected-services"')
+	assert !resp.body.contains('detected-services')
+	assert !resp.body.contains('Rolling release')
 	assert resp.body.contains('<script src="/new-app.js" defer></script>')
 }
 
@@ -842,7 +843,7 @@ fn test_create_app_redirects_to_detail() {
 	assert list.body.contains('A demo app')
 }
 
-fn test_create_app_rolling_toggle_per_service() {
+fn test_create_app_creates_services_with_rolling_off() {
 	mut store := new_test_store()
 	mut server := new(auth.new(store, 1), store, false)
 	resp := server.handle(post_request('/apps', 'name=demo&compose=services%3A%0A++web%3A%0A++++image%3A+nginx%0A++db%3A%0A++++image%3A+postgres&rolling_web=1'))
@@ -853,7 +854,7 @@ fn test_create_app_rolling_toggle_per_service() {
 	assert services[0].name == 'db'
 	assert !services[0].rolling
 	assert services[1].name == 'web'
-	assert services[1].rolling
+	assert !services[1].rolling
 }
 
 fn test_create_app_rejects_compose_without_services() {
