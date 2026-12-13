@@ -2,15 +2,15 @@
 	color-scheme: dark;
 	--main-sidebar-width: 16rem;
 	--app-sidebar-width: 12rem;
-	--background: #0c1117;
-	--sidebar: #101820;
-	--surface: #151f29;
-	--surface-hover: #1c2a35;
-	--border: #293744;
-	--text: #e5edf3;
-	--muted: #91a1af;
+	--background: #140f14;
+	--sidebar: #1b121c;
+	--surface: #241a24;
+	--surface-hover: #2e2230;
+	--border: #3d2c3a;
+	--text: #f5eaf2;
+	--muted: #b3a0ae;
 	--accent: #f472b6;
-	--accent-dim: #3d1526;
+	--accent-dim: #431b31;
 	--danger: #ff8c8c;
 }
 
@@ -168,7 +168,7 @@ html.main-sidebar-collapsed .profile-button {
 }
 
 .sidebar-nav a[aria-current="page"] {
-	border-color: #8a2d55;
+	border-color: #a83d69;
 	background: var(--accent-dim);
 	color: var(--accent);
 }
@@ -412,7 +412,7 @@ td {
 
 .update-button:hover {
 	border-color: var(--accent);
-	background: #4a1730;
+	background: #571f3a;
 	color: #f9a8d4;
 }
 
