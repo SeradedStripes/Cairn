@@ -347,6 +347,7 @@ fn test_sync_entrypoints_applies_custom_entrypoints() {
 	assert doc.value('entryPoints.dns-udp.address').string() == ':5353/udp'
 	assert doc.value('entryPoints.dns-udp.reusePort').string() == 'true'
 	assert os.read_file(ports_path)!.contains('"5353:5353/udp"')
+	assert os.read_file(ports_path)!.contains('target: /etc/traefik/state')
 
 	changed := [db.TraefikEntrypoint{ name: 'dns-udp', address: ':5354/udp' }]
 	updated := sync_entrypoints(static_path, ports_path, []db.Service{}, '', changed)!

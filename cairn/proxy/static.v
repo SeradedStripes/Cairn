@@ -315,13 +315,17 @@ fn desired_ports(desired map[string]DesiredEntrypoint) []string {
 }
 
 fn ports_override_content(entries []string) string {
-	if entries.len == 0 {
-		return 'services:\n  traefik: {}\n'
+	mut content := 'services:\n  traefik:\n'
+	if entries.len > 0 {
+		content += '    ports:\n'
+		for entry in entries {
+			content += '      - "${entry}"\n'
+		}
 	}
-	mut content := 'services:\n  traefik:\n    ports:\n'
-	for entry in entries {
-		content += '      - "${entry}"\n'
-	}
+	content += '    volumes:\n'
+	content += '      - type: bind\n'
+	content += '        source: "\${CAIRN_DATA_DIR}/traefik"\n'
+	content += '        target: /etc/traefik/state\n'
 	return content
 }
 
