@@ -12,6 +12,7 @@ pub interface Store {
 	deployments(app_uid string) ![]db.Deployment
 	recent_deployments(limit int) ![]db.DeploymentSummary
 	get_setting(key string) !string
+	traefik_entrypoints() ![]db.TraefikEntrypoint
 mut:
 	create_app_with_services(name string, description string, compose string, services []db.NewService) !string
 	update_app(uid string, name string, description string, compose string) !
@@ -19,6 +20,8 @@ mut:
 	update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) !
 	set_service_desired_state(uid string, desired_state string) !
 	set_setting(key string, value string) !
+	upsert_traefik_entrypoint(name string, address string) !
+	delete_traefik_entrypoint(name string) !
 	create_service(app_uid string, name string, image string, rolling bool) !string
 	create_deployment(app_uid string, service_uid string, image string, action db.DeploymentAction) !string
 }

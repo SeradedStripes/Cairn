@@ -45,6 +45,11 @@ fn migrations() []Migration {
 			name:    'service_https'
 			source:  $embed_file('migrations/0006_https.sql').to_string()
 		},
+		Migration{
+			version: 7
+			name:    'traefik_entrypoints'
+			source:  $embed_file('migrations/0007_traefik_entrypoints.sql').to_string()
+		},
 	]
 }
 

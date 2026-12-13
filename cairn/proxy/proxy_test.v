@@ -237,7 +237,7 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 		tcp_routes: 'dns-tcp:53'
 		udp_routes: 'dns-udp:53'
 	}]
-	result := sync_entrypoints(static_path, ports_path, services, '')!
+	result := sync_entrypoints(static_path, ports_path, services, '', [])!
 	assert result.changed
 	assert result.recreate
 	doc := yaml.parse_text(os.read_file(static_path)!)!
@@ -253,7 +253,7 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 	assert override.contains('"53:53/udp"')
 	assert override.contains('"5353:5353/tcp"')
 
-	again := sync_entrypoints(static_path, ports_path, services, '')!
+	again := sync_entrypoints(static_path, ports_path, services, '', [])!
 	assert !again.changed
 	assert !again.recreate
 }
@@ -274,7 +274,7 @@ fn test_sync_entrypoints_rejects_listen_conflict_without_writing() {
 		rolling:    true
 		tcp_routes: 'other-tcp:80'
 	}]
-	sync_entrypoints(static_path, ports_path, services, '') or {
+	sync_entrypoints(static_path, ports_path, services, '', []) or {
 		assert err.str().contains('both listen on')
 		assert os.read_file(static_path)! == original
 		assert !os.exists(ports_path)
@@ -292,7 +292,7 @@ fn test_sync_entrypoints_applies_defaults_without_routes() {
 	static_path := os.join_path(dir, 'traefik.yml')
 	ports_path := os.join_path(dir, 'ports.yaml')
 	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n')!
-	result := sync_entrypoints(static_path, ports_path, []db.Service{}, '')!
+	result := sync_entrypoints(static_path, ports_path, []db.Service{}, '', [])!
 	assert result.changed
 	assert result.recreate
 	assert os.exists(ports_path)
@@ -300,7 +300,7 @@ fn test_sync_entrypoints_applies_defaults_without_routes() {
 	assert doc.value('entryPoints.web.reusePort').string() == 'true'
 	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'
 
-	again := sync_entrypoints(static_path, ports_path, []db.Service{}, '')!
+	again := sync_entrypoints(static_path, ports_path, []db.Service{}, '', [])!
 	assert !again.changed
 	assert !again.recreate
 }
@@ -314,18 +314,43 @@ fn test_sync_entrypoints_maintains_acme_resolver() {
 	static_path := os.join_path(dir, 'traefik.yml')
 	ports_path := os.join_path(dir, 'ports.yaml')
 	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n  websecure:\n    address: ":443"\n')!
-	result := sync_entrypoints(static_path, ports_path, []db.Service{}, 'admin@example.org')!
+	result := sync_entrypoints(static_path, ports_path, []db.Service{}, 'admin@example.org', [])!
 	assert result.changed
 	doc := yaml.parse_text(os.read_file(static_path)!)!
 	assert doc.value('certificatesResolvers.letsencrypt.acme.email').string() == 'admin@example.org'
 	assert doc.value('certificatesResolvers.letsencrypt.acme.storage').string().contains('acme.json')
 	assert doc.value('certificatesResolvers.letsencrypt.acme.httpChallenge.entryPoint').string() == 'web'
 
-	again := sync_entrypoints(static_path, ports_path, []db.Service{}, 'admin@example.org')!
+	again := sync_entrypoints(static_path, ports_path, []db.Service{}, 'admin@example.org', [])!
 	assert !again.changed
 
-	removed := sync_entrypoints(static_path, ports_path, []db.Service{}, '')!
+	removed := sync_entrypoints(static_path, ports_path, []db.Service{}, '', [])!
 	assert removed.changed
 	doc2 := yaml.parse_text(os.read_file(static_path)!)!
 	assert doc2.value('certificatesResolvers.letsencrypt.acme.email') is yaml.Null
+}
+
+fn test_sync_entrypoints_applies_custom_entrypoints() {
+	dir := os.join_path(os.temp_dir(), 'cairn-custom-ep-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	static_path := os.join_path(dir, 'traefik.yml')
+	ports_path := os.join_path(dir, 'ports.yaml')
+	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n')!
+	custom := [db.TraefikEntrypoint{ name: 'dns-udp', address: ':5353/udp' }]
+	result := sync_entrypoints(static_path, ports_path, []db.Service{}, '', custom)!
+	assert result.changed
+	assert result.recreate
+	doc := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc.value('entryPoints.dns-udp.address').string() == ':5353/udp'
+	assert doc.value('entryPoints.dns-udp.reusePort').string() == 'true'
+	assert os.read_file(ports_path)!.contains('"5353:5353/udp"')
+
+	changed := [db.TraefikEntrypoint{ name: 'dns-udp', address: ':5354/udp' }]
+	updated := sync_entrypoints(static_path, ports_path, []db.Service{}, '', changed)!
+	assert updated.changed
+	doc2 := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc2.value('entryPoints.dns-udp.address').string() == ':5354/udp'
 }

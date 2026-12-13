@@ -19,3 +19,49 @@
 		<button type="submit">Save email</button>
 	</form>
 </section>
+
+<section class="server-card" aria-label="Entrypoints">
+	<div>
+		<p class="server-kicker">Routing</p>
+		<h2>Entrypoints</h2>
+	</div>
+	<p class="meta">Custom Traefik entrypoints. The `web` and `websecure` entrypoints are built in.</p>
+	<p class="error">{{entrypoint_error}}</p>
+	<p class="empty">{{empty_entrypoints}}</p>
+	<div class="table-wrap">
+	<table>
+		<thead>
+			<tr><th>Name</th><th>Address</th><th></th></tr>
+		</thead>
+		<tbody>
+{{#entrypoints}}
+			<tr>
+				<td>{{entrypoint_name}}</td>
+				<td>{{entrypoint_address}}</td>
+				<td>
+					<form method="post" action="/server/entrypoints/delete">
+						<input type="hidden" name="name" value="{{entrypoint_name}}">
+						<button type="submit">Delete</button>
+					</form>
+				</td>
+			</tr>
+{{/entrypoints}}
+		</tbody>
+	</table>
+	</div>
+	<form method="post" action="/server/entrypoints">
+		<label>Name
+			<input name="name" required maxlength="64" placeholder="dns-udp">
+		</label>
+		<label>Port
+			<input type="number" name="port" required min="1" max="65535" placeholder="53">
+		</label>
+		<label>Protocol
+			<select name="protocol">
+				<option value="tcp">TCP</option>
+				<option value="udp">UDP</option>
+			</select>
+		</label>
+		<button type="submit">Add entrypoint</button>
+	</form>
+</section>

@@ -13,6 +13,7 @@ mut:
 	app_data        []db.AppSummary
 	env_data        map[string]string
 	settings_data   map[string]string
+	entrypoint_data map[string]string
 	service_data    map[string][]db.Service
 	deployment_data map[string][]db.Deployment
 	recent_data     []db.DeploymentSummary
@@ -24,6 +25,7 @@ fn new_test_store() TestStore {
 		sessions:        map[string]db.Session{}
 		env_data:        map[string]string{}
 		settings_data:   map[string]string{}
+		entrypoint_data: map[string]string{}
 		service_data:    map[string][]db.Service{}
 		deployment_data: map[string][]db.Deployment{}
 	}
@@ -207,6 +209,27 @@ fn (s TestStore) get_setting(key string) !string {
 
 fn (mut s TestStore) set_setting(key string, value string) ! {
 	s.settings_data[key] = value
+}
+
+fn (s TestStore) traefik_entrypoints() ![]db.TraefikEntrypoint {
+	mut names := s.entrypoint_data.keys()
+	names.sort()
+	mut entrypoints := []db.TraefikEntrypoint{cap: names.len}
+	for name in names {
+		entrypoints << db.TraefikEntrypoint{
+			name:    name
+			address: s.entrypoint_data[name]
+		}
+	}
+	return entrypoints
+}
+
+fn (mut s TestStore) upsert_traefik_entrypoint(name string, address string) ! {
+	s.entrypoint_data[name] = address
+}
+
+fn (mut s TestStore) delete_traefik_entrypoint(name string) ! {
+	s.entrypoint_data.delete(name)
 }
 
 fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) ! {
@@ -400,7 +423,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.8'
 		message:           'A newer Cairn image is available.'
 	}
-	same_body := render_server(info, same_version, '', '', 'admin', true)
+	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', 'admin', true)
 	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
 
 	newer_version := updater.ServerUpdateStatus{
@@ -409,7 +432,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.9'
 		message:           'A newer Cairn image is available.'
 	}
-	newer_body := render_server(info, newer_version, '', '', 'admin', true)
+	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', 'admin', true)
 	assert newer_body.contains('class="" method="post" action="/server/update"')
 }
 
@@ -1170,6 +1193,42 @@ fn test_server_letsencrypt_email_saves_and_validates() {
 	assert invalid.status_code == 400
 	assert invalid.body.contains('valid email')
 	assert store.get_setting('letsencrypt_email')! == 'admin@example.org'
+}
+
+fn test_server_entrypoints_add_list_and_delete() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, true)
+	server.auth.register_admin('admin', 'longpassword123')!
+	login := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
+	token := cookie_value(required_header(login, .set_cookie), auth.session_cookie)!
+
+	reserved := server.handle(post_request_with_cookie('/server/entrypoints',
+		'name=web&port=8080&protocol=tcp', token))
+	assert reserved.status_code == 400
+	assert reserved.body.contains('built in')
+
+	saved := server.handle(post_request_with_cookie('/server/entrypoints',
+		'name=dns-udp&port=5353&protocol=udp', token))
+	assert saved.status_code == 303
+	entrypoints := store.traefik_entrypoints()!
+	assert entrypoints.len == 1
+	assert entrypoints[0].name == 'dns-udp'
+	assert entrypoints[0].address == ':5353/udp'
+
+	conflict := server.handle(post_request_with_cookie('/server/entrypoints',
+		'name=dns-udp2&port=5353&protocol=udp', token))
+	assert conflict.status_code == 400
+	assert conflict.body.contains('already listens')
+
+	page := server.handle(get_request_with_cookie('/server', token))
+	assert page.status_code == 200
+	assert page.body.contains('<td>dns-udp</td>')
+	assert page.body.contains('<td>:5353/udp</td>')
+
+	deleted := server.handle(post_request_with_cookie('/server/entrypoints/delete',
+		'name=dns-udp', token))
+	assert deleted.status_code == 303
+	assert store.traefik_entrypoints()!.len == 0
 }
 
 fn test_write_routes_require_login() {

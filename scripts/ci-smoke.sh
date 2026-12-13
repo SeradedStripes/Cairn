@@ -133,6 +133,18 @@ curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
 	-X POST "${web_addr}/server/letsencrypt-email" \
 	--data-urlencode 'email=ci-admin@example.test'
 
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
+	-X POST "${web_addr}/server/entrypoints" \
+	--data-urlencode 'name=ci-udp' \
+	--data-urlencode 'port=5353' \
+	--data-urlencode 'protocol=udp'
+server_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/server")
+if ! printf '%s' "$server_page" | grep -q 'ci-udp' \
+	|| ! printf '%s' "$server_page" | grep -q ':5353/udp'; then
+	echo 'cairn integration: custom entrypoint was not listed on the server page' >&2
+	exit 1
+fi
+
 app_compose='services:
   web:
     image: nginx:alpine

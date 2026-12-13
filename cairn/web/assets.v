@@ -274,13 +274,28 @@ fn render_server_cards(info ServerInfo, status updater.ServerUpdateStatus, auth_
 	})
 }
 
-fn render_server(info ServerInfo, status updater.ServerUpdateStatus, email string, error_message string, username string, auth_enabled bool) string {
+fn render_server(info ServerInfo, status updater.ServerUpdateStatus, email string, error_message string, entrypoints []db.TraefikEntrypoint, entrypoint_error string, username string, auth_enabled bool) string {
 	mut content := server_template.replace('{{server_cards}}',
 		render_server_cards(info, status, auth_enabled))
+	content = render_section(content, 'entrypoints', entrypoint_rows(entrypoints))
 	content = content.replace('{{letsencrypt_email}}', escape_html(email))
 	content = content.replace('{{letsencrypt_error}}', escape_html(error_message))
+	content = content.replace('{{entrypoint_error}}', escape_html(entrypoint_error))
+	content = content.replace('{{empty_entrypoints}}',
+		if entrypoints.len == 0 { 'No custom entrypoints yet.' } else { '' })
 	return render_layout('Server', content, render_navigation('server'), render_account(username,
 		auth_enabled))
+}
+
+fn entrypoint_rows(entrypoints []db.TraefikEntrypoint) []map[string]string {
+	mut rows := []map[string]string{cap: entrypoints.len}
+	for entrypoint in entrypoints {
+		rows << {
+			'entrypoint_name':    entrypoint.name
+			'entrypoint_address': entrypoint.address
+		}
+	}
+	return rows
 }
 
 fn render_login(username string, error_message string) string {

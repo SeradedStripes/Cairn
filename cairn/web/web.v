@@ -4,6 +4,7 @@ import auth
 import containerd
 import db
 import net.http
+import proxy
 import time
 import updater
 
@@ -154,6 +155,12 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server/letsencrypt-email' {
 					return s.set_letsencrypt_email(req, user)
 				}
+				'/server/entrypoints' {
+					return s.add_entrypoint(req, user)
+				}
+				'/server/entrypoints/delete' {
+					return s.delete_entrypoint(req, user)
+				}
 				'/server/check-update' {
 					return s.check_server_update()
 				}
@@ -225,10 +232,16 @@ fn (mut s Server) deployments_page(user db.User) http.Response {
 }
 
 fn (s Server) server_page(user db.User) http.Response {
-	info := s.server_info()
-	status := s.update_manager.status()
 	email := s.store.get_setting('letsencrypt_email') or { '' }
-	return html_response(.ok, render_server(info, status, email, '', user.username, s.auth_enabled))
+	return s.server_response(.ok, email, '', '', user)
+}
+
+fn (s Server) server_response(status http.Status, email string, error_message string, entrypoint_error string, user db.User) http.Response {
+	info := s.server_info()
+	update_status := s.update_manager.status()
+	entrypoints := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
+	return html_response(status, render_server(info, update_status, email, error_message,
+		entrypoints, entrypoint_error, user.username, s.auth_enabled))
 }
 
 fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Response {
@@ -238,10 +251,7 @@ fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Res
 	form := http.parse_form(req.data)
 	email := form['email'].trim_space()
 	if email != '' && !valid_email(email) {
-		info := s.server_info()
-		status := s.update_manager.status()
-		return html_response(.bad_request, render_server(info, status, email,
-			'Enter a valid email address.', user.username, s.auth_enabled))
+		return s.server_response(.bad_request, email, 'Enter a valid email address.', '', user)
 	}
 	s.store.set_setting('letsencrypt_email', email) or {
 		eprintln('cairn server: LetsEncrypt email could not be saved: ${err}')
@@ -249,11 +259,141 @@ fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Res
 	}
 	if s.traefik_sync.enabled {
 		all_services := s.store.all_services() or { []db.Service{} }
-		updater.sync_traefik_entrypoints(s.traefik_sync, all_services, email) or {
+		updater.sync_traefik_entrypoints(s.traefik_sync, all_services, email,
+			s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }) or {
 			eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
 		}
 	}
 	return redirect('/server')
+}
+
+fn (mut s Server) add_entrypoint(req http.Request, user db.User) http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'Entrypoints require authentication')
+	}
+	form := http.parse_form(req.data)
+	name := form['name'].trim_space()
+	port_text := form['port'].trim_space()
+	protocol := form['protocol'].trim_space().to_lower()
+	email := s.store.get_setting('letsencrypt_email') or { '' }
+	if !valid_entrypoint_name(name) {
+		return s.server_response(.bad_request, email, '',
+			'Entrypoint name must use letters, digits, dash, or underscore.', user)
+	}
+	if name == 'web' || name == 'websecure' {
+		return s.server_response(.bad_request, email, '',
+			'The web and websecure entrypoints are built in.', user)
+	}
+	port := port_text.int()
+	if port_text != port.str() || port < 1 || port > 65535 {
+		return s.server_response(.bad_request, email, '',
+			'Entrypoint port must be between 1 and 65535.', user)
+	}
+	if protocol !in ['tcp', 'udp'] {
+		return s.server_response(.bad_request, email, '',
+			'Entrypoint protocol must be TCP or UDP.', user)
+	}
+	address := if protocol == 'udp' { ':${port}/udp' } else { ':${port}' }
+	if s.entrypoint_conflicts(name, protocol, port) {
+		return s.server_response(.bad_request, email, '',
+			'Another entrypoint already listens on ${protocol}:${port}.', user)
+	}
+	s.store.upsert_traefik_entrypoint(name, address) or {
+		eprintln('cairn server: entrypoint could not be saved: ${err}')
+		return s.server_response(.internal_server_error, email, '',
+			'Entrypoint could not be saved.', user)
+	}
+	s.sync_traefik(email)
+	return redirect('/server')
+}
+
+fn (mut s Server) delete_entrypoint(req http.Request, user db.User) http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'Entrypoints require authentication')
+	}
+	form := http.parse_form(req.data)
+	name := form['name'].trim_space()
+	if name == 'web' || name == 'websecure' {
+		email := s.store.get_setting('letsencrypt_email') or { '' }
+		return s.server_response(.bad_request, email, '',
+			'The web and websecure entrypoints are built in.', user)
+	}
+	s.store.delete_traefik_entrypoint(name) or {
+		eprintln('cairn server: entrypoint could not be deleted: ${err}')
+	}
+	if s.traefik_sync.enabled {
+		removed := proxy.remove_entrypoint(s.traefik_sync.static_path, name) or {
+			eprintln('cairn server: entrypoint could not be removed from the static config: ${err}')
+			false
+		}
+		if removed {
+			updater.recreate_traefik(s.traefik_sync) or {
+				eprintln('cairn server: Traefik recreate failed: ${err}')
+			}
+		}
+	}
+	return redirect('/server')
+}
+
+fn (mut s Server) sync_traefik(email string) {
+	if !s.traefik_sync.enabled {
+		return
+	}
+	all_services := s.store.all_services() or { []db.Service{} }
+	custom := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
+	updater.sync_traefik_entrypoints(s.traefik_sync, all_services, email, custom) or {
+		eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
+	}
+}
+
+fn (s Server) entrypoint_conflicts(name string, protocol string, port int) bool {
+	mut addresses := map[string]string{}
+	if s.traefik_sync.enabled && s.traefik_sync.static_path != '' {
+		addresses = proxy.static_entrypoint_addresses(s.traefik_sync.static_path) or {
+			map[string]string{}
+		}
+	}
+	for _, entrypoint in s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} } {
+		addresses[entrypoint.name] = entrypoint.address
+	}
+	for other_name, address in addresses {
+		if other_name == name {
+			continue
+		}
+		other_protocol, other_port := listen_parts_for_conflict(address)
+		if other_protocol == protocol && other_port == port {
+			return true
+		}
+	}
+	return false
+}
+
+fn listen_parts_for_conflict(address string) (string, int) {
+	mut rest := address.trim_space()
+	mut protocol := 'tcp'
+	if rest.ends_with('/udp') {
+		protocol = 'udp'
+		rest = rest[..rest.len - 4]
+	} else if rest.ends_with('/tcp') {
+		rest = rest[..rest.len - 4]
+	}
+	colon := rest.last_index(':') or { -1 }
+	if colon < 0 {
+		return protocol, 0
+	}
+	return protocol, rest[colon + 1..].int()
+}
+
+fn valid_entrypoint_name(value string) bool {
+	if value == '' || value.len > 64 {
+		return false
+	}
+	for ch in value {
+		if !(ch.is_alnum() || ch == `_` || ch == `-`) {
+			return false
+		}
+	}
+	return true
 }
 
 fn valid_email(value string) bool {

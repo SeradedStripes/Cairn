@@ -370,6 +370,12 @@ fn deployment_action(value string) !DeploymentAction {
 	}
 }
 
+pub struct TraefikEntrypoint {
+pub:
+	name    string
+	address string
+}
+
 pub fn (c Client) get_setting(key string) !string {
 	rows := c.query('SELECT value FROM settings WHERE key = ?', [Param(key)])!
 	if rows.values.len == 0 {
@@ -385,6 +391,34 @@ pub fn (mut c Client) set_setting(key string, value string) ! {
 			Param(value),
 		])!
 	expect_one_affected(results, 'set setting')!
+}
+
+pub fn (c Client) traefik_entrypoints() ![]TraefikEntrypoint {
+	rows := c.query('SELECT name, address FROM traefik_entrypoints ORDER BY name', [])!
+	mut entrypoints := []TraefikEntrypoint{cap: rows.values.len}
+	for row in rows.values {
+		if row.len != 2 {
+			return error('entrypoint row has ${row.len} columns, expected 2')
+		}
+		entrypoints << TraefikEntrypoint{
+			name:    text(row[0])
+			address: text(row[1])
+		}
+	}
+	return entrypoints
+}
+
+pub fn (mut c Client) upsert_traefik_entrypoint(name string, address string) ! {
+	results := c.execute("INSERT INTO traefik_entrypoints (name, address) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET address = excluded.address, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+		[
+			Param(name),
+			Param(address),
+		])!
+	expect_one_affected(results, 'save entrypoint')!
+}
+
+pub fn (mut c Client) delete_traefik_entrypoint(name string) ! {
+	c.execute('DELETE FROM traefik_entrypoints WHERE name = ?', [Param(name)])!
 }
 
 fn text(value json2.Any) string {

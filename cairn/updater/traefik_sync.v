@@ -18,14 +18,20 @@ pub:
 }
 
 // sync_traefik_entrypoints applies entrypoint changes and recreates Traefik only when needed.
-pub fn sync_traefik_entrypoints(cfg TraefikSyncConfig, services []db.Service, email string) !bool {
+pub fn sync_traefik_entrypoints(cfg TraefikSyncConfig, services []db.Service, email string, custom []db.TraefikEntrypoint) !bool {
 	if !cfg.enabled || cfg.static_path == '' {
 		return false
 	}
-	result := proxy.sync_entrypoints(cfg.static_path, cfg.ports_override, services, email)!
+	result := proxy.sync_entrypoints(cfg.static_path, cfg.ports_override, services, email, custom)!
 	if !result.recreate {
 		return result.changed
 	}
+	recreate_traefik(cfg)!
+	return true
+}
+
+// recreate_traefik recreates the Traefik container from the saved Compose files.
+pub fn recreate_traefik(cfg TraefikSyncConfig) ! {
 	recreated := shell.run(.nerdctl_traefik_recreate, [
 		cfg.nerdctl_bin,
 		cfg.socket,
@@ -40,7 +46,6 @@ pub fn sync_traefik_entrypoints(cfg TraefikSyncConfig, services []db.Service, em
 		os.rm(cfg.ports_override) or {}
 		return error('nerdctl Traefik recreate failed: ${recreated.stderr.trim_space()}')
 	}
-	return true
 }
 
 const traefik_sync_interval = 5 * time.second
@@ -71,7 +76,8 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 		if !list_failed {
 			mut sync_failed := false
 			email := store.get_setting('letsencrypt_email') or { '' }
-			sync_traefik_entrypoints(cfg, services, email) or {
+			custom := store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
+			sync_traefik_entrypoints(cfg, services, email, custom) or {
 				sync_failed = true
 				message := '${err}'
 				if message != last_error {

@@ -336,7 +336,8 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 				'Settings saved, but Traefik entrypoints could not be applied.', user)
 		}
 		updater.sync_traefik_entrypoints(s.traefik_sync, all_services,
-			s.store.get_setting('letsencrypt_email') or { '' }) or {
+			s.store.get_setting('letsencrypt_email') or { '' },
+			s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }) or {
 			eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
 			return s.settings_response(app_uid, .internal_server_error,
 				'Settings saved, but Traefik entrypoints could not be applied: ${err}', user)

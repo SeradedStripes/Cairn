@@ -16,11 +16,12 @@ fn test_migrations_create_schema() {
 	assert table_exists(conn, 'sessions')!
 	assert table_exists(conn, 'schema_migrations')!
 	assert table_exists(conn, 'settings')!
+	assert table_exists(conn, 'traefik_entrypoints')!
 }
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 6
+	assert list.len == 7
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -42,6 +43,9 @@ fn test_migration_files_are_embedded() {
 	assert list[5].name == 'service_https'
 	assert list[5].source.contains('ADD COLUMN https')
 	assert list[5].source.contains('CREATE TABLE IF NOT EXISTS settings')
+	assert list[6].version == 7
+	assert list[6].name == 'traefik_entrypoints'
+	assert list[6].source.contains('CREATE TABLE IF NOT EXISTS traefik_entrypoints')
 }
 
 fn test_split_sql_statements() {

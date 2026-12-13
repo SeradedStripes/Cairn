@@ -21,7 +21,7 @@ struct DesiredEntrypoint {
 // Existing entrypoints keep their configured addresses.
 // Missing entrypoints listen on the route target port.
 // It also writes the Compose ports override needed to publish those ports.
-pub fn sync_entrypoints(static_path string, ports_override_path string, services []db.Service, email string) !EntrypointSyncResult {
+pub fn sync_entrypoints(static_path string, ports_override_path string, services []db.Service, email string, custom []db.TraefikEntrypoint) !EntrypointSyncResult {
 	mut desired := map[string]DesiredEntrypoint{}
 	for service in services {
 		if !service.rolling {
@@ -34,6 +34,17 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 		for route in routes.udp {
 			add_desired_entrypoint(mut desired, route.entrypoint, 'udp', route.port)!
 		}
+	}
+	mut custom_names := map[string]bool{}
+	for entrypoint in custom {
+		protocol, port := listen_parts(entrypoint.address, entrypoint.name)!
+		desired[entrypoint.name] = DesiredEntrypoint{
+			address:  entrypoint.address
+			listen:   '${protocol}:${port}'
+			protocol: protocol
+			port:     port
+		}
+		custom_names[entrypoint.name] = true
 	}
 	if !os.exists(static_path) {
 		if desired.len == 0 {
@@ -52,6 +63,16 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 	mut changed := false
 	for name, want in desired {
 		existing := entrypoints[name] or { yaml.null }
+		if existing !is yaml.Null && custom_names[name] {
+			address := entrypoint_address(existing, name)!
+			if address != want.address {
+				mut entrypoint := map[string]yaml.Any{}
+				entrypoint['address'] = yaml.Any(want.address)
+				entrypoints[name] = yaml.Any(entrypoint)
+				changed = true
+			}
+			continue
+		}
 		if existing !is yaml.Null {
 			address := entrypoint_address(existing, name)!
 			protocol, port := listen_parts(address, name)!
@@ -102,6 +123,46 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 		changed:  changed
 		recreate: changed || override_changed
 	}
+}
+
+// static_entrypoint_addresses lists entrypoint addresses in a static config file.
+pub fn static_entrypoint_addresses(static_path string) !map[string]string {
+	content := os.read_file(static_path)!
+	doc := yaml.parse_text(content)!
+	root := object(doc.root, 'Traefik static config')!
+	raw_entrypoints := root['entryPoints'] or { yaml.null }
+	mut addresses := map[string]string{}
+	if raw_entrypoints is yaml.Null {
+		return addresses
+	}
+	entrypoints := object(raw_entrypoints, 'Traefik entryPoints')!
+	for name, raw in entrypoints {
+		addresses[name] = entrypoint_address(raw, name)!
+	}
+	return addresses
+}
+
+// remove_entrypoint deletes one entrypoint from a static config file.
+// It reports whether the file changed.
+pub fn remove_entrypoint(static_path string, name string) !bool {
+	if !os.exists(static_path) {
+		return false
+	}
+	content := os.read_file(static_path)!
+	doc := yaml.parse_text(content)!
+	mut root := object(doc.root, 'Traefik static config')!.clone()
+	raw_entrypoints := root['entryPoints'] or { yaml.null }
+	if raw_entrypoints is yaml.Null {
+		return false
+	}
+	mut entrypoints := object(raw_entrypoints, 'Traefik entryPoints')!.clone()
+	if entrypoints[name] or { yaml.null } is yaml.Null {
+		return false
+	}
+	entrypoints.delete(name)
+	root['entryPoints'] = yaml.Any(entrypoints)
+	os.write_file(static_path, yaml.Any(root).to_yaml())!
+	return true
 }
 
 const entrypoint_grace_timeout = '30s'
