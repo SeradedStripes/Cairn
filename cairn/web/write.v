@@ -254,10 +254,17 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 		http_port  int
 		tcp_routes string
 		udp_routes string
+		https      bool
 	}
 	mut settings := []ServiceSettings{cap: services.len}
 	for service in services {
 		rolling := form['rolling_${service.name}'] != ''
+		https_requested := form['https_${service.name}'] != ''
+		if https_requested && !rolling {
+			return s.settings_response(app_uid, .bad_request,
+				'Service ${service.name} HTTPS requires rolling release.', user)
+		}
+		mut https_enabled := https_requested
 		mut http_host := form['http_host_${service.name}'].trim_space()
 		mut http_port := 0
 		mut tcp_routes := form['tcp_routes_${service.name}'].trim_space()
@@ -279,6 +286,7 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 				http_port:  http_port
 				tcp_routes: tcp_routes
 				udp_routes: udp_routes
+				https:      https_enabled
 			}) or {
 				return s.settings_response(app_uid, .bad_request,
 					'Service ${service.name}: ${err}', user)
@@ -292,6 +300,7 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 			http_host = ''
 			tcp_routes = ''
 			udp_routes = ''
+			https_enabled = false
 		}
 		settings << ServiceSettings{
 			uid:        service.uid
@@ -301,6 +310,7 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 			http_port:  http_port
 			tcp_routes: tcp_routes
 			udp_routes: udp_routes
+			https:      https_enabled
 		}
 	}
 	s.store.update_app(app_uid, name, description, compose) or {
@@ -313,7 +323,8 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 	}
 	for setting in settings {
 		s.store.update_service_settings(setting.uid, setting.image, setting.rolling,
-			setting.http_host, setting.http_port, setting.tcp_routes, setting.udp_routes) or {
+			setting.http_host, setting.http_port, setting.tcp_routes, setting.udp_routes,
+			setting.https) or {
 			return s.settings_response(app_uid, .internal_server_error,
 				'Settings were only partly saved.', user)
 		}
@@ -324,7 +335,8 @@ fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) 
 			return s.settings_response(app_uid, .internal_server_error,
 				'Settings saved, but Traefik entrypoints could not be applied.', user)
 		}
-		updater.sync_traefik_entrypoints(s.traefik_sync, all_services) or {
+		updater.sync_traefik_entrypoints(s.traefik_sync, all_services,
+			s.store.get_setting('letsencrypt_email') or { '' }) or {
 			eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
 			return s.settings_response(app_uid, .internal_server_error,
 				'Settings saved, but Traefik entrypoints could not be applied: ${err}', user)

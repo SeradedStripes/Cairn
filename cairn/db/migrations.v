@@ -40,6 +40,11 @@ fn migrations() []Migration {
 			name:    'app_env'
 			source:  $embed_file('migrations/0005_app_env.sql').to_string()
 		},
+		Migration{
+			version: 6
+			name:    'service_https'
+			source:  $embed_file('migrations/0006_https.sql').to_string()
+		},
 	]
 }
 

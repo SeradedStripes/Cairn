@@ -36,6 +36,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `POST /apps/<uid>/restart`: queues restart actions for running services.
 - `GET /deployments`: recent deployments across all apps.
 - `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
+- `POST /server/letsencrypt-email`: saves the LetsEncrypt email used for HTTPS certificates.
 - `GET /profile`: signed-in account details with sign out.
 - `GET /server/live`: live HTML fragment for the server metrics and update cards.
 - `POST /server/check-update`: starts a background check of the configured Cairn image.
@@ -84,7 +85,7 @@ Both sidebars collapse to icon-only mode and remember the choice.
 On narrow screens both sidebars stay as icon-only sidebars instead of becoming top bars.
 Settings edits the app name, description, and Compose source.
 The Compose service names must still match the existing services when saving.
-Settings also edits each service's image through the Compose source plus its rolling toggle and routing fields.
+Settings also edits each service's image through the Compose source plus its rolling toggle, HTTPS toggle, and routing fields.
 HTTP routing is a host and a container port served on the `web` entrypoint.
 TCP and UDP routing are separate `entrypoint:port` line lists.
 Rolling routing comes from these stored fields, not from Compose labels.

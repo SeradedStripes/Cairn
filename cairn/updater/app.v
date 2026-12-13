@@ -11,6 +11,7 @@ pub interface AppStore {
 	pending_deployments(limit int) ![]db.Deployment
 	app_by_uid(uid string) !db.App
 	service_by_uid(uid string) !db.Service
+	get_setting(key string) !string
 mut:
 	start_deployment(uid string) !bool
 	finish_deployment(uid string, status db.DeploymentStatus, message string) !
@@ -77,16 +78,18 @@ pub fn (mut a AppUpdater) run_once() !int {
 			a.store.finish_deployment(deployment.uid, .failed, err.str())!
 			continue
 		}
+		email := a.store.get_setting('letsencrypt_email') or { '' }
+		runtime_deployment := db.Deployment{
+			...deployment
+			env:          app.env
+			acme_enabled: email.trim_space() != ''
+		}
 		mut source := app.compose
 		if deployment.action != .stop {
-			source = a.transformer.transform(app.compose, app, service, deployment) or {
+			source = a.transformer.transform(app.compose, app, service, runtime_deployment) or {
 				a.store.finish_deployment(deployment.uid, .failed, err.str())!
 				continue
 			}
-		}
-		runtime_deployment := db.Deployment{
-			...deployment
-			env: app.env
 		}
 		mut failed := ''
 		if deployment.action == .stop {

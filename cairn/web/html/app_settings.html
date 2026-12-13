@@ -21,6 +21,9 @@
 		<label class="checkbox">
 			<input type="checkbox" name="rolling_{{service_name}}" value="1" {{service_rolling_checked}}> Rolling release
 		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="https_{{service_name}}" value="1" {{service_https_checked}}> HTTPS (LetsEncrypt)
+		</label>
 		<label>HTTP host
 			<input name="http_host_{{service_name}}" value="{{service_http_host}}" placeholder="web-app.example.org">
 		</label>

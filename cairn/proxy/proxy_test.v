@@ -161,6 +161,45 @@ fn test_transform_injects_app_env_file() {
 	assert doc2.value('services.web.env_file').array().len == 1
 }
 
+fn test_https_route_requires_acme_email_and_publishes_websecure() {
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
+	service := db.Service{
+		uid:       'svc1'
+		name:      'web'
+		rolling:   true
+		http_host: 'example.test'
+		http_port: 8080
+		https:     true
+	}
+	source := 'services:\n  web:\n    image: nginx\n'
+	manager.transform(source, db.App{ uid: 'app1' }, service, db.Deployment{}) or {
+		assert err.str().contains('LetsEncrypt email')
+		assert true
+		return
+	}
+	assert false, 'expected HTTPS without an email to be rejected'
+}
+
+fn test_publish_https_route_uses_websecure_with_cert_resolver() {
+	dynamic_dir := os.join_path(os.temp_dir(), 'cairn-https-test-${os.getpid()}-${time.now().unix_nano()}')
+	defer {
+		os.rmdir_all(dynamic_dir) or {}
+	}
+	mut manager := new(dynamic_dir, 'cairn-traefik', true)
+	manager.acme_enabled = true
+	routes := ServiceRoutes{
+		uid:       'svc1'
+		http_host: 'example.test'
+		http_port: 8080
+		https:     true
+	}
+	manager.publish(routes, '10.0.0.9')!
+	content := os.read_file(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))!
+	assert content.contains('websecure')
+	assert content.contains('letsencrypt')
+	assert content.contains('http://10.0.0.9:8080')
+}
+
 fn test_parse_port_routes_rejects_bad_lines() {
 	routes := parse_port_routes('# comment\n\ndns-tcp:53\n', 'TCP')!
 	assert routes.len == 1
@@ -198,7 +237,7 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 		tcp_routes: 'dns-tcp:53'
 		udp_routes: 'dns-udp:53'
 	}]
-	result := sync_entrypoints(static_path, ports_path, services)!
+	result := sync_entrypoints(static_path, ports_path, services, '')!
 	assert result.changed
 	assert result.recreate
 	doc := yaml.parse_text(os.read_file(static_path)!)!
@@ -214,7 +253,7 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 	assert override.contains('"53:53/udp"')
 	assert override.contains('"5353:5353/tcp"')
 
-	again := sync_entrypoints(static_path, ports_path, services)!
+	again := sync_entrypoints(static_path, ports_path, services, '')!
 	assert !again.changed
 	assert !again.recreate
 }
@@ -235,7 +274,7 @@ fn test_sync_entrypoints_rejects_listen_conflict_without_writing() {
 		rolling:    true
 		tcp_routes: 'other-tcp:80'
 	}]
-	sync_entrypoints(static_path, ports_path, services) or {
+	sync_entrypoints(static_path, ports_path, services, '') or {
 		assert err.str().contains('both listen on')
 		assert os.read_file(static_path)! == original
 		assert !os.exists(ports_path)
@@ -253,7 +292,7 @@ fn test_sync_entrypoints_applies_defaults_without_routes() {
 	static_path := os.join_path(dir, 'traefik.yml')
 	ports_path := os.join_path(dir, 'ports.yaml')
 	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n')!
-	result := sync_entrypoints(static_path, ports_path, []db.Service{})!
+	result := sync_entrypoints(static_path, ports_path, []db.Service{}, '')!
 	assert result.changed
 	assert result.recreate
 	assert os.exists(ports_path)
@@ -261,7 +300,32 @@ fn test_sync_entrypoints_applies_defaults_without_routes() {
 	assert doc.value('entryPoints.web.reusePort').string() == 'true'
 	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'
 
-	again := sync_entrypoints(static_path, ports_path, []db.Service{})!
+	again := sync_entrypoints(static_path, ports_path, []db.Service{}, '')!
 	assert !again.changed
 	assert !again.recreate
+}
+
+fn test_sync_entrypoints_maintains_acme_resolver() {
+	dir := os.join_path(os.temp_dir(), 'cairn-acme-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	static_path := os.join_path(dir, 'traefik.yml')
+	ports_path := os.join_path(dir, 'ports.yaml')
+	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n  websecure:\n    address: ":443"\n')!
+	result := sync_entrypoints(static_path, ports_path, []db.Service{}, 'admin@example.org')!
+	assert result.changed
+	doc := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc.value('certificatesResolvers.letsencrypt.acme.email').string() == 'admin@example.org'
+	assert doc.value('certificatesResolvers.letsencrypt.acme.storage').string().contains('acme.json')
+	assert doc.value('certificatesResolvers.letsencrypt.acme.httpChallenge.entryPoint').string() == 'web'
+
+	again := sync_entrypoints(static_path, ports_path, []db.Service{}, 'admin@example.org')!
+	assert !again.changed
+
+	removed := sync_entrypoints(static_path, ports_path, []db.Service{}, '')!
+	assert removed.changed
+	doc2 := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc2.value('certificatesResolvers.letsencrypt.acme.email') is yaml.Null
 }

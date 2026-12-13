@@ -11,12 +11,14 @@ pub interface Store {
 	service_by_uid(uid string) !db.Service
 	deployments(app_uid string) ![]db.Deployment
 	recent_deployments(limit int) ![]db.DeploymentSummary
+	get_setting(key string) !string
 mut:
 	create_app_with_services(name string, description string, compose string, services []db.NewService) !string
 	update_app(uid string, name string, description string, compose string) !
 	update_app_env(uid string, env string) !
-	update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) !
+	update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) !
 	set_service_desired_state(uid string, desired_state string) !
+	set_setting(key string, value string) !
 	create_service(app_uid string, name string, image string, rolling bool) !string
 	create_deployment(app_uid string, service_uid string, image string, action db.DeploymentAction) !string
 }

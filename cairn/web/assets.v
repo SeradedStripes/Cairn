@@ -209,6 +209,7 @@ fn service_setting_rows(services []db.Service) []map[string]string {
 			'service_name':            service.name
 			'service_image':           display(service.image)
 			'service_rolling_checked': if service.rolling { 'checked' } else { '' }
+			'service_https_checked':   if service.https { 'checked' } else { '' }
 			'service_http_host':       service.http_host
 			'service_http_port':       if service.http_port == 0 {
 				''
@@ -272,9 +273,11 @@ fn render_server_cards(info ServerInfo, status updater.ServerUpdateStatus, auth_
 	})
 }
 
-fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username string, auth_enabled bool) string {
-	content := server_template.replace('{{server_cards}}',
+fn render_server(info ServerInfo, status updater.ServerUpdateStatus, email string, error_message string, username string, auth_enabled bool) string {
+	mut content := server_template.replace('{{server_cards}}',
 		render_server_cards(info, status, auth_enabled))
+	content = content.replace('{{letsencrypt_email}}', escape_html(email))
+	content = content.replace('{{letsencrypt_error}}', escape_html(error_message))
 	return render_layout('Server', content, render_navigation('server'), render_account(username,
 		auth_enabled))
 }

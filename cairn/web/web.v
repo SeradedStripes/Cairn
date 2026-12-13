@@ -151,6 +151,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/logout' {
 					return s.logout(req)
 				}
+				'/server/letsencrypt-email' {
+					return s.set_letsencrypt_email(req, user)
+				}
 				'/server/check-update' {
 					return s.check_server_update()
 				}
@@ -224,7 +227,59 @@ fn (mut s Server) deployments_page(user db.User) http.Response {
 fn (s Server) server_page(user db.User) http.Response {
 	info := s.server_info()
 	status := s.update_manager.status()
-	return html_response(.ok, render_server(info, status, user.username, s.auth_enabled))
+	email := s.store.get_setting('letsencrypt_email') or { '' }
+	return html_response(.ok, render_server(info, status, email, '', user.username, s.auth_enabled))
+}
+
+fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'LetsEncrypt email requires authentication')
+	}
+	form := http.parse_form(req.data)
+	email := form['email'].trim_space()
+	if email != '' && !valid_email(email) {
+		info := s.server_info()
+		status := s.update_manager.status()
+		return html_response(.bad_request, render_server(info, status, email,
+			'Enter a valid email address.', user.username, s.auth_enabled))
+	}
+	s.store.set_setting('letsencrypt_email', email) or {
+		eprintln('cairn server: LetsEncrypt email could not be saved: ${err}')
+		return text_response(.internal_server_error, 'LetsEncrypt email could not be saved.')
+	}
+	if s.traefik_sync.enabled {
+		all_services := s.store.all_services() or { []db.Service{} }
+		updater.sync_traefik_entrypoints(s.traefik_sync, all_services, email) or {
+			eprintln('cairn server: Traefik entrypoint sync failed: ${err}')
+		}
+	}
+	return redirect('/server')
+}
+
+fn valid_email(value string) bool {
+	if value == '' || value.len > 254 || value.contains(' ') || value.contains('\t') {
+		return false
+	}
+	parts := value.split('@')
+	if parts.len != 2 {
+		return false
+	}
+	local := parts[0]
+	domain := parts[1]
+	if local == '' || !domain.contains('.') {
+		return false
+	}
+	for label in domain.split('.') {
+		if label == '' || label.starts_with('-') || label.ends_with('-') {
+			return false
+		}
+		for ch in label {
+			if !(ch.is_alnum() || ch == `-`) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 fn (s Server) profile_page(user db.User) http.Response {

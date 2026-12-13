@@ -78,7 +78,8 @@ pub fn (c Client) containers() ![]Container {
 // deploy runs the transformed Compose file with an image override for the selected service.
 pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deployment) ! {
 	candidate_deploy := c.proxy_enabled && service.rolling
-	manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
+	mut manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
+	manager.acme_enabled = deployment.acme_enabled
 	mut routes := proxy.ServiceRoutes{}
 	mut old_ids := []string{}
 	first_app_deploy := c.ensure_network('cairn-app-${service.app_uid}', true)!

@@ -49,8 +49,11 @@ Existing Cairn and Traefik config files are preserved by the installer.
 
 The Traefik OCI image includes a file provider watching `/var/lib/cairn/traefik/dynamic`.
 The installer bind-mounts Cairn's dynamic config directory into Traefik read-only.
-The default Traefik static config does not configure ACME certificate issuance.
-To use a certificate resolver, provide a custom `/etc/cairn/traefik.yml` before installation.
+Set a LetsEncrypt email on the Server page to enable ACME certificate issuance.
+Cairn then maintains a `letsencrypt` certificate resolver in the static config using the HTTP challenge.
+Certificates are stored under the Traefik state directory in the data directory.
+A custom certificate resolver in `traefik.yml` is replaced once an email is set.
+Clearing the email removes the resolver again.
 
 The installer exposes ports `80` and `443` for Traefik.
 TCP and UDP rolling routes use named entrypoints from the static Traefik config.

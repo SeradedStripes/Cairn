@@ -11,7 +11,8 @@ pub:
 	network     string
 	enabled     bool
 pub mut:
-	data_dir string
+	data_dir     string
+	acme_enabled bool
 }
 
 pub struct PortRoute {
@@ -26,6 +27,7 @@ pub:
 	uid       string
 	http_host string
 	http_port int
+	https     bool
 	tcp       []PortRoute
 	udp       []PortRoute
 }
@@ -50,12 +52,16 @@ pub fn parse_service_routes(service db.Service) !ServiceRoutes {
 	if host != '' && !valid_route_host(host) {
 		return error('HTTP host is invalid')
 	}
+	if service.https && host == '' {
+		return error('HTTPS requires an HTTP host')
+	}
 	tcp_routes := parse_port_routes(service.tcp_routes, 'TCP')!
 	udp_routes := parse_port_routes(service.udp_routes, 'UDP')!
 	return ServiceRoutes{
 		uid:       service.uid
 		http_host: host
 		http_port: service.http_port
+		https:     service.https && host != ''
 		tcp:       tcp_routes
 		udp:       udp_routes
 	}
@@ -149,6 +155,9 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
 			return error('rolling service requires routing configured in Settings')
 		}
+		if routes.https && !deployment.acme_enabled {
+			return error('HTTPS requires a LetsEncrypt email set on the Server page')
+		}
 		labels = compose_labels(service_config['labels'] or {
 			yaml.Any(map[string]yaml.Any{})
 		})!.clone()
@@ -241,6 +250,16 @@ pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 		backend_config['loadBalancer'] = yaml.Any(load_balancer)
 		mut routers := map[string]yaml.Any{}
 		routers[router_id] = yaml.Any(router)
+		if routes.https && m.acme_enabled {
+			mut secure_router := map[string]yaml.Any{}
+			secure_router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
+			secure_router['service'] = yaml.Any(router_id)
+			secure_router['entryPoints'] = yaml.Any([yaml.Any('websecure')])
+			secure_router['tls'] = yaml.Any({
+				'certResolver': yaml.Any('letsencrypt')
+			})
+			routers['${router_id}-secure'] = yaml.Any(secure_router)
+		}
 		mut services := map[string]yaml.Any{}
 		services[router_id] = yaml.Any(backend_config)
 		mut http_config := map[string]yaml.Any{}

@@ -48,6 +48,7 @@ pub:
 	http_port     int
 	tcp_routes    string
 	udp_routes    string
+	https         bool
 }
 
 pub struct Deployment {
@@ -64,6 +65,9 @@ pub:
 	// env is an in-memory snapshot of the app env text for this deployment.
 	// It is not stored in the deployments table.
 	env string
+	// acme_enabled is an in-memory snapshot of whether a
+	// Let's Encrypt email is configured for this deployment.
+	acme_enabled bool
 }
 
 // create_app_with_services inserts an app and its services in one transaction.
@@ -168,8 +172,8 @@ pub fn (mut c Client) update_app_env(uid string, env string) ! {
 	expect_one_affected(results, 'update app env')!
 }
 
-pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) ! {
-	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) ! {
+	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, https = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
 		[
 			Param(image),
 			Param(rolling),
@@ -177,6 +181,7 @@ pub fn (mut c Client) update_service_settings(uid string, image string, rolling 
 			Param(http_port),
 			Param(tcp_routes),
 			Param(udp_routes),
+			Param(https_enabled),
 			Param(uid),
 		])!
 	expect_one_affected(results, 'update service')!
@@ -192,7 +197,7 @@ pub fn (mut c Client) set_service_desired_state(uid string, desired_state string
 }
 
 pub fn (c Client) service_by_uid(uid string) !Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https
 		FROM services WHERE uid = ?',
 		[Param(uid)])!
 	if rows.values.len == 0 {
@@ -202,7 +207,7 @@ pub fn (c Client) service_by_uid(uid string) !Service {
 }
 
 pub fn (c Client) services(app_uid string) ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https
 		FROM services WHERE app_uid = ? ORDER BY name',
 		[Param(app_uid)])!
 	mut services := []Service{cap: rows.values.len}
@@ -213,7 +218,7 @@ pub fn (c Client) services(app_uid string) ![]Service {
 }
 
 pub fn (c Client) all_services() ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https
 		FROM services ORDER BY app_uid, name',
 		[])!
 	mut services := []Service{cap: rows.values.len}
@@ -309,8 +314,8 @@ fn app_from_row(row []json2.Any) !App {
 }
 
 fn service_from_row(row []json2.Any) !Service {
-	if row.len != 12 {
-		return error('service row has ${row.len} columns, expected 12')
+	if row.len != 13 {
+		return error('service row has ${row.len} columns, expected 13')
 	}
 	return Service{
 		uid:           text(row[0])
@@ -325,6 +330,7 @@ fn service_from_row(row []json2.Any) !Service {
 		http_port:     row[9].int()
 		tcp_routes:    text(row[10])
 		udp_routes:    text(row[11])
+		https:         row[12].int() != 0
 	}
 }
 
@@ -362,6 +368,23 @@ fn deployment_action(value string) !DeploymentAction {
 		'restart' { .restart }
 		else { return error('unknown deployment action: ${value}') }
 	}
+}
+
+pub fn (c Client) get_setting(key string) !string {
+	rows := c.query('SELECT value FROM settings WHERE key = ?', [Param(key)])!
+	if rows.values.len == 0 {
+		return ''
+	}
+	return text(rows.values[0][0])
+}
+
+pub fn (mut c Client) set_setting(key string, value string) ! {
+	results := c.execute('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+		[
+			Param(key),
+			Param(value),
+		])!
+	expect_one_affected(results, 'set setting')!
 }
 
 fn text(value json2.Any) string {

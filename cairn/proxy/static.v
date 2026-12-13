@@ -21,7 +21,7 @@ struct DesiredEntrypoint {
 // Existing entrypoints keep their configured addresses.
 // Missing entrypoints listen on the route target port.
 // It also writes the Compose ports override needed to publish those ports.
-pub fn sync_entrypoints(static_path string, ports_override_path string, services []db.Service) !EntrypointSyncResult {
+pub fn sync_entrypoints(static_path string, ports_override_path string, services []db.Service, email string) !EntrypointSyncResult {
 	mut desired := map[string]DesiredEntrypoint{}
 	for service in services {
 		if !service.rolling {
@@ -72,6 +72,17 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 		}
 	}
 	if apply_entrypoint_defaults(mut entrypoints)! {
+		changed = true
+	}
+	mut existing_resolver := root['certificatesResolvers'] or { yaml.null }
+	if email.trim_space() != '' {
+		desired_resolver := acme_resolver(email.trim_space())
+		if existing_resolver is yaml.Null || existing_resolver.to_yaml() != desired_resolver.to_yaml() {
+			root['certificatesResolvers'] = desired_resolver
+			changed = true
+		}
+	} else if existing_resolver !is yaml.Null {
+		root.delete('certificatesResolvers')
 		changed = true
 	}
 	validate_entrypoint_conflicts(entrypoints, desired)!
@@ -137,6 +148,20 @@ fn apply_entrypoint_defaults(mut entrypoints map[string]yaml.Any) !bool {
 		entrypoints[name] = yaml.Any(config)
 	}
 	return changed
+}
+
+fn acme_resolver(email string) yaml.Any {
+	mut acme := map[string]yaml.Any{}
+	acme['email'] = yaml.Any(email)
+	acme['storage'] = yaml.Any('/etc/traefik/state/acme.json')
+	acme['httpChallenge'] = yaml.Any({
+		'entryPoint': yaml.Any('web')
+	})
+	return yaml.Any({
+		'letsencrypt': yaml.Any({
+			'acme': yaml.Any(acme)
+		})
+	})
 }
 
 fn add_desired_entrypoint(mut desired map[string]DesiredEntrypoint, name string, protocol string, port int) ! {

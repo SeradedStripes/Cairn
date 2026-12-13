@@ -129,6 +129,10 @@ if ! printf '%s' "$server_page" | grep -q '<h1>Server</h1>' \
 	exit 1
 fi
 
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
+	-X POST "${web_addr}/server/letsencrypt-email" \
+	--data-urlencode 'email=ci-admin@example.test'
+
 app_compose='services:
   web:
     image: nginx:alpine
@@ -154,6 +158,7 @@ curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
 	--data-urlencode 'name=ci-smoke' \
 	--data-urlencode "compose=${app_compose}" \
 	--data-urlencode 'rolling_web=1' \
+	--data-urlencode 'https_web=1' \
 	--data-urlencode 'http_host_web=cairn-ci.local' \
 	--data-urlencode 'http_port_web=80'
 
@@ -174,6 +179,10 @@ wait_for_deployment "/apps/${app_uid}"
 route_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/traefik/dynamic/cairn-${service_uid}.yaml"
 if [ ! -s "$route_file" ]; then
 	echo "cairn integration: Traefik route file was not created: ${route_file}" >&2
+	exit 1
+fi
+if ! grep -q 'websecure' "$route_file" || ! grep -q 'letsencrypt' "$route_file"; then
+	echo 'cairn integration: Traefik route file has no HTTPS LetsEncrypt router' >&2
 	exit 1
 fi
 wait_for_traefik_route

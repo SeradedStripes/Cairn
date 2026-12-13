@@ -7,6 +7,7 @@ mut:
 	deployments []db.Deployment
 	services    map[string]db.Service
 	apps        map[string]db.App
+	settings    map[string]string
 }
 
 struct TestAppRuntime {
@@ -20,6 +21,10 @@ struct TestComposeTransformer {
 
 fn (s TestAppStore) app_by_uid(uid string) !db.App {
 	return s.apps[uid] or { error('app not found: ${uid}') }
+}
+
+fn (s TestAppStore) get_setting(key string) !string {
+	return s.settings[key] or { '' }
 }
 
 fn (s TestAppStore) pending_deployments(limit int) ![]db.Deployment {

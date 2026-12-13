@@ -12,6 +12,7 @@ mut:
 	sessions        map[string]db.Session
 	app_data        []db.AppSummary
 	env_data        map[string]string
+	settings_data   map[string]string
 	service_data    map[string][]db.Service
 	deployment_data map[string][]db.Deployment
 	recent_data     []db.DeploymentSummary
@@ -22,6 +23,7 @@ fn new_test_store() TestStore {
 		users:           map[string]db.User{}
 		sessions:        map[string]db.Session{}
 		env_data:        map[string]string{}
+		settings_data:   map[string]string{}
 		service_data:    map[string][]db.Service{}
 		deployment_data: map[string][]db.Deployment{}
 	}
@@ -199,7 +201,15 @@ fn (mut s TestStore) update_app_env(uid string, env string) ! {
 	s.env_data[uid] = env
 }
 
-fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) ! {
+fn (s TestStore) get_setting(key string) !string {
+	return s.settings_data[key] or { '' }
+}
+
+fn (mut s TestStore) set_setting(key string, value string) ! {
+	s.settings_data[key] = value
+}
+
+fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) ! {
 	for app_uid, services in s.service_data {
 		for i in 0 .. services.len {
 			if services[i].uid == uid {
@@ -218,6 +228,7 @@ fn (mut s TestStore) update_service_settings(uid string, image string, rolling b
 					http_port:     http_port
 					tcp_routes:    tcp_routes
 					udp_routes:    udp_routes
+					https:         https_enabled
 				}
 				s.service_data[app_uid] = stored
 				return
@@ -389,7 +400,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.8'
 		message:           'A newer Cairn image is available.'
 	}
-	same_body := render_server(info, same_version, 'admin', true)
+	same_body := render_server(info, same_version, '', '', 'admin', true)
 	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
 
 	newer_version := updater.ServerUpdateStatus{
@@ -398,7 +409,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.9'
 		message:           'A newer Cairn image is available.'
 	}
-	newer_body := render_server(info, newer_version, 'admin', true)
+	newer_body := render_server(info, newer_version, '', '', 'admin', true)
 	assert newer_body.contains('class="" method="post" action="/server/update"')
 }
 
@@ -1067,13 +1078,14 @@ fn test_app_settings_page_and_save_rolling_routing() {
 	assert page.body.contains('name="udp_routes_web"')
 	assert page.body.contains('name="rolling_web"')
 
-	body := 'name=demo&description=Updated+desc&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D&rolling_web=1&http_host_web=example.test&http_port_web=8080&tcp_routes_web=dns-tcp%3A53&udp_routes_web=dns-udp%3A53'
+	body := 'name=demo&description=Updated+desc&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D&rolling_web=1&https_web=1&http_host_web=example.test&http_port_web=8080&tcp_routes_web=dns-tcp%3A53&udp_routes_web=dns-udp%3A53'
 	saved := server.handle(post_request('/apps/app1/settings', body))
 	assert saved.status_code == 303
 	assert required_header(saved, .location) == '/apps/app1/settings'
 	assert store.app_data[0].description == 'Updated desc'
 	service := store.services('app1')![0]
 	assert service.rolling
+	assert service.https
 	assert service.http_host == 'example.test'
 	assert service.http_port == 8080
 	assert service.tcp_routes == 'dns-tcp:53'
@@ -1127,6 +1139,33 @@ fn test_environment_rejects_invalid_lines() {
 	assert resp.status_code == 400
 	assert resp.body.contains('KEY=value')
 	assert store.app_by_uid('app1')!.env == ''
+}
+
+fn test_server_letsencrypt_email_saves_and_validates() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, true)
+	server.auth.register_admin('admin', 'longpassword123')!
+	login := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
+	token := cookie_value(required_header(login, .set_cookie), auth.session_cookie)!
+
+	page := server.handle(get_request_with_cookie('/server', token))
+	assert page.status_code == 200
+	assert page.body.contains('name="email"')
+	assert page.body.contains('LetsEncrypt email')
+
+	saved := server.handle(post_request_with_cookie('/server/letsencrypt-email',
+		'email=admin%40example.org', token))
+	assert saved.status_code == 303
+	assert store.get_setting('letsencrypt_email')! == 'admin@example.org'
+
+	shown := server.handle(get_request_with_cookie('/server', token))
+	assert shown.body.contains('value="admin@example.org"')
+
+	invalid := server.handle(post_request_with_cookie('/server/letsencrypt-email',
+		'email=not-an-email', token))
+	assert invalid.status_code == 400
+	assert invalid.body.contains('valid email')
+	assert store.get_setting('letsencrypt_email')! == 'admin@example.org'
 }
 
 fn test_write_routes_require_login() {

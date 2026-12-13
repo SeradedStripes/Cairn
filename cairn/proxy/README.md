@@ -20,6 +20,8 @@ Set the fields below before the next rolling deploy of an existing service.
 The HTTP fields are a host and a container port.
 Cairn publishes a router matching `Host(<host>)` on the `web` entrypoint.
 It forwards to the candidate backend at the configured container port.
+With HTTPS enabled for the service, Cairn also publishes a `websecure` router with the `letsencrypt` certificate resolver.
+HTTPS deploys require a LetsEncrypt email configured on the Server page.
 
 The TCP and UDP fields are separate lists with one `entrypoint:port` per line.
 The port is the container port on the candidate.

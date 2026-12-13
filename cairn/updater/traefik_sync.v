@@ -18,11 +18,11 @@ pub:
 }
 
 // sync_traefik_entrypoints applies entrypoint changes and recreates Traefik only when needed.
-pub fn sync_traefik_entrypoints(cfg TraefikSyncConfig, services []db.Service) !bool {
+pub fn sync_traefik_entrypoints(cfg TraefikSyncConfig, services []db.Service, email string) !bool {
 	if !cfg.enabled || cfg.static_path == '' {
 		return false
 	}
-	result := proxy.sync_entrypoints(cfg.static_path, cfg.ports_override, services)!
+	result := proxy.sync_entrypoints(cfg.static_path, cfg.ports_override, services, email)!
 	if !result.recreate {
 		return result.changed
 	}
@@ -70,7 +70,8 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 		}
 		if !list_failed {
 			mut sync_failed := false
-			sync_traefik_entrypoints(cfg, services) or {
+			email := store.get_setting('letsencrypt_email') or { '' }
+			sync_traefik_entrypoints(cfg, services, email) or {
 				sync_failed = true
 				message := '${err}'
 				if message != last_error {

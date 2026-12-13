@@ -38,18 +38,18 @@ fn test_sync_traefik_entrypoints_recreates_only_on_change() {
 		rolling:    true
 		tcp_routes: 'dns-tcp:53'
 	}]
-	changed := sync_traefik_entrypoints(cfg, services)!
+	changed := sync_traefik_entrypoints(cfg, services, '')!
 	assert changed
 	assert os.read_file(static_path)!.contains('dns-tcp')
 	first_log := os.read_file(log_path)!
 	assert first_log.contains('traefik')
 
-	again := sync_traefik_entrypoints(cfg, services)!
+	again := sync_traefik_entrypoints(cfg, services, '')!
 	assert !again
 	assert os.read_file(log_path)! == first_log
 }
 
 fn test_sync_traefik_entrypoints_skips_when_disabled() {
 	cfg := TraefikSyncConfig{}
-	assert sync_traefik_entrypoints(cfg, []db.Service{})! == false
+	assert sync_traefik_entrypoints(cfg, []db.Service{}, '')! == false
 }

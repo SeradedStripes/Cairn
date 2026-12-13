@@ -4,3 +4,18 @@
 <section class="server-grid" aria-label="Cairn servers" data-live-url="/server/live" data-live-interval="3000">
 {{server_cards}}
 </section>
+
+<section class="server-card" aria-label="LetsEncrypt">
+	<div>
+		<p class="server-kicker">Certificates</p>
+		<h2>LetsEncrypt</h2>
+	</div>
+	<p class="meta">Email used for HTTPS certificates on rolling services with HTTPS enabled in app Settings. Leave blank to disable HTTPS.</p>
+	<p class="error">{{letsencrypt_error}}</p>
+	<form method="post" action="/server/letsencrypt-email">
+		<label>LetsEncrypt email
+			<input type="email" name="email" value="{{letsencrypt_email}}" placeholder="admin@example.org">
+		</label>
+		<button type="submit">Save email</button>
+	</form>
+</section>

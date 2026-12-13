@@ -73,6 +73,9 @@ services:
         target: /var/lib/cairn/traefik/dynamic
         read_only: true
       - type: bind
+        source: ${CAIRN_DATA_DIR}/traefik
+        target: /etc/traefik/state
+      - type: bind
         source: ${TRAEFIK_CONFIG}
         target: /etc/traefik/traefik.yml
         read_only: true
