@@ -28,6 +28,9 @@ set -eu
 args=$*
 printf '%s | %s\n' "${CAIRN_IMAGE:-}" "$args" >> "$FAKE_NERDCTL_LOG"
 case "$args" in
+	*'{{.HostConfig.NetworkMode}}'*)
+		printf 'host\n'
+		;;
 	*'logs cairn-traefik-next'*)
 		printf 'Starting provider aggregator\n'
 		;;

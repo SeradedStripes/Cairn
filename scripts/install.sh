@@ -136,6 +136,12 @@ fi
 if [ ! -f "$traefik_config" ]; then
 	cp "${project_dir}/docker/traefik/traefik.yml" "$traefik_config"
 	chmod 0644 "$traefik_config"
+	if [ "$cairn_traefik_http_port" != 80 ]; then
+		sed -i "s/address: \":80\"/address: \":${cairn_traefik_http_port}\"/" "$traefik_config"
+	fi
+	if [ "$cairn_traefik_https_port" != 443 ]; then
+		sed -i "s/address: \":443\"/address: \":${cairn_traefik_https_port}\"/" "$traefik_config"
+	fi
 fi
 
 nerdctl --address "$containerd_socket" network inspect cairn-traefik >/dev/null 2>&1 \

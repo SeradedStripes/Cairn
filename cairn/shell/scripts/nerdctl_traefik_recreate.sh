@@ -14,9 +14,11 @@ if [ -f "$compose_env" ]; then
 fi
 
 # Blue/green Traefik replacement:
-# start the next container in the current container's network namespace,
+# start the next container with host networking,
 # wait until it serves, drain the old one, then promote the next by rename.
-# Both bind the same entrypoints with reusePort in the shared namespace.
+# Both bind the same entrypoint ports with reusePort on the host.
+# Installs whose Traefik container is not on the host network yet
+# fall back to a sequential Compose recreate.
 
 cleanup_next() {
 	"$nerdctl_bin" --address "$socket" rm --force cairn-traefik-next >/dev/null 2>&1 || true
@@ -35,13 +37,19 @@ if ! "$nerdctl_bin" --address "$socket" inspect cairn-traefik >/dev/null 2>&1; t
 	compose_up_traefik
 fi
 
+network_mode=$("$nerdctl_bin" --address "$socket" inspect \
+	--format '{{.HostConfig.NetworkMode}}' cairn-traefik 2>/dev/null || true)
+if [ "$network_mode" != host ]; then
+	compose_up_traefik
+fi
+
 cleanup_next
 trap cleanup_next EXIT
 
 "$nerdctl_bin" --address "$socket" run --detach \
 	--name cairn-traefik-next \
 	--pull never \
-	--net container:cairn-traefik \
+	--net host \
 	--restart unless-stopped \
 	--volume "${TRAEFIK_CONFIG}:/etc/traefik/traefik.yml:ro" \
 	--volume "${CAIRN_DATA_DIR}/traefik/dynamic:/var/lib/cairn/traefik/dynamic:ro" \

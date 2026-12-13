@@ -19,7 +19,7 @@ fn test_sync_traefik_entrypoints_recreates_only_on_change() {
 	os.write_file(compose_path, 'services: {}\n')!
 	os.write_file(env_path, 'TRAEFIK_IMAGE=cairn-traefik:ci\nTRAEFIK_CONFIG=/tmp/traefik.yml\nCAIRN_DATA_DIR=/tmp/cairn-data\n')!
 	fake := os.join_path(dir, 'fake-nerdctl')
-	os.write_file(fake, '#!/bin/sh\nprintf "%s\\n" "$@" >> "${log_path}"\nif [ "$3" = logs ]; then printf "Starting provider aggregator\\n"; fi\nexit 0\n')!
+	os.write_file(fake, '#!/bin/sh\nprintf "%s\\n" "$@" >> "${log_path}"\nif [ "$3" = logs ]; then printf "Starting provider aggregator\\n"; fi\nif [ "$5" = "{{.HostConfig.NetworkMode}}" ]; then printf "host\\n"; fi\nexit 0\n')!
 	os.chmod(fake, 0o755)!
 
 	cfg := TraefikSyncConfig{

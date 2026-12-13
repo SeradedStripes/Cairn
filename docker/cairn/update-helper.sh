@@ -140,11 +140,19 @@ bluegreen_traefik() {
 			--detach --force-recreate --pull never traefik
 		return $?
 	fi
+	network_mode=$("$nerdctl" --address "$socket" inspect \
+		--format '{{.HostConfig.NetworkMode}}' cairn-traefik 2>/dev/null || true)
+	if [ "$network_mode" != host ]; then
+		TRAEFIK_IMAGE="$bluegreen_image" "$nerdctl" --address "$socket" compose \
+			--project-name cairn -f "$compose_file" up \
+			--detach --force-recreate --pull never traefik
+		return $?
+	fi
 	"$nerdctl" --address "$socket" rm --force cairn-traefik-next >/dev/null 2>&1 || true
 	if ! "$nerdctl" --address "$socket" run --detach \
 		--name cairn-traefik-next \
 		--pull never \
-		--net container:cairn-traefik \
+		--net host \
 		--restart unless-stopped \
 		--volume "${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}:/etc/traefik/traefik.yml:ro" \
 		--volume "${CAIRN_DATA_DIR:-/var/lib/cairn}/traefik/dynamic:/var/lib/cairn/traefik/dynamic:ro" \
