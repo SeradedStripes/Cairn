@@ -12,6 +12,8 @@ const app_template = $embed_file('html/app.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
 const server_template = $embed_file('html/server.html').to_string()
+const server_cards_template = $embed_file('html/server_cards.html').to_string()
+const live_script = $embed_file('html/live.js').to_string()
 const login_template = $embed_file('html/login.html').to_string()
 const setup_template = $embed_file('html/setup.html').to_string()
 const not_found_template = $embed_file('html/not_found.html').to_string()
@@ -118,7 +120,7 @@ fn render_recent_deployments(deployments []db.DeploymentSummary, username string
 		render_account(username, auth_enabled))
 }
 
-fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username string, auth_enabled bool) string {
+fn render_server_cards(info ServerInfo, status updater.ServerUpdateStatus, auth_enabled bool) string {
 	available_version := if status.available_version == '' { '-' } else { status.available_version }
 	check_form_class := if !auth_enabled || status.status in ['checking', 'updating'] {
 		'update-action-hidden'
@@ -132,7 +134,7 @@ fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username st
 	} else {
 		'update-action-hidden'
 	}
-	content := render(server_template, {
+	return render(server_cards_template, {
 		'server_name':       info.name
 		'version':           status.current_version
 		'uptime':            info.uptime
@@ -146,6 +148,11 @@ fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username st
 		'check_form_class':  check_form_class
 		'update_form_class': update_form_class
 	})
+}
+
+fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username string, auth_enabled bool) string {
+	content := server_template.replace('{{server_cards}}',
+		render_server_cards(info, status, auth_enabled))
 	return render_layout('Server', content, render_navigation('server'), render_account(username,
 		auth_enabled))
 }

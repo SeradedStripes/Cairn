@@ -248,6 +248,28 @@ fn test_server_page_displays_current_server_metrics_and_update_controls() {
 	assert resp.body.contains('href="/server" aria-current="page"')
 	assert resp.body.contains('action="/server/check-update"')
 	assert resp.body.contains('class="update-action-hidden" method="post" action="/server/check-update"')
+	assert resp.body.contains('data-live-url="/server/live"')
+	assert resp.body.contains('data-live-interval="3000"')
+	assert resp.body.contains('<script src="/live.js" defer></script>')
+	assert required_header(resp, .cache_control) == 'no-store'
+}
+
+fn test_server_live_returns_only_cards() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/server/live'))
+	assert resp.status_code == 200
+	assert resp.body.contains('Current server')
+	assert resp.body.contains('Cairn updates')
+	assert !resp.body.contains('<h1>Server</h1>')
+	assert !resp.body.contains('<aside class="sidebar">')
+	assert required_header(resp, .cache_control) == 'no-store'
+}
+
+fn test_server_live_requires_login() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
+	resp := server.handle(get_request('/server/live'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/login'
 }
 
 fn test_update_button_hides_when_available_version_matches_current() {
@@ -294,6 +316,17 @@ fn test_stylesheet_is_embedded_and_served() {
 	assert resp.body.contains('color-scheme: dark')
 	assert resp.body.contains('.sidebar')
 	assert resp.body.contains('font-family')
+}
+
+fn test_live_script_is_embedded_and_served() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	resp := server.handle(get_request('/live.js'))
+	assert resp.status_code == 200
+	assert required_header(resp, .content_type) == 'text/javascript; charset=utf-8'
+	assert resp.body.contains('data-live-url')
+	assert resp.body.contains('setInterval')
+	assert resp.body.contains('visibilitychange')
+	assert resp.body.contains("redirect: 'manual'")
 }
 
 fn test_login_redirects_to_setup_when_no_admin() {

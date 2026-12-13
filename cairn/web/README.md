@@ -10,7 +10,8 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 - `setup.v`: first-run administrator setup.
 - `write.v`: app, service, and deployment form handlers with validation.
 - `store.v`: the DB surface the dashboard uses.
-- `assets.v`: embedded templates, stylesheet, rendering, and escaping.
+- `assets.v`: embedded templates, stylesheet, scripts, rendering, and escaping.
+- `html/live.js`: client-side polling for elements marked with `data-live-url`.
 
 ## Routes
 
@@ -22,6 +23,7 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 - `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
 - `GET /deployments`: recent deployments across all apps.
 - `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
+- `GET /server/live`: live HTML fragment for the server metrics and update cards.
 - `POST /server/check-update`: starts a background check of the configured Cairn image.
 - `POST /server/update`: starts a Cairn-only image update when one is available.
 - `GET /setup`: first-run administrator setup.
@@ -30,6 +32,18 @@ HTML and CSS live in `html/` and `css/` and are embedded into the binary with `$
 - `POST /login`: verifies credentials and sets the session cookie.
 - `POST /logout`: deletes the session and clears the cookie.
 - `GET /style.css`: embedded stylesheet.
+- `GET /live.js`: embedded live-region polling script.
+
+## Live regions
+
+Any element with `data-live-url` is refreshed by `/live.js`.
+`data-live-interval` sets the poll interval in milliseconds and defaults to 2000.
+The endpoint returns the element's replacement inner HTML, not a full page.
+Keep the live element itself in the page and put the changing content inside it.
+The script pauses while the tab is hidden and refreshes immediately when it becomes visible.
+Polling stops for elements that leave the document.
+Fragments should not contain nested live regions.
+The Server page uses this for metrics and update status so uptime and check results update without a reload.
 
 ## Writes
 

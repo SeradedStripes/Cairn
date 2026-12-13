@@ -72,11 +72,17 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server' {
 					return s.server_page(user)
 				}
+				'/server/live' {
+					return s.server_live()
+				}
 				'/apps/new' {
 					return s.new_app_page(user)
 				}
 				'/style.css' {
 					return stylesheet_response()
+				}
+				'/live.js' {
+					return live_script_response()
 				}
 				else {
 					if path.starts_with('/apps/') {
@@ -154,6 +160,12 @@ fn (s Server) server_page(user db.User) http.Response {
 	return html_response(.ok, render_server(info, status, user.username, s.auth_enabled))
 }
 
+fn (s Server) server_live() http.Response {
+	info := s.server_info()
+	status := s.update_manager.status()
+	return html_response(.ok, render_server_cards(info, status, s.auth_enabled))
+}
+
 fn (s Server) check_server_update() http.Response {
 	if !s.auth_enabled {
 		return text_response(.forbidden, 'server updates require authentication')
@@ -177,7 +189,7 @@ fn (s Server) update_server() http.Response {
 }
 
 fn is_public_path(path string) bool {
-	return path == '/login' || path == '/setup' || path == '/style.css'
+	return path == '/login' || path == '/setup' || path == '/style.css' || path == '/live.js'
 }
 
 fn stylesheet_response() http.Response {
@@ -187,9 +199,17 @@ fn stylesheet_response() http.Response {
 	return resp
 }
 
+fn live_script_response() http.Response {
+	mut resp := http.new_response(status: .ok, body: live_script)
+	resp.header.add(.content_type, 'text/javascript; charset=utf-8')
+	resp.header.add(.cache_control, 'no-cache')
+	return resp
+}
+
 fn html_response(status http.Status, body string) http.Response {
 	mut resp := http.new_response(status: status, body: body)
 	resp.header.add(.content_type, 'text/html; charset=utf-8')
+	resp.header.add(.cache_control, 'no-store')
 	resp.header.add(.x_content_type_options, 'nosniff')
 	return resp
 }
