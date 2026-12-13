@@ -250,7 +250,7 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 	assert doc.value('entryPoints.dns-udp.reusePort').string() == 'true'
 	assert doc.value('providers.file.directory').string() == '/tmp/dynamic'
 	override := os.read_file(ports_path)!
-	assert !override.contains('ports:')
+	assert override.contains('ports: []')
 	assert override.contains('target: /etc/traefik/state')
 
 	again := sync_entrypoints(static_path, ports_path, services, '', [])!
@@ -348,6 +348,7 @@ fn test_sync_entrypoints_applies_custom_entrypoints() {
 	assert doc.value('entryPoints.dns-udp.reusePort').string() == 'true'
 	assert !os.read_file(ports_path)!.contains('5353:')
 	assert os.read_file(ports_path)!.contains('target: /etc/traefik/state')
+	assert os.read_file(ports_path)!.contains('network_mode: host')
 
 	changed := [db.TraefikEntrypoint{ name: 'dns-udp', address: ':5354/udp' }]
 	updated := sync_entrypoints(static_path, ports_path, []db.Service{}, '', changed)!

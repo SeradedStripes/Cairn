@@ -59,6 +59,8 @@ The installer exposes ports `80` and `443` for Traefik.
 Traefik runs on the host network so its entrypoints bind host ports directly, which blue/green replacement relies on.
 `TRAEFIK_HTTP_PORT` and `TRAEFIK_HTTPS_PORT` are templated into the static config on first install.
 Existing installs keep their configured entrypoint addresses when switching to host networking.
+Installs that predate host networking migrate automatically on their next Traefik recreate through the generated Compose override.
+No installer rerun is needed for that switch.
 TCP and UDP rolling routes use named entrypoints from the static Traefik config.
 Cairn is bind-mounted the host `traefik.yml` read-write and maintains its `entryPoints` section.
 Existing custom entrypoints keep their addresses.
