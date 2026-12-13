@@ -26,6 +26,12 @@ set -eu
 args=$*
 printf '%s | %s\n' "${CAIRN_IMAGE:-}" "$args" >> "$FAKE_NERDCTL_LOG"
 case "$args" in
+	*'inspect --format {{.Config.Image}} cairn-traefik'*)
+		printf 'cairn-traefik:ci\n'
+		;;
+	*'inspect --format {{.Config.Image}} cairn'*)
+		printf 'cairn:ci\n'
+		;;
 	*'inspect --format {{.Image}} cairn-traefik'*)
 		printf 'sha256:traefik-old\n'
 		;;
@@ -37,6 +43,12 @@ case "$args" in
 		;;
 	*'inspect --format {{.State.Status}} cairn'*)
 		printf 'running\n'
+		;;
+	*'image inspect --format {{.Id}} cairn-traefik:ci'*)
+		printf 'sha256:traefik-old-manifest\n'
+		;;
+	*'image inspect --format {{.Id}} cairn:ci'*)
+		printf 'sha256:old-manifest\n'
 		;;
 	*'image inspect --format {{.Id}} '*)
 		printf 'sha256:new\n'
@@ -114,6 +126,12 @@ if grep -q 'compose .*--env-file' "$FAKE_NERDCTL_LOG"; then
 	echo 'Cairn update helper passed Compose interpolation variables into the container' >&2
 	exit 1
 fi
+
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=cairn-traefik:ci|' "${tmp_dir}/etc/cairn/compose.env"
+export CAIRN_UPDATE_IMAGE=cairn:ci
+export CAIRN_UPDATE_PULL_POLICY=never
+"${tmp_dir}/update-helper.sh" check "${tmp_dir}/data/unchanged.state" v0.0.2 8080 check2
+test "$(sed -n '1p' "${tmp_dir}/data/unchanged.state")" = up_to_date
 
 export CAIRN_UPDATE_IMAGE=ghcr.io/seradedstripes/cairn:v0.0.3
 export FAIL_NEW_IMAGE=1

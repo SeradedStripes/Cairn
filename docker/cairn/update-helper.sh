@@ -161,8 +161,21 @@ current_image_id=$("$nerdctl" --address "$socket" inspect --format '{{.Image}}' 
 	write_state failed '' 'Could not inspect the running Cairn image.'
 	exit 1
 }
+current_image_ref=$("$nerdctl" --address "$socket" inspect --format '{{.Config.Image}}' cairn 2>/dev/null || true)
+current_image_manifest_id=''
+if [ -n "$current_image_ref" ]; then
+	current_image_manifest_id=$("$nerdctl" --address "$socket" image inspect \
+		--format '{{.Id}}' "$current_image_ref" 2>/dev/null || true)
+fi
 current_traefik_image_id=$("$nerdctl" --address "$socket" inspect \
 	--format '{{.Image}}' cairn-traefik 2>/dev/null || true)
+current_traefik_image_ref=$("$nerdctl" --address "$socket" inspect \
+	--format '{{.Config.Image}}' cairn-traefik 2>/dev/null || true)
+current_traefik_manifest_id=''
+if [ -n "$current_traefik_image_ref" ]; then
+	current_traefik_manifest_id=$("$nerdctl" --address "$socket" image inspect \
+		--format '{{.Id}}' "$current_traefik_image_ref" 2>/dev/null || true)
+fi
 previous_traefik_image=${TRAEFIK_IMAGE:-$traefik_target_image}
 if [ "$pull_policy" = never ] && [ -n "${TRAEFIK_IMAGE:-}" ]; then
 	traefik_target_image=$TRAEFIK_IMAGE
@@ -193,21 +206,34 @@ latest_image_id=$("$nerdctl" --address "$socket" image inspect --format '{{.Id}}
 latest_version=$(image_version "$latest_image")
 latest_traefik_image_id=$("$nerdctl" --address "$socket" image inspect \
 	--format '{{.Id}}' "$traefik_target_image" 2>/dev/null || true)
+cairn_changed=false
+if [ -n "$current_image_manifest_id" ] && [ -n "$latest_image_id" ]; then
+	if [ "$current_image_manifest_id" != "$latest_image_id" ]; then
+		cairn_changed=true
+	fi
+elif [ "$current_image_id" != "$latest_image_id" ]; then
+	cairn_changed=true
+fi
 traefik_changed=false
 traefik_version=latest
-if [ -n "$current_traefik_image_id" ] && [ -n "$latest_traefik_image_id" ] \
+if [ -n "$current_traefik_manifest_id" ] && [ -n "$latest_traefik_image_id" ]; then
+	if [ "$current_traefik_manifest_id" != "$latest_traefik_image_id" ]; then
+		traefik_changed=true
+		traefik_version=$(image_version "$traefik_target_image")
+	fi
+elif [ -n "$current_traefik_image_id" ] && [ -n "$latest_traefik_image_id" ] \
 	&& [ "$current_traefik_image_id" != "$latest_traefik_image_id" ]; then
 	traefik_changed=true
 	traefik_version=$(image_version "$traefik_target_image")
 fi
 
-if [ "$current_image_id" = "$latest_image_id" ] && [ "$traefik_changed" = false ]; then
+if [ "$cairn_changed" = false ] && [ "$traefik_changed" = false ]; then
 	write_state up_to_date "$latest_version" 'Cairn is already using the latest image.'
 	exit 0
 fi
 
 if [ "$action" = check ]; then
-	if [ "$current_image_id" != "$latest_image_id" ]; then
+	if [ "$cairn_changed" = true ]; then
 		write_state available "$latest_version" 'A newer Cairn image is available.'
 	else
 		write_state available "$traefik_version" 'A newer Traefik image is available.'
