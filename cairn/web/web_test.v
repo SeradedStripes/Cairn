@@ -3,6 +3,7 @@ module web
 import auth
 import db
 import net.http
+import updater
 
 struct TestStore {
 mut:
@@ -247,6 +248,27 @@ fn test_server_page_displays_current_server_metrics_and_update_controls() {
 	assert resp.body.contains('href="/server" aria-current="page"')
 	assert resp.body.contains('action="/server/check-update"')
 	assert resp.body.contains('class="update-action-hidden" method="post" action="/server/check-update"')
+}
+
+fn test_update_button_hides_when_available_version_matches_current() {
+	info := ServerInfo{}
+	same_version := updater.ServerUpdateStatus{
+		status:            'available'
+		current_version:   'v0.0.8'
+		available_version: 'v0.0.8'
+		message:           'A newer Cairn image is available.'
+	}
+	same_body := render_server(info, same_version, 'admin', true)
+	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
+
+	newer_version := updater.ServerUpdateStatus{
+		status:            'available'
+		current_version:   'v0.0.8'
+		available_version: 'v0.0.9'
+		message:           'A newer Cairn image is available.'
+	}
+	newer_body := render_server(info, newer_version, 'admin', true)
+	assert newer_body.contains('class="" method="post" action="/server/update"')
 }
 
 fn test_server_update_action_requires_authentication() {

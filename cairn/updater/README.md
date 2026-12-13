@@ -45,7 +45,10 @@ The release tag script updates both `cairn/v.mod` and `updater.cairn_version` in
 ## Container updater
 
 The Server page checks the public GHCR `latest` image against the image currently running as Cairn.
-The check and update operations run in a detached helper container so the updater remains alive while Cairn is recreated.
+The check reads the registry image index, platform manifest, and image config without pulling image layers.
+The full image is pulled only when an update runs.
+When `CAIRN_UPDATE_PULL_POLICY` is `never` or the image reference is local, the check compares locally stored image IDs instead.
+The update operation runs in a detached helper container so the updater remains alive while Cairn is recreated.
 The helper uses the host nerdctl binary mounted at its original path and the host containerd socket.
 It recreates only the Cairn Compose service and does not touch Traefik or application containers.
 The helper waits for the new Cairn web endpoint to respond and restores the previous image if it does not become ready.

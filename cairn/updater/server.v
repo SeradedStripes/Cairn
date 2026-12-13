@@ -62,6 +62,10 @@ pub fn (m ServerUpdateManager) status() ServerUpdateStatus {
 }
 
 pub fn (m ServerUpdateManager) start_check() ! {
+	if m.uses_registry_metadata() {
+		m.check_registry_metadata()!
+		return
+	}
 	m.start('check')!
 }
 
@@ -104,22 +108,95 @@ fn (m ServerUpdateManager) start(action string) ! {
 }
 
 fn (m ServerUpdateManager) running_version() string {
+	return m.running_image().version
+}
+
+struct RunningImage {
+	version string
+	digest  string
+}
+
+fn (m ServerUpdateManager) running_image() RunningImage {
 	fallback := if m.current_version == '' { cairn_version } else { m.current_version }
 	if m.nerdctl_bin == '' || m.socket == '' {
-		return fallback
+		return RunningImage{
+			version: fallback
+		}
 	}
-	result := shell.run(.nerdctl_inspect, [m.nerdctl_bin, m.socket, 'cairn']) or { return fallback }
+	result := shell.run(.nerdctl_inspect, [m.nerdctl_bin, m.socket, 'cairn']) or {
+		return RunningImage{
+			version: fallback
+		}
+	}
 	if result.exit_code != 0 {
-		return fallback
+		return RunningImage{
+			version: fallback
+		}
 	}
 	containers := json2.decode[[]json2.Any](result.stdout, json2.DecoderOptions{}) or {
-		return fallback
+		return RunningImage{
+			version: fallback
+		}
 	}
 	if containers.len == 0 {
-		return fallback
+		return RunningImage{
+			version: fallback
+		}
 	}
-	config := (containers[0].as_map()['Config'] or { json2.null }).as_map()
-	return image_version(config, fallback)
+	container := containers[0].as_map()
+	config := (container['Config'] or { json2.null }).as_map()
+	return RunningImage{
+		version: image_version(config, fallback)
+		digest:  (container['Image'] or { json2.Any('') }).str()
+	}
+}
+
+fn (m ServerUpdateManager) uses_registry_metadata() bool {
+	if m.pull_policy != 'always' {
+		return false
+	}
+	reference := parse_image_reference(m.update_image) or { return false }
+	return reference.remote
+}
+
+fn (m ServerUpdateManager) check_registry_metadata() ! {
+	running := m.running_image()
+	m.write_state('checking', running, '', 'Checking the latest published Cairn image.')!
+	os_name, arch := host_platform()
+	remote := registry_image(m.update_image, os_name, arch) or {
+		message := flatten_message('Update check failed: ${err}')
+		m.write_state('failed', running, '', message) or {}
+		return err
+	}
+	up_to_date := (remote.digest != '' && remote.digest == running.digest)
+		|| (remote.version != '' && remote.version == running.version)
+	if up_to_date {
+		m.write_state('up_to_date', running, running.version,
+			'Cairn is already using the latest image.')!
+		return
+	}
+	version := if remote.version == '' { 'latest' } else { remote.version }
+	m.write_state('available', running, version, 'A newer Cairn image is available.')!
+}
+
+fn (m ServerUpdateManager) write_state(status string, running RunningImage, available string, message string) ! {
+	path := os.join_path(m.data_dir, 'server-update.state')
+	tmp_path := '${path}.new-${time.now().unix_nano()}'
+	content := '${status}\n${running.version}\n${available}\n${flatten_message(message)}\n'
+	os.write_file(tmp_path, content)!
+	defer {
+		os.rm(tmp_path) or {}
+	}
+	os.chmod(tmp_path, 0o600)!
+	os.mv(tmp_path, path, overwrite: true)!
+}
+
+fn flatten_message(message string) string {
+	flat := message.replace('\r', ' ').replace('\n', ' ').trim_space()
+	if flat.len > 240 {
+		return flat[..240]
+	}
+	return flat
 }
 
 fn image_version(config map[string]json2.Any, fallback string) string {

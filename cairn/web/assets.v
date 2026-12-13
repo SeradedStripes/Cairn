@@ -125,7 +125,9 @@ fn render_server(info ServerInfo, status updater.ServerUpdateStatus, username st
 	} else {
 		''
 	}
-	update_form_class := if auth_enabled && status.status == 'available' {
+	update_available := auth_enabled && status.status == 'available'
+		&& status.available_version != '' && status.available_version != status.current_version
+	update_form_class := if update_available {
 		''
 	} else {
 		'update-action-hidden'
