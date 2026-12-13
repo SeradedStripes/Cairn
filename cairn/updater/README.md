@@ -57,6 +57,7 @@ When `CAIRN_UPDATE_PULL_POLICY` is `never` or an image reference is local, the c
 The update operation runs in a detached helper container so the updater remains alive while Cairn is recreated.
 The helper uses the host nerdctl binary mounted at its original path and the host containerd socket.
 It recreates the Cairn Compose service and then the Traefik service only when the Traefik image digest changed.
+Traefik replacement is blue/green: the next container starts in the current network namespace, the old one drains, and the next takes its name.
 Application containers are not touched.
 The helper waits for the new Cairn web endpoint to respond and restores the previous Cairn image if it does not become ready.
 If the Traefik recreate fails, it restores the previous Traefik image.

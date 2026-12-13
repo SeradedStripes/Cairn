@@ -17,6 +17,8 @@ EOF
 cat > "${tmp_dir}/etc/cairn/compose.env" <<EOF
 CAIRN_IMAGE=ghcr.io/seradedstripes/cairn:v0.0.1
 NERDCTL_BIN=${tmp_dir}/bin/nerdctl
+TRAEFIK_CONFIG=${tmp_dir}/etc/cairn/traefik.yml
+CAIRN_DATA_DIR=${tmp_dir}/data
 EOF
 
 cat > "${tmp_dir}/bin/nerdctl" <<'EOF'
@@ -26,6 +28,22 @@ set -eu
 args=$*
 printf '%s | %s\n' "${CAIRN_IMAGE:-}" "$args" >> "$FAKE_NERDCTL_LOG"
 case "$args" in
+	*'logs cairn-traefik-next'*)
+		printf 'Starting provider aggregator\n'
+		;;
+	*'inspect cairn-traefik'*)
+		printf '{}\n'
+		;;
+	*"run --detach"*)
+		;;
+	*'stop --time 45 cairn-traefik'*)
+		;;
+	*'rename cairn-traefik-next cairn-traefik'*)
+		;;
+	*'rm --force cairn-traefik-next'*)
+		;;
+	*'rm cairn-traefik'*)
+		;;
 	*'inspect --format {{.Config.Image}} cairn-traefik'*)
 		printf 'cairn-traefik:ci\n'
 		;;
@@ -115,7 +133,8 @@ test "$(sed -n '3p' "${tmp_dir}/data/check.state")" = v0.0.2
 test "$(sed -n '1p' "${tmp_dir}/data/update.state")" = updated
 grep -q '^CAIRN_IMAGE=ghcr.io/seradedstripes/cairn:latest$' "${tmp_dir}/etc/cairn/compose.env"
 grep -q 'force-recreate.*cairn' "$FAKE_NERDCTL_LOG"
-grep -q 'force-recreate.*traefik' "$FAKE_NERDCTL_LOG"
+grep -q 'cairn-traefik-next' "$FAKE_NERDCTL_LOG"
+grep -q 'rename cairn-traefik-next cairn-traefik' "$FAKE_NERDCTL_LOG"
 grep -q '^TRAEFIK_IMAGE=ghcr.io/seradedstripes/cairn-traefik:latest$' "${tmp_dir}/etc/cairn/compose.env"
 grep -q 'Traefik was also updated' "${tmp_dir}/data/update.state"
 if grep -q 'compose .*no-deps' "$FAKE_NERDCTL_LOG"; then

@@ -128,6 +128,56 @@ rollback_traefik_update() {
 	exit 1
 }
 
+bluegreen_traefik() {
+	bluegreen_image=$1
+	if ! "$nerdctl" --address "$socket" inspect cairn-traefik >/dev/null 2>&1; then
+		if "$nerdctl" --address "$socket" inspect cairn-traefik-next >/dev/null 2>&1; then
+			"$nerdctl" --address "$socket" rename cairn-traefik-next cairn-traefik
+			return $?
+		fi
+		TRAEFIK_IMAGE="$bluegreen_image" "$nerdctl" --address "$socket" compose \
+			--project-name cairn -f "$compose_file" up \
+			--detach --force-recreate --pull never traefik
+		return $?
+	fi
+	"$nerdctl" --address "$socket" rm --force cairn-traefik-next >/dev/null 2>&1 || true
+	if ! "$nerdctl" --address "$socket" run --detach \
+		--name cairn-traefik-next \
+		--pull never \
+		--net container:cairn-traefik \
+		--restart unless-stopped \
+		--volume "${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}:/etc/traefik/traefik.yml:ro" \
+		--volume "${CAIRN_DATA_DIR:-/var/lib/cairn}/traefik/dynamic:/var/lib/cairn/traefik/dynamic:ro" \
+		--volume "${CAIRN_DATA_DIR:-/var/lib/cairn}/traefik:/etc/traefik/state" \
+		--label com.docker.compose.project=cairn \
+		--label com.docker.compose.service=traefik \
+		--label com.docker.compose.container-number=1 \
+		"$bluegreen_image"; then
+		return 1
+	fi
+	bluegreen_attempt=0
+	bluegreen_ready=false
+	while [ "$bluegreen_attempt" -lt 60 ]; do
+		if "$nerdctl" --address "$socket" logs cairn-traefik-next 2>/dev/null \
+			| grep -q 'Starting provider aggregator'; then
+			bluegreen_ready=true
+			break
+		fi
+		bluegreen_attempt=$((bluegreen_attempt + 1))
+		sleep 1
+	done
+	if [ "$bluegreen_ready" != true ]; then
+		"$nerdctl" --address "$socket" rm --force cairn-traefik-next >/dev/null 2>&1 || true
+		return 1
+	fi
+	if ! "$nerdctl" --address "$socket" stop --time 45 cairn-traefik; then
+		"$nerdctl" --address "$socket" rm --force cairn-traefik-next >/dev/null 2>&1 || true
+		return 1
+	fi
+	"$nerdctl" --address "$socket" rm cairn-traefik || return 1
+	"$nerdctl" --address "$socket" rename cairn-traefik-next cairn-traefik
+}
+
 image_version() {
 	version=$("$nerdctl" --address "$socket" image inspect \
 		--format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1" 2>/dev/null || true)
@@ -274,9 +324,7 @@ fi
 persist_setting CAIRN_IMAGE "$latest_image"
 
 if [ "$traefik_changed" = true ]; then
-	if traefik_output=$(TRAEFIK_IMAGE="$traefik_target_image" "$nerdctl" --address "$socket" compose \
-		--project-name cairn -f "$compose_file" up \
-		--detach --force-recreate --pull never traefik 2>&1); then
+	if traefik_output=$(bluegreen_traefik "$traefik_target_image" 2>&1); then
 		:
 	else
 		printf '%s\n' "$traefik_output" >&2
