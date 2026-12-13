@@ -10,6 +10,7 @@ mut:
 	users           map[string]db.User
 	sessions        map[string]db.Session
 	app_data        []db.AppSummary
+	env_data        map[string]string
 	service_data    map[string][]db.Service
 	deployment_data map[string][]db.Deployment
 	recent_data     []db.DeploymentSummary
@@ -19,6 +20,7 @@ fn new_test_store() TestStore {
 	return TestStore{
 		users:           map[string]db.User{}
 		sessions:        map[string]db.Session{}
+		env_data:        map[string]string{}
 		service_data:    map[string][]db.Service{}
 		deployment_data: map[string][]db.Deployment{}
 	}
@@ -97,6 +99,7 @@ fn (s TestStore) app_by_uid(uid string) !db.App {
 				name:        app.name
 				description: app.description
 				compose:     app.compose
+				env:         s.env_data[app.uid] or { '' }
 				created_at:  app.created_at
 				updated_at:  app.updated_at
 			}
@@ -186,6 +189,13 @@ fn (mut s TestStore) update_app(uid string, name string, description string, com
 		}
 	}
 	return error('app not found: ${uid}')
+}
+
+fn (mut s TestStore) update_app_env(uid string, env string) ! {
+	if !s.has_app(uid) {
+		return error('app not found: ${uid}')
+	}
+	s.env_data[uid] = env
 }
 
 fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) ! {
@@ -940,7 +950,8 @@ fn test_app_page_lifecycle_buttons_follow_desired_state() {
 	assert !stopped.body.contains('disabled>Start')
 	assert stopped.body.contains('disabled>Stop')
 	assert stopped.body.contains('disabled>Restart')
-	assert stopped.body.contains('>Environment</span>')
+	assert stopped.body.contains('href="/apps/app1/environment"')
+	assert stopped.body.contains('>Environment</a>')
 	assert stopped.body.contains('>Flipper</span>')
 	assert stopped.body.contains('>Metrics</span>')
 	assert stopped.body.contains('>Storage</span>')
@@ -1016,6 +1027,45 @@ fn test_app_settings_rejects_rolling_without_routing() {
 	assert resp.status_code == 400
 	assert resp.body.contains('no routing configured')
 	assert !store.services('app1')![0].rolling
+}
+
+fn test_environment_page_manual_save_and_upload() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+	page := server.handle(get_request('/apps/app1/environment'))
+	assert page.status_code == 200
+	assert page.body.contains('enctype="multipart/form-data"')
+	assert page.body.contains('name="envfile"')
+	assert page.body.contains('Upload .env')
+	assert page.body.contains('name="env"')
+	assert page.body.contains('No variables yet.')
+
+	saved := server.handle(post_request('/apps/app1/environment',
+		'env=FOO%3Dbar%0A%23+a+comment%0AEMPTY%3D'))
+	assert saved.status_code == 303
+	assert store.app_by_uid('app1')!.env == 'FOO=bar\n# a comment\nEMPTY='
+
+	shown := server.handle(get_request('/apps/app1/environment'))
+	assert shown.body.contains('<td>FOO</td>')
+	assert shown.body.contains('••••••••')
+	assert !shown.body.contains('<td>bar</td>')
+
+	boundary := '----cairntestboundary'
+	body := '--${boundary}\r\nContent-Disposition: form-data; name="envfile"; filename=".env"\r\nContent-Type: text/plain\r\n\r\nUPLOADED=yes\r\n--${boundary}--\r\n'
+	mut upload := post_request('/apps/app1/environment/upload', body)
+	upload.header.add(.content_type, 'multipart/form-data; boundary=${boundary}')
+	uploaded := server.handle(upload)
+	assert uploaded.status_code == 303
+	assert store.app_by_uid('app1')!.env.trim_space() == 'UPLOADED=yes'
+}
+
+fn test_environment_rejects_invalid_lines() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/environment', 'env=NOEQUALS'))
+	assert resp.status_code == 400
+	assert resp.body.contains('KEY=value')
+	assert store.app_by_uid('app1')!.env == ''
 }
 
 fn test_write_routes_require_login() {

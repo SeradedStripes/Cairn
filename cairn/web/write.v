@@ -341,6 +341,12 @@ fn (mut s Server) app_post(req http.Request, rest string, user db.User) http.Res
 	if parts.len == 2 && parts[0] != '' && parts[1] == 'settings' {
 		return s.save_settings(req, parts[0], user)
 	}
+	if parts.len == 2 && parts[0] != '' && parts[1] == 'environment' {
+		return s.save_environment(req, parts[0], user)
+	}
+	if parts.len == 3 && parts[0] != '' && parts[1] == 'environment' && parts[2] == 'upload' {
+		return s.upload_environment(req, parts[0], user)
+	}
 	if parts.len == 2 && parts[0] != '' && parts[1] == 'start' {
 		return s.app_action(parts[0], .deploy, user)
 	}

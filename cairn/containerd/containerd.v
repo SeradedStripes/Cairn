@@ -209,6 +209,13 @@ fn (c Client) write_compose_files(compose string, service db.Service, deployment
 	override := 'services:\n  ${yaml_string(service.name)}:\n    image: ${yaml_string(deployment.image)}\n'
 	os.write_file(override_path, override)!
 	os.chmod(override_path, 0o600)!
+	env_path := os.join_path(app_dir, '.env')
+	if deployment.env != '' {
+		os.write_file(env_path, deployment.env)!
+		os.chmod(env_path, 0o600)!
+	} else {
+		os.rm(env_path) or {}
+	}
 	return compose_path, override_path
 }
 

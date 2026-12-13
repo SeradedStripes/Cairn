@@ -9,6 +9,7 @@ The self updater updates the Cairn executable.
 The app updater polls for pending DB deployments every `updater_poll_seconds`.
 It claims each row by changing its status from `pending` to `running` only when it is still pending.
 It reads the app's stored Compose source and generates an override for the selected service's deployment image.
+It writes the app env content to `<data_dir>/apps/<app-uid>/.env` for deploys and restarts.
 It passes the Compose source and image override to `nerdctl compose up`, preserving the app's Compose settings.
 The transformed Compose file is stored under `<data_dir>/apps/<app-uid>/compose.yaml` so relative paths resolve from a stable per-app directory.
 It records `succeeded` or `failed` and stores an error message on failure.

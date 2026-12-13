@@ -19,7 +19,7 @@ fn test_migrations_create_schema() {
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 4
+	assert list.len == 5
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -34,6 +34,9 @@ fn test_migration_files_are_embedded() {
 	assert list[3].name == 'service_routing'
 	assert list[3].source.contains('ADD COLUMN http_host')
 	assert list[3].source.contains('ADD COLUMN action')
+	assert list[4].version == 5
+	assert list[4].name == 'app_env'
+	assert list[4].source.contains('ADD COLUMN env')
 }
 
 fn test_split_sql_statements() {

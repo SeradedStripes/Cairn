@@ -16,7 +16,7 @@ Generate one with `new_uid()`.
 
 ## Tables
 
-- `apps`: `uid`, unique `name`, optional `description`, and the compose source.
+- `apps`: `uid`, unique `name`, optional `description`, the compose source, and the env content.
 - `services`: `uid`, `app_uid`, a `name` that is not unique, image, rolling flag, desired state, and optional HTTP/TCP/UDP routing fields.
 Services created with an app start with `desired_state` set to `stopped`.
 - `deployments`: `uid`, `app_uid`, `service_uid`, image, action (`deploy`, `stop`, or `restart`), status, and timestamps.

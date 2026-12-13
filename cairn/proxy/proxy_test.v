@@ -136,6 +136,31 @@ fn test_publish_atomically_writes_traefik_dynamic_config() {
 	assert !os.exists(os.join_path(dynamic_dir, 'cairn-svc1.yaml'))
 }
 
+fn test_transform_injects_app_env_file() {
+	mut manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
+	manager.data_dir = '/tmp/cairn-data'
+	app := db.App{
+		uid: 'app1'
+		env: 'FOO=bar\n'
+	}
+	service := db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+	}
+	transformed := manager.transform('services:\n  web:\n    image: nginx\n', app, service,
+		db.Deployment{})!
+	doc := yaml.parse_text(transformed)!
+	entries := doc.value('services.web.env_file').array()
+	assert entries.len == 1
+	assert entries[0].string() == '/tmp/cairn-data/apps/app1/.env'
+
+	with_existing := manager.transform('services:\n  web:\n    image: nginx\n    env_file:\n      - .env\n',
+		app, service, db.Deployment{})!
+	doc2 := yaml.parse_text(with_existing)!
+	assert doc2.value('services.web.env_file').array().len == 1
+}
+
 fn test_parse_port_routes_rejects_bad_lines() {
 	routes := parse_port_routes('# comment\n\ndns-tcp:53\n', 'TCP')!
 	assert routes.len == 1

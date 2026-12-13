@@ -19,7 +19,8 @@ fn run() ! {
 	cfg := config.load()!
 	database := db.new(cfg.rqlite_addr)
 	database.init()!
-	proxy_manager := proxy.new(cfg.proxy_dynamic_dir, cfg.proxy_network, cfg.enabled('proxy'))
+	mut proxy_manager := proxy.new(cfg.proxy_dynamic_dir, cfg.proxy_network, cfg.enabled('proxy'))
+	proxy_manager.data_dir = cfg.data_dir
 	proxy_enabled := cfg.enabled('proxy')
 	traefik_sync := updater.TraefikSyncConfig{
 		enabled:        proxy_enabled

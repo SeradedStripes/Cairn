@@ -289,3 +289,29 @@ exit 2
 	os.chmod(path, 0o755)!
 	return path
 }
+
+fn test_write_compose_files_writes_app_env() {
+	data_dir := os.join_path(os.temp_dir(), 'cairn-env-test-${os.getpid()}-${time.now().unix_nano()}')
+	defer {
+		os.rmdir_all(data_dir) or {}
+	}
+	client := new('/bin/true', '/tmp/containerd.sock', data_dir, false, '/tmp/traefik', 'cairn-traefik')
+	service := db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+	}
+	deployment := db.Deployment{
+		uid: 'dep1'
+		env: 'FOO=bar\n'
+	}
+	client.write_compose_files('services: {}\n', service, deployment)!
+	env_path := os.join_path(data_dir, 'apps', 'app1', '.env')
+	assert os.read_file(env_path)! == 'FOO=bar\n'
+
+	empty := db.Deployment{
+		uid: 'dep2'
+	}
+	client.write_compose_files('services: {}\n', service, empty)!
+	assert !os.exists(env_path)
+}

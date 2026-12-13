@@ -21,6 +21,7 @@ pub:
 	name        string
 	description string
 	compose     string
+	env         string
 	created_at  string
 	updated_at  string
 }
@@ -60,6 +61,9 @@ pub:
 	created_at  string
 	finished_at string
 	action      DeploymentAction = .deploy
+	// env is an in-memory snapshot of the app env text for this deployment.
+	// It is not stored in the deployments table.
+	env string
 }
 
 // create_app_with_services inserts an app and its services in one transaction.
@@ -98,7 +102,7 @@ pub fn (mut c Client) create_app_with_services(name string, description string, 
 }
 
 pub fn (c Client) app_by_uid(uid string) !App {
-	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at FROM apps WHERE uid = ?',
+	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at, env FROM apps WHERE uid = ?',
 		[
 			Param(uid),
 		])!
@@ -109,7 +113,7 @@ pub fn (c Client) app_by_uid(uid string) !App {
 }
 
 pub fn (c Client) app_by_name(name string) !App {
-	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at FROM apps WHERE name = ?',
+	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at, env FROM apps WHERE name = ?',
 		[
 			Param(name),
 		])!
@@ -120,7 +124,7 @@ pub fn (c Client) app_by_name(name string) !App {
 }
 
 pub fn (c Client) apps() ![]App {
-	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at FROM apps ORDER BY name',
+	rows := c.query('SELECT uid, name, description, compose, created_at, updated_at, env FROM apps ORDER BY name',
 		[])!
 	mut apps := []App{cap: rows.values.len}
 	for row in rows.values {
@@ -153,6 +157,15 @@ pub fn (mut c Client) update_app(uid string, name string, description string, co
 			Param(uid),
 		])!
 	expect_one_affected(results, 'update app')!
+}
+
+pub fn (mut c Client) update_app_env(uid string, env string) ! {
+	results := c.execute("UPDATE apps SET env = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+		[
+			Param(env),
+			Param(uid),
+		])!
+	expect_one_affected(results, 'update app env')!
 }
 
 pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) ! {
@@ -281,8 +294,8 @@ fn expect_one_affected(results []ExecResult, action string) ! {
 }
 
 fn app_from_row(row []json2.Any) !App {
-	if row.len != 6 {
-		return error('app row has ${row.len} columns, expected 6')
+	if row.len != 7 {
+		return error('app row has ${row.len} columns, expected 7')
 	}
 	return App{
 		uid:         text(row[0])
@@ -291,6 +304,7 @@ fn app_from_row(row []json2.Any) !App {
 		compose:     text(row[3])
 		created_at:  text(row[4])
 		updated_at:  text(row[5])
+		env:         text(row[6])
 	}
 }
 

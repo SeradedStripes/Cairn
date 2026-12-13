@@ -45,6 +45,7 @@ Rolling services cannot use `network_mode`.
 ## Cutover
 
 Cairn edits the Compose document before passing it to nerdctl.
+When an app has env content, every service gets the app `.env` file as an `env_file` unless it already references a `.env` file.
 The candidate uses a unique container name and joins the per-app network plus the configured Traefik network.
 Cairn reads the candidate's IPv4 address on the Traefik network from `nerdctl inspect` and publishes that address as the backend.
 Cairn waits up to 120 seconds for the candidate to report healthy when nerdctl exposes a health status.

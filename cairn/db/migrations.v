@@ -35,6 +35,11 @@ fn migrations() []Migration {
 			name:    'service_routing'
 			source:  $embed_file('migrations/0004_service_routing.sql').to_string()
 		},
+		Migration{
+			version: 5
+			name:    'app_env'
+			source:  $embed_file('migrations/0005_app_env.sql').to_string()
+		},
 	]
 }
 

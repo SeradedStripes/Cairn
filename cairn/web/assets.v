@@ -12,6 +12,7 @@ const app_template = $embed_file('html/app.html').to_string()
 const app_dashboard_template = $embed_file('html/app_dashboard.html').to_string()
 const app_nav_template = $embed_file('html/app_nav.html').to_string()
 const app_settings_template = $embed_file('html/app_settings.html').to_string()
+const app_environment_template = $embed_file('html/app_environment.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
 const server_template = $embed_file('html/server.html').to_string()
@@ -87,9 +88,11 @@ fn render_apps(apps []db.AppSummary, username string, auth_enabled bool) string 
 
 fn render_app_dashboard(app_uid string, current string, content string) string {
 	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
+	environment_active := if current == 'environment' { 'aria-current="page"' } else { '' }
 	settings_active := if current == 'settings' { 'aria-current="page"' } else { '' }
 	nav := app_nav_template.replace('{{app_uid}}', app_uid).replace('{{overview_active}}',
-		overview_active).replace('{{settings_active}}', settings_active)
+		overview_active).replace('{{environment_active}}', environment_active).replace('{{settings_active}}',
+		settings_active)
 	return app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
 }
 
@@ -140,6 +143,33 @@ fn render_app_settings(app db.App, services []db.Service, error_message string, 
 	content = render_app_dashboard(app.uid, 'settings', content)
 	return render_layout('Settings', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
+}
+
+fn render_app_environment(app db.App, content string, error_message string, username string, auth_enabled bool) string {
+	entries := parse_env_entries(content) or { []EnvEntry{} }
+	mut content_out := render_section(app_environment_template, 'variables',
+		env_rows(entries))
+	content_out = render(content_out, {
+		'app_uid':         app.uid
+		'app_name':        app.name
+		'env':             content
+		'error':           error_message
+		'empty_variables': if entries.len == 0 { 'No variables yet.' } else { '' }
+	})
+	content_out = render_app_dashboard(app.uid, 'environment', content_out)
+	return render_layout('Environment', content_out, render_navigation('apps'),
+		render_account(username, auth_enabled))
+}
+
+fn env_rows(entries []EnvEntry) []map[string]string {
+	mut rows := []map[string]string{cap: entries.len}
+	for entry in entries {
+		rows << {
+			'env_key':   entry.key
+			'env_value': '••••••••'
+		}
+	}
+	return rows
 }
 
 fn service_setting_rows(services []db.Service) []map[string]string {

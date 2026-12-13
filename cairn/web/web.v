@@ -110,6 +110,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 						if parts.len == 2 && parts[1] == 'settings' {
 							return s.settings_page(parts[0], user)
 						}
+						if parts.len == 2 && parts[1] == 'environment' {
+							return s.environment_page(parts[0], user)
+						}
 						return not_found()
 					}
 					return not_found()

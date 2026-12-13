@@ -10,6 +10,8 @@ pub:
 	dynamic_dir string
 	network     string
 	enabled     bool
+pub mut:
+	data_dir string
 }
 
 pub struct PortRoute {
@@ -191,6 +193,10 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 			config['labels'] = yaml.Any(labels)
 		}
 		config['networks'] = yaml.Any(service_networks)
+		if app.env.trim_space() != '' && m.data_dir != '' {
+			config = with_env_file(config,
+				os.join_path(m.data_dir, 'apps', app.uid, '.env'))
+		}
 		services[service_name] = yaml.Any(config)
 	}
 	root['services'] = yaml.Any(services)
@@ -338,6 +344,48 @@ fn compose_labels(value yaml.Any) !map[string]yaml.Any {
 			return error('Compose labels must be a mapping or sequence')
 		}
 	}
+}
+
+fn with_env_file(config map[string]yaml.Any, path string) map[string]yaml.Any {
+	mut result := config.clone()
+	raw := result['env_file'] or { yaml.null }
+	if raw is yaml.Null {
+		result['env_file'] = yaml.Any([yaml.Any(path)])
+		return result
+	}
+	mut entries := env_file_entries(raw) or {
+		result['env_file'] = yaml.Any([yaml.Any(path)])
+		return result
+	}
+	entries = entries.clone()
+	for entry in entries {
+		entry_path := env_file_path(entry)
+		if entry_path == path || entry_path == '.env' || entry_path.ends_with('/.env') {
+			return result
+		}
+	}
+	entries << yaml.Any(path)
+	result['env_file'] = yaml.Any(entries)
+	return result
+}
+
+fn env_file_entries(raw yaml.Any) ![]yaml.Any {
+	return match raw {
+		string { [yaml.Any(raw)] }
+		[]yaml.Any { raw }
+		map[string]yaml.Any { [yaml.Any(raw)] }
+		else { return error('env_file must be a string, mapping, or list') }
+	}
+}
+
+fn env_file_path(entry yaml.Any) string {
+	if entry is string {
+		return entry
+	}
+	if entry is map[string]yaml.Any {
+		return scalar(entry['path'] or { yaml.null })
+	}
+	return ''
 }
 
 fn compose_networks(value yaml.Any) !map[string]yaml.Any {

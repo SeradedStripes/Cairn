@@ -84,13 +84,17 @@ pub fn (mut a AppUpdater) run_once() !int {
 				continue
 			}
 		}
+		runtime_deployment := db.Deployment{
+			...deployment
+			env: app.env
+		}
 		mut failed := ''
 		if deployment.action == .stop {
-			a.runtime.stop(source, service, deployment) or { failed = err.str() }
+			a.runtime.stop(source, service, runtime_deployment) or { failed = err.str() }
 		} else if deployment.action == .restart {
-			a.runtime.restart(source, service, deployment) or { failed = err.str() }
+			a.runtime.restart(source, service, runtime_deployment) or { failed = err.str() }
 		} else {
-			a.runtime.deploy(source, service, deployment) or { failed = err.str() }
+			a.runtime.deploy(source, service, runtime_deployment) or { failed = err.str() }
 		}
 		if failed != '' {
 			a.store.finish_deployment(deployment.uid, .failed, failed)!

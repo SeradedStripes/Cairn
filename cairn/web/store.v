@@ -14,6 +14,7 @@ pub interface Store {
 mut:
 	create_app_with_services(name string, description string, compose string, services []db.NewService) !string
 	update_app(uid string, name string, description string, compose string) !
+	update_app_env(uid string, env string) !
 	update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string) !
 	set_service_desired_state(uid string, desired_state string) !
 	create_service(app_uid string, name string, image string, rolling bool) !string
