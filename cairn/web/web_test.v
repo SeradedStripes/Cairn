@@ -425,6 +425,7 @@ fn test_stylesheet_is_embedded_and_served() {
 	assert resp.body.contains('color-scheme: dark')
 	assert resp.body.contains('.sidebar')
 	assert resp.body.contains('.table-wrap')
+	assert resp.body.contains('.app-shell:has(.app-dashboard) .main-content')
 	assert resp.body.contains('overflow-x: hidden')
 	assert resp.body.contains('font-family')
 }

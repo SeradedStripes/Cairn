@@ -620,22 +620,37 @@ pre {
 }
 
 .app-dashboard {
-	display: grid;
-	grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr);
-	gap: 2rem;
-	align-items: start;
-	transition: grid-template-columns 150ms ease;
+	min-width: 0;
+}
+
+html.app-sidebar-collapsed {
+	--app-sidebar-width: 4rem;
 }
 
 .app-dashboard.app-sidebar-collapsed {
 	--app-sidebar-width: 4rem;
 }
 
+.app-shell:has(.app-dashboard) .main-content {
+	margin-left: calc(var(--main-sidebar-width) + var(--app-sidebar-width));
+}
+
 .app-sidebar {
-	position: sticky;
-	top: 2rem;
+	position: fixed;
+	z-index: 5;
+	top: 0;
+	left: var(--main-sidebar-width);
+	width: var(--app-sidebar-width);
+	height: 100vh;
+	height: 100dvh;
+	overflow-y: auto;
 	display: grid;
 	gap: 0.35rem;
+	align-content: start;
+	padding: 6rem 1rem 1rem;
+	border-right: 1px solid var(--border);
+	background: var(--sidebar);
+	transition: left 150ms ease, width 150ms ease;
 }
 
 .app-sidebar-toggle {
@@ -774,7 +789,22 @@ button:disabled {
 		padding: 1.4rem 1rem;
 	}
 
-	.app-dashboard {
-		gap: 1rem;
+	:root {
+		--main-sidebar-width: 4.5rem;
+		--app-sidebar-width: 4rem;
+	}
+
+	.app-nav-label {
+		display: none;
+	}
+
+	.app-sidebar-toggle {
+		display: none;
+	}
+
+	.app-sidebar a,
+	.app-sidebar .app-nav-disabled {
+		justify-content: center;
+		padding-inline: 0.25rem;
 	}
 }

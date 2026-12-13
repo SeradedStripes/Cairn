@@ -42,6 +42,7 @@
 	if (dashboard) {
 		function applyApp(collapsed) {
 			dashboard.classList.toggle('app-sidebar-collapsed', collapsed);
+			document.documentElement.classList.toggle('app-sidebar-collapsed', collapsed);
 			if (appToggle) {
 				appToggle.setAttribute('aria-expanded', String(!collapsed));
 				appToggle.textContent = collapsed ? '›' : '‹';
