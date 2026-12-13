@@ -46,6 +46,7 @@ pub fn recreate_traefik(cfg TraefikSyncConfig) ! {
 		os.rm(cfg.ports_override) or {}
 		return error('nerdctl Traefik recreate failed: ${recreated.stderr.trim_space()}')
 	}
+	eprintln('cairn traefik sync: recreated Traefik (blue/green)')
 }
 
 const traefik_sync_interval = 5 * time.second

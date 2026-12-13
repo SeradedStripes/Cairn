@@ -328,6 +328,7 @@ fi
 persist_setting CAIRN_IMAGE "$latest_image"
 
 if [ "$traefik_changed" = true ]; then
+	echo 'cairn update: recreating Traefik (blue/green)' >&2
 	if traefik_output=$(bluegreen_traefik "$traefik_target_image" 2>&1); then
 		:
 	else
