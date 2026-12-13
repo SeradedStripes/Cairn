@@ -43,7 +43,7 @@ wait_for_deployment() {
 	app_url=$1
 	attempt=0
 	while [ "$attempt" -lt 120 ]; do
-		body=$(curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}${app_url}" || true)
+		body=$(curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}${app_url}/deployments" || true)
 		if printf '%s' "$body" | grep -q 'status succeeded'; then
 			return 0
 		fi
