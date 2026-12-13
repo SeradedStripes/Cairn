@@ -328,7 +328,8 @@ fn ports_override_content(entries []string) string {
 	content += '        source: "\${CAIRN_DATA_DIR}/traefik"\n'
 	content += '        target: /etc/traefik/state\n'
 	content += '    network_mode: host\n'
-	content += '    ports: []\n'
+	content += '    ports: !reset []\n'
+	content += '    networks: !reset []\n'
 	return content
 }
 

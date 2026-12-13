@@ -80,7 +80,7 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 			custom := store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
 			sync_traefik_entrypoints(cfg, services, email, custom) or {
 				sync_failed = true
-				message := '${err}'
+				message := normalize_sync_error('${err}')
 				if message != last_error {
 					eprintln('cairn traefik sync: ${message}')
 					last_error = message
@@ -92,4 +92,13 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 		}
 		time.sleep(interval)
 	}
+}
+
+// normalize_sync_error strips volatile log prefixes so retries dedupe correctly.
+fn normalize_sync_error(message string) string {
+	idx := message.index('msg=') or { -1 }
+	if idx >= 0 {
+		return message[idx + 4..].trim_space()
+	}
+	return message
 }
