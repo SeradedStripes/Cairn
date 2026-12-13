@@ -13,6 +13,7 @@ The host must have containerd, nerdctl with Compose support, and the CNI plugin 
 Use the static nerdctl release binary because the Alpine-based Cairn image runs the host nerdctl binary directly.
 The installer does not install or configure containerd.
 It mounts the containerd socket, nerdctl binary, nerdctl data root, containerd root, and CNI directories into Cairn so its app updater can deploy sibling containers.
+The nerdctl binary is mounted at its host path because containerd records that path for the container log driver.
 Cairn mounts the containerd root read-only so nerdctl can read image snapshot layers while creating containers.
 Cairn runs with host networking, the host PID namespace, and privileged mode because nerdctl executes CNI plugins against the host network namespace.
 The installer creates the CNI config directory when missing.

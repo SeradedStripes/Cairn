@@ -22,8 +22,6 @@ verify_update_images() {
 				return 1
 				;;
 		esac
-		sudo nerdctl --address "$containerd_socket" run --rm --pull never --net host \
-			--entrypoint /usr/local/bin/cairn-nerdctl "$image" --version
 	done
 }
 

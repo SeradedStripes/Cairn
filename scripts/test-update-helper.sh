@@ -14,8 +14,9 @@ services:
   cairn:
     image: ${CAIRN_IMAGE}
 EOF
-cat > "${tmp_dir}/etc/cairn/compose.env" <<'EOF'
+cat > "${tmp_dir}/etc/cairn/compose.env" <<EOF
 CAIRN_IMAGE=ghcr.io/seradedstripes/cairn:v0.0.1
+NERDCTL_BIN=${tmp_dir}/bin/nerdctl
 EOF
 
 cat > "${tmp_dir}/bin/nerdctl" <<'EOF'
@@ -74,10 +75,10 @@ exit 0
 EOF
 chmod 0755 "${tmp_dir}/bin/nerdctl" "${tmp_dir}/bin/curl" "${tmp_dir}/bin/sleep"
 
+unset CAIRN_UPDATE_NERDCTL_BIN
 export PATH="${tmp_dir}/bin:${PATH}"
 export FAKE_CURRENT_IMAGE="${tmp_dir}/current-image"
 export FAKE_NERDCTL_LOG="${tmp_dir}/nerdctl.log"
-export CAIRN_UPDATE_NERDCTL_BIN="${tmp_dir}/bin/nerdctl"
 export CAIRN_UPDATE_CONTAINERD_SOCKET="${tmp_dir}/containerd.sock"
 export CAIRN_UPDATE_COMPOSE_FILE="${tmp_dir}/etc/cairn/compose.yaml"
 export CAIRN_UPDATE_COMPOSE_ENV="${tmp_dir}/etc/cairn/compose.env"

@@ -33,6 +33,7 @@ containerd_root_dir=$(host_path CONTAINERD_ROOT_DIR)
 cni_bin_dir=$(host_path CNI_BIN_DIR)
 cni_conf_dir=$(host_path CNI_CONF_DIR)
 cni_data_dir=$(host_path CNI_DATA_DIR)
+nerdctl_bin=$(host_path NERDCTL_BIN)
 
 running=$("$nerdctl" --address "$socket" inspect \
 	--format '{{.State.Running}}' cairn-update-runner 2>/dev/null || true)
@@ -56,6 +57,7 @@ exec "$nerdctl" --address "$socket" run --detach \
 	--volume "${compose_env_source}:/etc/cairn/compose.env" \
 	--volume "${nerdctl_data_dir}:/var/lib/nerdctl" \
 	--volume "${containerd_root_dir}:/var/lib/containerd:ro" \
+	--volume "${nerdctl_bin}:${nerdctl_bin}:ro" \
 	--volume "${cni_bin_dir}:/opt/cni/bin:ro" \
 	--volume "${cni_conf_dir}:/etc/cni/net.d" \
 	--volume "${cni_data_dir}:/var/lib/cni" \

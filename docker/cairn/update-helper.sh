@@ -6,7 +6,7 @@ state_file=$2
 current_version=$3
 web_port=$4
 job_id=$5
-nerdctl=${CAIRN_UPDATE_NERDCTL_BIN:-/usr/local/bin/cairn-nerdctl}
+nerdctl=${CAIRN_UPDATE_NERDCTL_BIN:-}
 socket=${CAIRN_UPDATE_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
 compose_file=${CAIRN_UPDATE_COMPOSE_FILE:-/etc/cairn/compose.yaml}
 compose_env=${CAIRN_UPDATE_COMPOSE_ENV:-/etc/cairn/compose.env}
@@ -16,7 +16,7 @@ pull_policy=${CAIRN_UPDATE_PULL_POLICY:-always}
 load_compose_env() {
 	while IFS='=' read -r key value || [ -n "$key" ]; do
 		case "$key" in
-			CONTAINERD_SOCKET | CAIRN_DATA_DIR | CAIRN_CONFIG | CAIRN_COMPOSE_FILE | CAIRN_COMPOSE_ENV | NERDCTL_DATA_DIR | CONTAINERD_ROOT_DIR | NERDCTL_BIN | CNI_BIN_DIR | CNI_CONF_DIR | CNI_DATA_DIR | CAIRN_WEB_PORT | CAIRN_PULL_POLICY | CAIRN_UPDATE_IMAGE | CAIRN_UPDATE_PULL_POLICY | TRAEFIK_HTTP_PORT | TRAEFIK_HTTPS_PORT | CAIRN_IMAGE | TRAEFIK_IMAGE)
+			CONTAINERD_SOCKET | CAIRN_DATA_DIR | CAIRN_CONFIG | CAIRN_COMPOSE_FILE | CAIRN_COMPOSE_ENV | TRAEFIK_CONFIG | NERDCTL_DATA_DIR | CONTAINERD_ROOT_DIR | NERDCTL_BIN | CNI_BIN_DIR | CNI_CONF_DIR | CNI_DATA_DIR | CAIRN_WEB_PORT | CAIRN_PULL_POLICY | CAIRN_UPDATE_IMAGE | CAIRN_UPDATE_PULL_POLICY | TRAEFIK_HTTP_PORT | TRAEFIK_HTTPS_PORT | CAIRN_IMAGE | TRAEFIK_IMAGE)
 				export "$key=$value"
 				;;
 		esac
@@ -109,6 +109,13 @@ if [ ! -f "$compose_file" ] || [ ! -f "$compose_env" ]; then
 	exit 1
 fi
 load_compose_env
+if [ "$nerdctl" = '' ]; then
+	nerdctl=${NERDCTL_BIN:-}
+fi
+if [ "$nerdctl" = '' ]; then
+	write_state failed '' 'Host nerdctl binary path is missing from the saved install configuration.'
+	exit 1
+fi
 
 write_state checking '' 'Checking the latest published Cairn image.'
 current_image_id=$("$nerdctl" --address "$socket" inspect --format '{{.Image}}' cairn) || {

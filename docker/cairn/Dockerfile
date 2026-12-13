@@ -12,18 +12,6 @@ RUN mkdir -p /tmp/rqlite \
 	&& tar -xzf /tmp/rqlite.tar.gz --strip-components=1 -C /tmp/rqlite \
 	&& test -x /tmp/rqlite/rqlited
 
-FROM alpine:3.25.0 AS nerdctl
-
-ARG NERDCTL_VERSION=2.4.3
-ARG NERDCTL_SHA256=d1a82bae6efc4f69bc00e891d958ff7b477b51d4b3c07ea257c00f35acfa1ddd
-
-RUN apk add --no-cache ca-certificates curl tar \
-	&& mkdir -p /tmp/nerdctl \
-	&& curl -fsSL -o /tmp/nerdctl.tar.gz "https://github.com/containerd/nerdctl/releases/download/v${NERDCTL_VERSION}/nerdctl-${NERDCTL_VERSION}-linux-amd64.tar.gz" \
-	&& echo "${NERDCTL_SHA256}  /tmp/nerdctl.tar.gz" | sha256sum -c - \
-	&& tar -xzf /tmp/nerdctl.tar.gz -C /tmp/nerdctl nerdctl \
-	&& test -x /tmp/nerdctl/nerdctl
-
 FROM alpine:3.25.0
 
 RUN apk add --no-cache ca-certificates curl iptables libgcc \
@@ -31,12 +19,11 @@ RUN apk add --no-cache ca-certificates curl iptables libgcc \
 
 COPY dist/cairn /usr/local/bin/cairn
 COPY --from=rqlite /tmp/rqlite/rqlited /usr/local/bin/rqlited
-COPY --from=nerdctl /tmp/nerdctl/nerdctl /usr/local/bin/cairn-nerdctl
 COPY docker/cairn/entrypoint.sh /usr/local/bin/cairn-entrypoint
 COPY docker/cairn/update-helper.sh /usr/local/bin/cairn-update-helper
 
 RUN chmod 0755 /usr/local/bin/cairn /usr/local/bin/rqlited /usr/local/bin/cairn-entrypoint \
-	/usr/local/bin/cairn-update-helper /usr/local/bin/cairn-nerdctl
+	/usr/local/bin/cairn-update-helper
 
 ENV CAIRN_CONFIG=/etc/cairn/config.json
 

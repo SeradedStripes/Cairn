@@ -88,6 +88,7 @@ CAIRN_DATA_DIR=${cairn_data_dir}
 CAIRN_CONFIG=${cairn_config}
 CAIRN_COMPOSE_FILE=${cairn_compose_file}
 CAIRN_COMPOSE_ENV=${cairn_compose_env}
+TRAEFIK_CONFIG=${traefik_config}
 NERDCTL_DATA_DIR=${nerdctl_data_dir}
 CONTAINERD_ROOT_DIR=${containerd_root_dir}
 NERDCTL_BIN=${nerdctl_bin}
@@ -106,10 +107,10 @@ EOF
 chmod 0600 "$cairn_compose_env"
 
 if [ ! -f "$cairn_config" ]; then
-	cat > "$cairn_config" <<'EOF'
+	cat > "$cairn_config" <<EOF
 {
   "containerd_socket": "/run/containerd/containerd.sock",
-  "nerdctl_bin": "/usr/local/bin/nerdctl",
+  "nerdctl_bin": "${nerdctl_bin}",
   "data_dir": "/var/lib/cairn",
   "rqlite_addr": "http://127.0.0.1:4001",
   "web_addr": ":8080",

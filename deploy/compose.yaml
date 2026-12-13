@@ -10,6 +10,7 @@ services:
     privileged: true
     environment:
       CAIRN_WEB_ADDR: ":${CAIRN_WEB_PORT:-8080}"
+      CAIRN_NERDCTL: ${NERDCTL_BIN}
       CAIRN_UPDATE_IMAGE: ${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
       CAIRN_UPDATE_PULL_POLICY: ${CAIRN_UPDATE_PULL_POLICY:-always}
     volumes:
@@ -39,7 +40,7 @@ services:
         read_only: true
       - type: bind
         source: ${NERDCTL_BIN}
-        target: /usr/local/bin/nerdctl
+        target: ${NERDCTL_BIN}
         read_only: true
       - type: bind
         source: ${CNI_BIN_DIR}
