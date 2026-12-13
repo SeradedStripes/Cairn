@@ -4,6 +4,7 @@ import db
 import os
 import proxy
 import shell
+import time
 
 pub struct TraefikSyncConfig {
 pub:
@@ -40,4 +41,47 @@ pub fn sync_traefik_entrypoints(cfg TraefikSyncConfig, services []db.Service) !b
 		return error('nerdctl Traefik recreate failed: ${recreated.stderr.trim_space()}')
 	}
 	return true
+}
+
+const traefik_sync_interval = 5 * time.second
+
+// run_traefik_sync reconciles Traefik entrypoints with the stored service routing.
+// It syncs once immediately and then rechecks on the sync interval.
+// Failures are logged once per distinct error and retried on the next pass.
+pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds int) {
+	if !cfg.enabled {
+		return
+	}
+	mut interval := time.second * poll_seconds
+	if interval < traefik_sync_interval {
+		interval = traefik_sync_interval
+	}
+	mut last_error := ''
+	for {
+		mut list_failed := false
+		services := store.all_services() or {
+			list_failed = true
+			message := 'Traefik entrypoint sync could not list services: ${err}'
+			if message != last_error {
+				eprintln('cairn traefik sync: ${message}')
+				last_error = message
+			}
+			[]db.Service{}
+		}
+		if !list_failed {
+			mut sync_failed := false
+			sync_traefik_entrypoints(cfg, services) or {
+				sync_failed = true
+				message := '${err}'
+				if message != last_error {
+					eprintln('cairn traefik sync: ${message}')
+					last_error = message
+				}
+			}
+			if !sync_failed {
+				last_error = ''
+			}
+		}
+		time.sleep(interval)
+	}
 }

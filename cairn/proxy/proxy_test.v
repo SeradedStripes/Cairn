@@ -231,6 +231,7 @@ fn test_sync_entrypoints_applies_defaults_without_routes() {
 	result := sync_entrypoints(static_path, ports_path, []db.Service{})!
 	assert result.changed
 	assert result.recreate
+	assert os.exists(ports_path)
 	doc := yaml.parse_text(os.read_file(static_path)!)!
 	assert doc.value('entryPoints.web.reusePort').string() == 'true'
 	assert doc.value('entryPoints.web.transport.lifeCycle.graceTimeOut').string() == '30s'

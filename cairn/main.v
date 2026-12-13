@@ -30,18 +30,10 @@ fn run() ! {
 		nerdctl_bin:    cfg.nerdctl_bin
 		socket:         cfg.containerd_socket
 	}
-	if proxy_enabled {
-		services := database.all_services() or {
-			eprintln('cairn: Traefik entrypoint sync could not list services: ${err}')
-			[]db.Service{}
-		}
-		updater.sync_traefik_entrypoints(traefik_sync, services) or {
-			eprintln('cairn: Traefik entrypoint sync failed: ${err}')
-		}
-	}
 	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket, cfg.data_dir, proxy_enabled,
 		cfg.proxy_dynamic_dir, cfg.proxy_network)
 	go updater.run_app_with_transformer(&database, nerdctl, proxy_manager, cfg.updater_poll_seconds)
+	go updater.run_traefik_sync(&database, traefik_sync, cfg.updater_poll_seconds)
 	if cfg.enabled('self_update') && cfg.self_update_manifest_url != '' {
 		go updater.run_self(cfg.self_update_manifest_url, cfg.self_update_poll_seconds)
 	}

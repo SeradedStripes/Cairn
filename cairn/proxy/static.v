@@ -80,16 +80,11 @@ pub fn sync_entrypoints(static_path string, ports_override_path string, services
 		os.write_file(static_path, yaml.Any(root).to_yaml())!
 	}
 	ports := desired_ports(desired)
+	override := ports_override_content(ports)
+	existing_override := os.read_file(ports_override_path) or { '' }
 	mut override_changed := false
-	if ports.len > 0 {
-		override := ports_override_content(ports)
-		existing_override := os.read_file(ports_override_path) or { '' }
-		if existing_override != override {
-			write_file_atomically(ports_override_path, override)!
-			override_changed = true
-		}
-	} else if os.exists(ports_override_path) {
-		os.rm(ports_override_path)!
+	if existing_override != override {
+		write_file_atomically(ports_override_path, override)!
 		override_changed = true
 	}
 	return EntrypointSyncResult{
@@ -234,6 +229,9 @@ fn desired_ports(desired map[string]DesiredEntrypoint) []string {
 }
 
 fn ports_override_content(entries []string) string {
+	if entries.len == 0 {
+		return 'services:\n  traefik: {}\n'
+	}
 	mut content := 'services:\n  traefik:\n    ports:\n'
 	for entry in entries {
 		content += '      - "${entry}"\n'
