@@ -26,18 +26,15 @@ pub fn attribute_container(name string, svc_app map[string]string, app_uids map[
 		return ''
 	}
 	rest := name[6..]
-	if rest.len <= 26 {
-		return ''
-	}
-	candidate := rest[..26]
-	if rest[26] == `-` {
-		app_uid := svc_app[candidate] or { '' }
-		if app_uid != '' {
+	for svc_uid, app_uid in svc_app {
+		if rest.starts_with(svc_uid + '-') {
 			return app_uid
 		}
 	}
-	if app_uids[candidate] {
-		return candidate
+	for app_uid in app_uids.keys() {
+		if rest.starts_with(app_uid + '-') {
+			return app_uid
+		}
 	}
 	return ''
 }

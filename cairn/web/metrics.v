@@ -13,9 +13,16 @@ struct HostMetrics {
 }
 
 struct MetricsRow {
-	label     string
-	cpu       f64
-	mem_bytes u64
+	label    string
+	cpu      f64
+	mem      u64
+	services []ServiceMetricsRow
+}
+
+struct ServiceMetricsRow {
+	name string
+	cpu  f64
+	mem  u64
 }
 
 struct NetworkScopeData {
@@ -63,12 +70,15 @@ fn (s Server) metrics_network_live(req http.Request) http.Response {
 
 fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
-	mut svc_app := map[string]string{}
+	mut svc_by_uid := map[string]db.Service{}
+	mut services_by_app := map[string][]db.Service{}
 	mut app_uids := map[string]bool{}
 	for app in apps {
 		app_uids[app.uid] = true
-		for service in s.store.services(app.uid) or { []db.Service{} } {
-			svc_app[service.uid] = app.uid
+		services := s.store.services(app.uid) or { []db.Service{} }
+		services_by_app[app.uid] = services
+		for service in services {
+			svc_by_uid[service.uid] = service
 		}
 	}
 	mut stats := []containerd.ContainerStats{}
@@ -77,8 +87,11 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	}
 	mut cpu_by_app := map[string]f64{}
 	mut mem_by_app := map[string]u64{}
+	mut cpu_by_service := map[string]f64{}
+	mut mem_by_service := map[string]u64{}
 	mut unmanaged_cpu := 0.0
 	mut unmanaged_mem := u64(0)
+	mut unmanaged_rows := []ServiceMetricsRow{}
 	for stat in stats {
 		name := stat.name.trim_left('/')
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
@@ -86,30 +99,89 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 		}
 		cpu := parse_percent(stat.cpu_percent)
 		mem := parse_mem_usage(stat.mem_usage)
-		app_uid := db.attribute_container(name, svc_app, app_uids)
+		app_uid, svc_name := attribute_service(name, svc_by_uid, services_by_app, app_uids)
 		if app_uid != '' {
 			cpu_by_app[app_uid] = (cpu_by_app[app_uid] or { 0.0 }) + cpu
 			mem_by_app[app_uid] = (mem_by_app[app_uid] or { u64(0) }) + mem
+			if svc_name != '' {
+				key := '${app_uid}|${svc_name}'
+				cpu_by_service[key] = (cpu_by_service[key] or { 0.0 }) + cpu
+				mem_by_service[key] = (mem_by_service[key] or { u64(0) }) + mem
+			}
 		} else {
 			unmanaged_cpu += cpu
 			unmanaged_mem += mem
+			unmanaged_rows << ServiceMetricsRow{
+				name: name
+				cpu:  cpu
+				mem:  mem
+			}
 		}
 	}
 	mut rows := []MetricsRow{cap: apps.len + 1}
 	for app in apps {
+		mut service_rows := []ServiceMetricsRow{}
+		for service in services_by_app[app.uid] or { []db.Service{} } {
+			key := '${app.uid}|${service.name}'
+			if cpu_by_service[key] == 0.0 && (mem_by_service[key] or { u64(0) }) == 0 {
+				continue
+			}
+			service_rows << ServiceMetricsRow{
+				name: service.name
+				cpu:  cpu_by_service[key] or { 0.0 }
+				mem:  mem_by_service[key] or { u64(0) }
+			}
+		}
 		rows << MetricsRow{
-			label:     app.name
-			cpu:       cpu_by_app[app.uid] or { 0.0 }
-			mem_bytes: mem_by_app[app.uid] or { u64(0) }
+			label:    app.name
+			cpu:      cpu_by_app[app.uid] or { 0.0 }
+			mem:      mem_by_app[app.uid] or { u64(0) }
+			services: service_rows
 		}
 	}
+	unmanaged_rows.sort(a.name < b.name)
 	rows << MetricsRow{
-		label:     'Unmanaged'
-		cpu:       unmanaged_cpu
-		mem_bytes: unmanaged_mem
+		label:    'Unmanaged'
+		cpu:      unmanaged_cpu
+		mem:      unmanaged_mem
+		services: unmanaged_rows
 	}
 	down_rate, up_rate := s.network_live_rates('system')
 	return s.host_metrics(), rows, stats.len, down_rate, up_rate
+}
+
+fn attribute_service(name string, svc_by_uid map[string]db.Service, services_by_app map[string][]db.Service, app_uids map[string]bool) (string, string) {
+	if !name.starts_with('cairn-') {
+		return '', ''
+	}
+	rest := name[6..]
+	for svc_uid, service in svc_by_uid {
+		if rest.starts_with(svc_uid + '-') {
+			return service.app_uid, service.name
+		}
+	}
+	for app_uid in app_uids.keys() {
+		prefix := app_uid + '-'
+		if !rest.starts_with(prefix) {
+			continue
+		}
+		remainder := rest[prefix.len..]
+		for service in services_by_app[app_uid] or { []db.Service{} } {
+			if remainder.starts_with(service.name + '-') {
+				return app_uid, service.name
+			}
+		}
+		mut label := remainder
+		last_dash := remainder.last_index('-') or { -1 }
+		if last_dash > 0 {
+			suffix := remainder[last_dash + 1..]
+			if suffix != '' && suffix.int().str() == suffix {
+				label = remainder[..last_dash]
+			}
+		}
+		return app_uid, label
+	}
+	return '', ''
 }
 
 fn (s Server) network_data(range_key string) []NetworkScopeData {

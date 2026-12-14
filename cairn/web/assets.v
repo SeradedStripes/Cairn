@@ -18,7 +18,6 @@ const metrics_template = $embed_file('html/metrics.html').to_string()
 const metrics_cards_template = $embed_file('html/metrics_cards.html').to_string()
 const metrics_nav_template = $embed_file('html/metrics_nav.html').to_string()
 const metrics_resources_template = $embed_file('html/metrics_resources.html').to_string()
-const metrics_table_template = $embed_file('html/metrics_table.html').to_string()
 const metrics_network_template = $embed_file('html/metrics_network.html').to_string()
 const metrics_network_fragment_template = $embed_file('html/metrics_network_fragment.html').to_string()
 const profile_template = $embed_file('html/profile.html').to_string()
@@ -346,20 +345,23 @@ fn render_metrics_resources(host HostMetrics, rows []MetricsRow, username string
 }
 
 fn render_metrics_table(host HostMetrics, rows []MetricsRow) string {
-	mut items := []map[string]string{cap: rows.len + 1}
-	items << {
-		'resource_name':   'System'
-		'resource_cpu':    '${host.cpu_percent:.1f}%'
-		'resource_memory': format_bytes(host.mem_used)
-	}
+	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
+	html += '<tr><td></td><td>System</td><td>${host.cpu_percent:.1f}%</td><td>${format_bytes(host.mem_used)}</td></tr>'
 	for row in rows {
-		items << {
-			'resource_name':   row.label
-			'resource_cpu':    '${row.cpu:.1f}%'
-			'resource_memory': format_bytes(row.mem_bytes)
+		mut toggle := ''
+		mut subrow := ''
+		if row.services.len > 0 {
+			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
+			mut items := ''
+			for service in row.services {
+				items += '<li>${escape_html(service.name)} - ${service.cpu:.1f}% · ${format_bytes(service.mem)}</li>'
+			}
+			subrow = '<tr class="deployment-error-row resource-subrow"><td colspan="4"><ul class="resource-services">${items}</ul></td></tr>'
 		}
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${row.cpu:.1f}%</td><td>${format_bytes(row.mem)}</td></tr>${subrow}'
 	}
-	return render_section(metrics_table_template, 'resources', items)
+	html += '</tbody></table></div>'
+	return html
 }
 
 fn render_metrics_network(scopes []NetworkScopeData, range_key string, username string, auth_enabled bool) string {

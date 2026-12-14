@@ -650,6 +650,19 @@ pre {
 	overflow-wrap: anywhere;
 }
 
+.resource-subrow td {
+	color: var(--text);
+}
+
+.resource-services {
+	margin: 0;
+	padding-left: 1.25rem;
+}
+
+.resource-services li {
+	padding: 0.2rem 0;
+}
+
 .app-dashboard {
 	min-width: 0;
 }

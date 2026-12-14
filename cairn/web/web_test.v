@@ -1364,6 +1364,9 @@ fn test_metrics_pages_and_live_fragments() {
 	assert resources.body.contains('<td>Unmanaged</td>')
 	assert resources.body.contains('<td>5.0%</td>')
 	assert resources.body.contains('<td>64.0 MiB</td>')
+	assert resources.body.contains('resource-services')
+	assert resources.body.contains('web - 15.0%')
+	assert resources.body.contains('portainer - 5.0%')
 	assert !resources.body.contains('GPU')
 
 	resources_live := server.handle(get_request('/metrics/resources/live'))

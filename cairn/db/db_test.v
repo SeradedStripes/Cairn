@@ -121,3 +121,17 @@ fn test_summary_row_mapping() {
 	assert deployment.status == .failed
 	assert deployment.error == 'boom'
 }
+
+fn test_attribute_container_matches_uid_prefixes() {
+	svc_app := {
+		'abcdefghijklmnopqrstuvwx34': 'abcdefghijklmnopqrstuvwx12'
+	}
+	app_uids := {
+		'abcdefghijklmnopqrstuvwx12': true
+	}
+	assert attribute_container('cairn-abcdefghijklmnopqrstuvwx34-dep1', svc_app, app_uids) == 'abcdefghijklmnopqrstuvwx12'
+	assert attribute_container('cairn-abcdefghijklmnopqrstuvwx12-web-1', svc_app, app_uids) == 'abcdefghijklmnopqrstuvwx12'
+	assert attribute_container('cairn-abcdefghijklmnopqrstuvwx12-my-svc-2', svc_app, app_uids) == 'abcdefghijklmnopqrstuvwx12'
+	assert attribute_container('portainer', svc_app, app_uids) == ''
+	assert attribute_container('cairn', svc_app, app_uids) == ''
+}
