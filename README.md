@@ -5,6 +5,8 @@ It uses `nerdctl` and standard Compose files to run and update applications.
 
 ## Status
 
+[![CI](https://github.com/SeradedStripes/Cairn/actions/workflows/ci.yml/badge.svg)](https://github.com/SeradedStripes/Cairn/actions/workflows/ci.yml)
+
 Cairn is in early development but is production usable for single-server deployments.  
 The core install, app deployment, authentication, and HTTP rolling-update workflows are implemented.
 Expect rough edges and breaking changes while the project matures.
