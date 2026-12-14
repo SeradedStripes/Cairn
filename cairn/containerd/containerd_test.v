@@ -365,3 +365,9 @@ fn test_parse_net_dev_filters_interfaces() {
 	assert physical.len == 1
 	assert physical[0].name == 'eth0'
 }
+
+fn test_is_cni_race_error_matches_firewall_chain_collision() {
+	assert is_cni_race_error('failed to call cni.Setup: plugin type="firewall" failed (add): running [iptables -N CNI-ADMIN]: CHAIN_USER_ADD failed (File exists)')
+	assert !is_cni_race_error('nerdctl compose up failed: some other error')
+	assert !is_cni_race_error('')
+}

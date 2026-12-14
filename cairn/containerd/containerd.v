@@ -240,14 +240,14 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	} else {
 		'cairn-${service.app_uid}'
 	}
-	result := shell.run(.nerdctl_compose_up, [
-		c.nerdctl_bin,
-		c.socket,
-		project_name,
-		compose_path,
-		override_path,
-		service.name,
-	])!
+	compose_args := [c.nerdctl_bin, c.socket, project_name, compose_path, override_path, service.name]
+	mut result := shell.run(.nerdctl_compose_up, compose_args)!
+	mut attempt := 0
+	for result.exit_code != 0 && attempt < 3 && is_cni_race_error(result.stderr) {
+		attempt++
+		time.sleep(time.second)
+		result = shell.run(.nerdctl_compose_up, compose_args)!
+	}
 	if result.exit_code != 0 {
 		if candidate_deploy {
 			shell.run(.nerdctl_rm, [c.nerdctl_bin, c.socket, proxy.candidate_name(service,
@@ -527,6 +527,12 @@ fn (c Client) ensure_network(name string, create bool) !bool {
 		return error('nerdctl network create failed: ${created.stderr.trim_space()}')
 	}
 	return true
+}
+
+// is_cni_race_error reports the transient firewall chain creation race.
+// Concurrent network setup can collide when creating iptables chains.
+fn is_cni_race_error(output string) bool {
+	return output.contains('cni.Setup') && output.contains('CHAIN_USER_ADD failed')
 }
 
 fn yaml_string(value string) string {
