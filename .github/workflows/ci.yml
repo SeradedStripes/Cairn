@@ -34,7 +34,10 @@ jobs:
       - name: Verify formatting
         run: v fmt -verify cairn/
       - name: Check shell scripts
-        run: sh -n scripts/install.sh scripts/ci-smoke.sh docker/cairn/entrypoint.sh docker/cairn/update-helper.sh cairn/shell/scripts/*.sh
+        run: |
+          for file in scripts/*.sh scripts/ci-smoke/*.sh docker/cairn/*.sh cairn/shell/scripts/*.sh; do
+            sh -n "$file"
+          done
       - name: Test container update helper
         run: ./scripts/test-update-helper.sh
       - name: Run tests

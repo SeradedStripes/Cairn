@@ -1,0 +1,57 @@
+# Deploy stage for the CI smoke test.
+# Creates the app, deploys its rolling service, and verifies the Traefik route.
+
+app_compose='services:
+  web:
+    image: nginx:alpine
+    expose:
+      - "80"
+    labels:
+      traefik.http.routers.web.rule: "Host(`cairn-ci.local`)"
+      traefik.http.routers.web.entrypoints: web'
+curl -sS --max-time 10 -b "$cookie_file" -D "$headers_file" -o /dev/null \
+	-X POST "${web_addr}/apps" \
+	--data-urlencode 'name=ci-smoke' \
+	--data-urlencode "compose=${app_compose}" \
+	--data-urlencode 'rolling_web=1'
+app_location=$(awk 'tolower($1) == "location:" { gsub("\r", ""); print $2 }' "$headers_file" | tail -n 1)
+app_uid=${app_location##*/}
+if [ "$app_uid" = "$app_location" ] || [ "$app_uid" = '' ]; then
+	echo 'cairn integration: app creation did not redirect to an app' >&2
+	exit 1
+fi
+
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
+	-X POST "${web_addr}/apps/${app_uid}/settings" \
+	--data-urlencode 'name=ci-smoke' \
+	--data-urlencode "compose=${app_compose}" \
+	--data-urlencode 'rolling_web=1' \
+	--data-urlencode 'https_web=1' \
+	--data-urlencode 'http_host_web=cairn-ci.local' \
+	--data-urlencode 'http_port_web=80'
+
+app_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/apps/${app_uid}")
+if ! printf '%s' "$app_page" | grep -q '<td>yes</td>'; then
+	echo 'cairn integration: detected service was not created with rolling release on' >&2
+	exit 1
+fi
+service_path=$(printf '%s' "$app_page" | grep -oE "/apps/${app_uid}/services/[a-z0-9]{26}/deploy" | head -n 1)
+service_uid=$(printf '%s' "$service_path" | sed -E 's#^.*/services/([^/]+)/deploy$#\1#')
+if [ "$service_path" = '' ] || [ "$service_uid" = '' ]; then
+	echo 'cairn integration: service was not rendered on the app page' >&2
+	exit 1
+fi
+
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
+wait_for_deployment "/apps/${app_uid}"
+route_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/traefik/dynamic/cairn-${service_uid}.yaml"
+if [ ! -s "$route_file" ]; then
+	echo "cairn integration: Traefik route file was not created: ${route_file}" >&2
+	exit 1
+fi
+if ! grep -q 'websecure' "$route_file" || ! grep -q 'letsencrypt' "$route_file"; then
+	echo 'cairn integration: Traefik route file has no HTTPS LetsEncrypt router' >&2
+	exit 1
+fi
+wait_for_traefik_route
+
