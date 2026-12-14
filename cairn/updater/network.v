@@ -67,6 +67,8 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 	tx_by_scope['system'] = u64(0)
 	rx_by_scope['unmanaged'] = u64(0)
 	tx_by_scope['unmanaged'] = u64(0)
+	rx_by_scope['cairn'] = u64(0)
+	tx_by_scope['cairn'] = u64(0)
 	for app in apps {
 		rx_by_scope[app.uid] = u64(0)
 		tx_by_scope[app.uid] = u64(0)
@@ -77,10 +79,15 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 	}
 	for container in nerdctl.container_network_counters()! {
 		name := container.name.trim_left('/')
+		drx, dtx := counter_delta(mut previous, 'ctr:${name}', container.rx_bytes, container.tx_bytes)
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
+			rx_by_scope['cairn'] = (rx_by_scope['cairn'] or { u64(0) }) + drx
+			tx_by_scope['cairn'] = (tx_by_scope['cairn'] or { u64(0) }) + dtx
+			ctr_key := 'ctr:${name}'
+			rx_by_scope[ctr_key] = (rx_by_scope[ctr_key] or { u64(0) }) + drx
+			tx_by_scope[ctr_key] = (tx_by_scope[ctr_key] or { u64(0) }) + dtx
 			continue
 		}
-		drx, dtx := counter_delta(mut previous, 'ctr:${name}', container.rx_bytes, container.tx_bytes)
 		app_uid, svc_uid, _ := db.attribute_service(name, svc_by_uid, services_by_app, app_uids)
 		key := if app_uid == '' { 'unmanaged' } else { app_uid }
 		rx_by_scope[key] = (rx_by_scope[key] or { u64(0) }) + drx

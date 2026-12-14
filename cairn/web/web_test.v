@@ -1376,6 +1376,8 @@ fn test_metrics_pages_and_live_fragments() {
 	assert resources.body.contains('<td>15.0%</td>')
 	assert resources.body.contains('<td>160.0 MiB</td>')
 	assert resources.body.contains('<td>Unmanaged</td>')
+	assert resources.body.contains('<td>Cairn</td>')
+	assert resources.body.contains('cairn-traefik - 99.0%')
 	assert resources.body.contains('<td>5.0%</td>')
 	assert resources.body.contains('<td>64.0 MiB</td>')
 	assert resources.body.contains('resource-services')
@@ -1405,6 +1407,8 @@ fn test_metrics_network_page_totals_graphs_and_live() {
 		db.NetworkSample{ scope: 'app1', ts: now - 120, rx_delta: 60000, tx_delta: 30000, resolution: 'raw' },
 		db.NetworkSample{ scope: 'app1', ts: now - 60, rx_delta: 60000, tx_delta: 30000, resolution: 'raw' },
 		db.NetworkSample{ scope: 'unmanaged', ts: now - 60, rx_delta: 6000, tx_delta: 3000, resolution: 'raw' },
+		db.NetworkSample{ scope: 'cairn', ts: now - 60, rx_delta: 12000, tx_delta: 6000, resolution: 'raw' },
+		db.NetworkSample{ scope: 'ctr:cairn-traefik', ts: now - 60, rx_delta: 12000, tx_delta: 6000, resolution: 'raw' },
 	]
 	mut server := new(auth.new(store, 1), store, false)
 	page := server.handle(get_request('/metrics/network'))
@@ -1419,6 +1423,7 @@ fn test_metrics_network_page_totals_graphs_and_live() {
 	assert page.body.contains('<td>demo</td>')
 	assert page.body.contains('<td>117.2 KiB</td>')
 	assert page.body.contains('<td>Unmanaged</td>')
+	assert page.body.contains('<td>Cairn</td>')
 	assert page.body.contains('1000 B/s')
 
 	live := server.handle(get_request('/metrics/network/live?range=7d'))

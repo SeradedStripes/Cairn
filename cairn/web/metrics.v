@@ -110,13 +110,23 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	mut unmanaged_cpu := 0.0
 	mut unmanaged_mem := u64(0)
 	mut unmanaged_rows := []ServiceMetricsRow{}
+	mut cairn_cpu := 0.0
+	mut cairn_mem := u64(0)
+	mut cairn_rows := []ServiceMetricsRow{}
 	for stat in stats {
 		name := resolve_stat_name(stat, name_by_id)
-		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
-			continue
-		}
 		cpu := parse_percent(stat.cpu_percent)
 		mem := parse_mem_usage(stat.mem_usage)
+		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
+			cairn_cpu += cpu
+			cairn_mem += mem
+			cairn_rows << ServiceMetricsRow{
+				name: name
+				cpu:  cpu
+				mem:  mem
+			}
+			continue
+		}
 		app_uid, _, svc_name := db.attribute_service(name, svc_by_uid, services_by_app, app_uids)
 		if app_uid != '' {
 			cpu_by_app[app_uid] = (cpu_by_app[app_uid] or { 0.0 }) + cpu
@@ -157,6 +167,13 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 			services: service_rows
 		}
 	}
+	cairn_rows.sort(a.name < b.name)
+	rows << MetricsRow{
+		label:    'Cairn'
+		cpu:      cairn_cpu
+		mem:      cairn_mem
+		services: cairn_rows
+	}
 	unmanaged_rows.sort(a.name < b.name)
 	rows << MetricsRow{
 		label:    'Unmanaged'
@@ -180,10 +197,18 @@ fn (s Server) network_data(range_key string) []NetworkScopeData {
 		}
 		scopes << scope
 	}
+	mut cairn_scope := s.network_scope('cairn', 'Cairn', since, bucket)
 	mut unmanaged := s.network_scope('unmanaged', 'Unmanaged', since, bucket)
 	for ctr_scope in s.store.network_scopes_with_prefix('ctr:') or { []string{} } {
-		unmanaged.services << s.network_service(ctr_scope, ctr_scope[4..], since, bucket)
+		ctr_name := ctr_scope[4..]
+		service_data := s.network_service(ctr_scope, ctr_name, since, bucket)
+		if ctr_name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
+			cairn_scope.services << service_data
+		} else {
+			unmanaged.services << service_data
+		}
 	}
+	scopes << cairn_scope
 	scopes << unmanaged
 	return scopes
 }
