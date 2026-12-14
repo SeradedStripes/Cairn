@@ -549,6 +549,7 @@ fn test_live_script_is_embedded_and_served() {
 	assert resp.body.contains('setInterval')
 	assert resp.body.contains('visibilitychange')
 	assert resp.body.contains("redirect: 'manual'")
+	assert resp.body.contains('openIndexes')
 }
 
 fn test_sidebar_script_is_embedded_and_served() {
@@ -1425,6 +1426,39 @@ fn test_metrics_network_page_totals_graphs_and_live() {
 	assert live.body.contains('<polyline')
 	assert live.body.contains('<td>demo</td>')
 	assert !live.body.contains('<h1>')
+}
+
+fn test_metrics_resources_resolves_truncated_stats_names() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+	server.set_container_lister(fn () ![]containerd.Container {
+		return [
+			containerd.Container{ id: 'abc123def4567890', name: 'cairn-app1-web-1' },
+			containerd.Container{ id: 'def456abc1237890', name: 'cairn-traefik' },
+		]
+	})
+	server.set_container_stats_fn(fn () ![]containerd.ContainerStats {
+		return [
+			containerd.ContainerStats{
+				id:          'abc123'
+				name:        'cairn-app1'
+				cpu_percent: '10.0%'
+				mem_usage:   '100MiB / 1GiB'
+			},
+			containerd.ContainerStats{
+				id:          'def456'
+				name:        'cairn-traefi'
+				cpu_percent: '50.0%'
+				mem_usage:   '900MiB / 1GiB'
+			},
+		]
+	})
+	page := server.handle(get_request('/metrics/resources'))
+	assert page.status_code == 200
+	assert page.body.contains('<td>demo</td>')
+	assert page.body.contains('<td>10.0%</td>')
+	assert page.body.contains('<td>100.0 MiB</td>')
+	assert !page.body.contains('cairn-traefi -')
 }
 
 fn test_write_routes_require_login() {

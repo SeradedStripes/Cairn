@@ -29,7 +29,19 @@
 			});
 			if (response.ok) {
 				const follow = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+				const openDetails = Array.from(element.querySelectorAll('details'));
+				const openIndexes = new Set();
+				openDetails.forEach((details, index) => {
+					if (details.open) {
+						openIndexes.add(index);
+					}
+				});
 				element.innerHTML = await response.text();
+				element.querySelectorAll('details').forEach((details, index) => {
+					if (openIndexes.has(index)) {
+						details.open = true;
+					}
+				});
 				if (follow) {
 					element.scrollTop = element.scrollHeight;
 				}

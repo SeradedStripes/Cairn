@@ -97,6 +97,12 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	if s.stats_enabled {
 		stats = s.stats_fn() or { []containerd.ContainerStats{} }
 	}
+	mut name_by_id := map[string]string{}
+	if s.containers_enabled {
+		for container in s.containers_fn() or { []containerd.Container{} } {
+			name_by_id[container.id] = container.name.trim_left('/')
+		}
+	}
 	mut cpu_by_app := map[string]f64{}
 	mut mem_by_app := map[string]u64{}
 	mut cpu_by_service := map[string]f64{}
@@ -105,7 +111,7 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	mut unmanaged_mem := u64(0)
 	mut unmanaged_rows := []ServiceMetricsRow{}
 	for stat in stats {
-		name := stat.name.trim_left('/')
+		name := resolve_stat_name(stat, name_by_id)
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
 			continue
 		}
@@ -271,6 +277,19 @@ fn (s Server) network_range_bounds(range_key string) (i64, i64) {
 			return now - 86400, i64(300)
 		}
 	}
+}
+
+// resolve_stat_name maps a stats row to the full container name by ID prefix.
+// Some nerdctl versions truncate the stats Name field.
+fn resolve_stat_name(stat containerd.ContainerStats, name_by_id map[string]string) string {
+	if stat.id != '' {
+		for id, full_name in name_by_id {
+			if id.starts_with(stat.id) {
+				return full_name
+			}
+		}
+	}
+	return stat.name.trim_left('/')
 }
 
 fn (s Server) host_metrics() HostMetrics {
