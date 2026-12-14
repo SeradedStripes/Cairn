@@ -4,10 +4,12 @@ import containerd
 import db
 import net.http
 import os
+import runtime
 import time
 
 struct HostMetrics {
 	cpu_percent f64
+	cores       int
 	mem_used    u64
 	mem_total   u64
 }
@@ -58,13 +60,13 @@ fn (s Server) metrics_live() http.Response {
 }
 
 fn (s Server) metrics_resources_page(user db.User) http.Response {
-	host, rows, _, _, _ := s.metrics_data()
-	return html_response(.ok, render_metrics_resources(host, rows, user.username, s.auth_enabled))
+	_, rows, _, _, _ := s.metrics_data()
+	return html_response(.ok, render_metrics_resources(rows, user.username, s.auth_enabled))
 }
 
 fn (s Server) metrics_resources_live() http.Response {
-	host, rows, _, _, _ := s.metrics_data()
-	return html_response(.ok, render_metrics_table(host, rows))
+	_, rows, _, _, _ := s.metrics_data()
+	return html_response(.ok, render_metrics_table(rows))
 }
 
 fn (s Server) metrics_network_page(req http.Request, user db.User) http.Response {
@@ -146,7 +148,31 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 			}
 		}
 	}
-	mut rows := []MetricsRow{cap: apps.len + 1}
+	host := s.host_metrics()
+	mut container_cpu := cairn_cpu + unmanaged_cpu
+	mut container_mem := cairn_mem + unmanaged_mem
+	for _, cpu in cpu_by_app {
+		container_cpu += cpu
+	}
+	for _, mem in mem_by_app {
+		container_mem += mem
+	}
+	residual_cpu := if host.cpu_percent > container_cpu {
+		host.cpu_percent - container_cpu
+	} else {
+		0.0
+	}
+	residual_mem := if host.mem_used > container_mem {
+		host.mem_used - container_mem
+	} else {
+		u64(0)
+	}
+	mut rows := []MetricsRow{cap: apps.len + 2}
+	rows << MetricsRow{
+		label: 'System (host only)'
+		cpu:   residual_cpu
+		mem:   residual_mem
+	}
 	for app in apps {
 		mut service_rows := []ServiceMetricsRow{}
 		for service in services_by_app[app.uid] or { []db.Service{} } {
@@ -182,7 +208,7 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 		services: unmanaged_rows
 	}
 	down_rate, up_rate := s.network_live_rates('system')
-	return s.host_metrics(), rows, stats.len, down_rate, up_rate
+	return host, rows, stats.len, down_rate, up_rate
 }
 
 fn (s Server) network_data(range_key string) []NetworkScopeData {
@@ -319,14 +345,18 @@ fn resolve_stat_name(stat containerd.ContainerStats, name_by_id map[string]strin
 
 fn (s Server) host_metrics() HostMetrics {
 	mem_used, mem_total := meminfo_totals()
+	cores := runtime.nr_cpus()
 	return HostMetrics{
-		cpu_percent: host_cpu_percent()
+		cpu_percent: host_cpu_percent(cores)
+		cores:       cores
 		mem_used:    mem_used
 		mem_total:   mem_total
 	}
 }
 
-fn host_cpu_percent() f64 {
+// host_cpu_percent returns busy CPU in core-normalized percent.
+// A value of 100% means one whole core is busy.
+fn host_cpu_percent(cores int) f64 {
 	first_total, first_idle := read_cpu_stat() or { return 0.0 }
 	time.sleep(100 * time.millisecond)
 	second_total, second_idle := read_cpu_stat() or { return 0.0 }
@@ -338,7 +368,8 @@ fn host_cpu_percent() f64 {
 	if busy < 0 {
 		return 0.0
 	}
-	return busy * 100.0
+	core_count := if cores < 1 { 1 } else { cores }
+	return busy * 100.0 * f64(core_count)
 }
 
 fn read_cpu_stat() !(f64, f64) {

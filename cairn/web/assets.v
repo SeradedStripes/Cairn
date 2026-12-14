@@ -331,6 +331,7 @@ fn render_metrics_cards(host HostMetrics, container_count int, network_down stri
 	}
 	return render(metrics_cards_template, {
 		'system_cpu':            '${host.cpu_percent:.1f}%'
+		'system_cores':          host.cores.str()
 		'system_memory_used':    format_bytes(host.mem_used)
 		'system_memory_total':   format_bytes(host.mem_total)
 		'system_memory_percent': memory_percent
@@ -340,14 +341,13 @@ fn render_metrics_cards(host HostMetrics, container_count int, network_down stri
 	})
 }
 
-fn render_metrics_resources(host HostMetrics, rows []MetricsRow, username string, auth_enabled bool) string {
-	content := metrics_resources_template.replace('{{metrics_table}}', render_metrics_table(host, rows))
+fn render_metrics_resources(rows []MetricsRow, username string, auth_enabled bool) string {
+	content := metrics_resources_template.replace('{{metrics_table}}', render_metrics_table(rows))
 	return render_metrics_dashboard('resources', content, username, auth_enabled)
 }
 
-fn render_metrics_table(host HostMetrics, rows []MetricsRow) string {
+fn render_metrics_table(rows []MetricsRow) string {
 	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
-	html += '<tr><td></td><td>System</td><td>${host.cpu_percent:.1f}%</td><td>${format_bytes(host.mem_used)}</td></tr>'
 	for row in rows {
 		mut toggle := ''
 		mut subrow := ''

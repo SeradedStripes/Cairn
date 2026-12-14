@@ -1363,6 +1363,7 @@ fn test_metrics_pages_and_live_fragments() {
 	assert overview.body.contains('>Network Usage</span>')
 	assert overview.body.contains('>Disk Usage</span>')
 	assert overview.body.contains('CPU usage')
+	assert overview.body.contains('cores')
 
 	live := server.handle(get_request('/metrics/live'))
 	assert live.status_code == 200
@@ -1371,7 +1372,7 @@ fn test_metrics_pages_and_live_fragments() {
 
 	resources := server.handle(get_request('/metrics/resources'))
 	assert resources.status_code == 200
-	assert resources.body.contains('<td>System</td>')
+	assert resources.body.contains('<td>System (host only)</td>')
 	assert resources.body.contains('<td>demo</td>')
 	assert resources.body.contains('<td>15.0%</td>')
 	assert resources.body.contains('<td>160.0 MiB</td>')
