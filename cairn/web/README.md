@@ -36,6 +36,10 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `POST /apps/<uid>/restart`: queues restart actions for running services.
 - `GET /deployments`: recent deployments across all apps.
 - `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
+- `GET /metrics`: server-wide CPU, memory, and GPU overview.
+- `GET /metrics/live`: live metrics overview fragment.
+- `GET /metrics/resources`: per-app, system, and unmanaged CPU and memory table.
+- `GET /metrics/resources/live`: live resource table fragment.
 - `POST /server/letsencrypt-email`: saves the LetsEncrypt email used for HTTPS certificates.
 - `POST /server/entrypoints`: adds or updates a custom Traefik entrypoint by name, port, and protocol.
 - `POST /server/entrypoints/delete`: deletes a custom Traefik entrypoint.

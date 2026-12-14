@@ -1231,6 +1231,91 @@ fn test_server_entrypoints_add_list_and_delete() {
 	assert store.traefik_entrypoints()!.len == 0
 }
 
+fn test_metrics_pages_and_live_fragments() {
+	mut store := new_test_store()
+	app_uid := 'abcdefghijklmnopqrstuvwx12'
+	svc_uid := 'abcdefghijklmnopqrstuvwx34'
+	store.app_data = [
+		db.AppSummary{
+			uid:        app_uid
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	store.service_data[app_uid] = [
+		db.Service{
+			uid:           svc_uid
+			app_uid:       app_uid
+			name:          'web'
+			image:         'nginx'
+			desired_state: 'running'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	server.set_container_stats_fn(fn () ![]containerd.ContainerStats {
+		return [
+			containerd.ContainerStats{
+				name:        'cairn-abcdefghijklmnopqrstuvwx12-web-1'
+				cpu_percent: '12.5%'
+				mem_usage:   '128MiB / 1GiB'
+			},
+			containerd.ContainerStats{
+				name:        'cairn-abcdefghijklmnopqrstuvwx34-dep1'
+				cpu_percent: '2.5%'
+				mem_usage:   '32MiB / 1GiB'
+			},
+			containerd.ContainerStats{
+				name:        'cairn-traefik'
+				cpu_percent: '99.0%'
+				mem_usage:   '512MiB / 1GiB'
+			},
+			containerd.ContainerStats{
+				name:        'portainer'
+				cpu_percent: '5.0%'
+				mem_usage:   '64MiB / 1GiB'
+			},
+		]
+	})
+
+	overview := server.handle(get_request('/metrics'))
+	assert overview.status_code == 200
+	assert overview.body.contains('href="/metrics" aria-current="page"')
+	assert overview.body.contains('data-live-url="/metrics/live"')
+	assert overview.body.contains('href="/metrics/resources"')
+	assert overview.body.contains('>Network Usage</span>')
+	assert overview.body.contains('>Disk Usage</span>')
+	assert overview.body.contains('CPU usage')
+
+	live := server.handle(get_request('/metrics/live'))
+	assert live.status_code == 200
+	assert live.body.contains('CPU usage')
+	assert !live.body.contains('<h1>Metrics</h1>')
+
+	resources := server.handle(get_request('/metrics/resources'))
+	assert resources.status_code == 200
+	assert resources.body.contains('<td>System</td>')
+	assert resources.body.contains('<td>demo</td>')
+	assert resources.body.contains('<td>15.0%</td>')
+	assert resources.body.contains('<td>160.0 MiB</td>')
+	assert resources.body.contains('<td>Unmanaged</td>')
+	assert resources.body.contains('<td>5.0%</td>')
+	assert resources.body.contains('<td>64.0 MiB</td>')
+	assert !resources.body.contains('GPU')
+
+	resources_live := server.handle(get_request('/metrics/resources/live'))
+	assert resources_live.status_code == 200
+	assert resources_live.body.contains('<td>demo</td>')
+	assert !resources_live.body.contains('<h1>')
+}
+
+fn test_metrics_requires_login() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
+	resp := server.handle(get_request('/metrics'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/login'
+}
+
 fn test_write_routes_require_login() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(post_request('/apps', 'name=demo&compose='))

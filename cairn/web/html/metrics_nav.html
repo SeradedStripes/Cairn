@@ -1,0 +1,22 @@
+<nav class="app-sidebar" aria-label="Metrics">
+	<div class="app-sidebar-header">
+		<span class="app-sidebar-title">Metrics</span>
+		<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle metrics sidebar" aria-expanded="true">‹</button>
+	</div>
+	<a href="/metrics" {{overview_active}} aria-label="Overview">
+		<span class="app-nav-icon" aria-hidden="true">◉</span>
+		<span class="app-nav-label">Overview</span>
+	</a>
+	<a href="/metrics/resources" {{resources_active}} aria-label="Resource Usage">
+		<span class="app-nav-icon" aria-hidden="true">▥</span>
+		<span class="app-nav-label">Resource Usage</span>
+	</a>
+	<span class="app-nav-disabled" aria-disabled="true" aria-label="Network Usage">
+		<span class="app-nav-icon" aria-hidden="true">↕</span>
+		<span class="app-nav-label">Network Usage</span>
+	</span>
+	<span class="app-nav-disabled" aria-disabled="true" aria-label="Disk Usage">
+		<span class="app-nav-icon" aria-hidden="true">▤</span>
+		<span class="app-nav-label">Disk Usage</span>
+	</span>
+</nav>

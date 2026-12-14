@@ -19,6 +19,8 @@ mut:
 	traefik_sync       updater.TraefikSyncConfig
 	containers_fn      fn () ![]containerd.Container
 	containers_enabled bool
+	stats_fn           fn () ![]containerd.ContainerStats
+	stats_enabled      bool
 	started_at         time.Time
 	start_cpu_ticks    u64
 }
@@ -50,14 +52,17 @@ pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) 
 
 pub fn run_with_traefik_sync(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig) {
 	run_with_runtime(addr, auth_service, store, auth_enabled, update_manager, traefik_sync,
-		no_containers, false)
+		no_containers, false, no_stats, false)
 }
 
-pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool) {
+pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool, stats_fn fn () ![]containerd.ContainerStats, stats_enabled bool) {
 	mut handler := new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
 		traefik_sync)
 	if containers_enabled {
 		handler.set_container_lister(containers_fn)
+	}
+	if stats_enabled {
+		handler.set_container_stats_fn(stats_fn)
 	}
 	mut server := http.Server{}
 	server.addr = addr
@@ -97,6 +102,18 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				}
 				'/server' {
 					return s.server_page(user)
+				}
+				'/metrics' {
+					return s.metrics_page(user)
+				}
+				'/metrics/live' {
+					return s.metrics_live()
+				}
+				'/metrics/resources' {
+					return s.metrics_resources_page(user)
+				}
+				'/metrics/resources/live' {
+					return s.metrics_resources_live()
 				}
 				'/server/live' {
 					return s.server_live()

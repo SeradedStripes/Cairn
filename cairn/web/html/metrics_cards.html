@@ -1,0 +1,33 @@
+	<article class="server-card">
+		<p class="server-kicker">System</p>
+		<h2>CPU usage</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>CPU</span>
+				<strong>{{system_cpu}}</strong>
+			</div>
+		</div>
+	</article>
+
+	<article class="server-card">
+		<p class="server-kicker">System</p>
+		<h2>Memory usage</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>Memory</span>
+				<strong>{{system_memory_used}}</strong>
+				<small>{{system_memory_percent}} of {{system_memory_total}} total</small>
+			</div>
+		</div>
+	</article>
+
+	<article class="server-card">
+		<p class="server-kicker">Containers</p>
+		<h2>Running containers</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>Reported containers</span>
+				<strong>{{container_count}}</strong>
+			</div>
+		</div>
+	</article>

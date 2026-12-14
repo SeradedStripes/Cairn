@@ -7,6 +7,15 @@ fn no_containers() ![]containerd.Container {
 	return error('no container lister configured')
 }
 
+fn no_stats() ![]containerd.ContainerStats {
+	return error('no container stats lister configured')
+}
+
+pub fn (mut s Server) set_container_stats_fn(stats_fn fn () ![]containerd.ContainerStats) {
+	s.stats_fn = stats_fn
+	s.stats_enabled = true
+}
+
 pub fn (mut s Server) set_container_lister(containers_fn fn () ![]containerd.Container) {
 	s.containers_fn = containers_fn
 	s.containers_enabled = true

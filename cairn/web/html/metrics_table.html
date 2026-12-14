@@ -1,0 +1,12 @@
+<div class="table-wrap">
+<table class="metrics">
+	<thead>
+		<tr><th>Resource</th><th>CPU</th><th>Memory</th></tr>
+	</thead>
+	<tbody>
+{{#resources}}
+		<tr><td>{{resource_name}}</td><td>{{resource_cpu}}</td><td>{{resource_memory}}</td></tr>
+{{/resources}}
+	</tbody>
+</table>
+</div>

@@ -344,3 +344,12 @@ fn test_write_compose_files_writes_app_env() {
 	client.write_compose_files('services: {}\n', service, empty)!
 	assert !os.exists(env_path)
 }
+
+fn test_parse_container_stats() {
+	stats := parse_container_stats('abc123|cairn-app1-web-1|12.5%|128MiB / 1GiB|12.5%\n\ndef456|portainer|0.10%|64MiB / 2GiB|3.13%\n')
+	assert stats.len == 2
+	assert stats[0].name == 'cairn-app1-web-1'
+	assert stats[0].cpu_percent == '12.5%'
+	assert stats[0].mem_usage == '128MiB / 1GiB'
+	assert stats[1].mem_percent == '3.13%'
+}

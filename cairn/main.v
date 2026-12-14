@@ -44,5 +44,7 @@ fn run() ! {
 	web.run_with_runtime(cfg.web_addr, auth_service, database, cfg.enabled('auth'),
 		update_manager, traefik_sync, fn [nerdctl] () ![]containerd.Container {
 			return nerdctl.containers()
+		}, true, fn [nerdctl] () ![]containerd.ContainerStats {
+			return nerdctl.container_stats()
 		}, true)
 }

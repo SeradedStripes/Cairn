@@ -14,6 +14,11 @@ const app_nav_template = $embed_file('html/app_nav.html').to_string()
 const app_settings_template = $embed_file('html/app_settings.html').to_string()
 const app_environment_template = $embed_file('html/app_environment.html').to_string()
 const app_deployments_template = $embed_file('html/app_deployments.html').to_string()
+const metrics_template = $embed_file('html/metrics.html').to_string()
+const metrics_cards_template = $embed_file('html/metrics_cards.html').to_string()
+const metrics_nav_template = $embed_file('html/metrics_nav.html').to_string()
+const metrics_resources_template = $embed_file('html/metrics_resources.html').to_string()
+const metrics_table_template = $embed_file('html/metrics_table.html').to_string()
 const profile_template = $embed_file('html/profile.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
@@ -61,14 +66,15 @@ fn render_layout(title string, content string, nav string, account string) strin
 
 fn render_navigation(current string) string {
 	apps_active := if current == 'apps' { 'aria-current="page"' } else { '' }
+	metrics_active := if current == 'metrics' { 'aria-current="page"' } else { '' }
 	deployments_active := if current == 'deployments' {
 		'aria-current="page"'
 	} else {
 		''
 	}
 	server_active := if current == 'server' { 'aria-current="page"' } else { '' }
-	return nav_template.replace('{{apps_active}}', apps_active).replace('{{deployments_active}}',
-		deployments_active).replace('{{server_active}}', server_active)
+	return nav_template.replace('{{apps_active}}', apps_active).replace('{{metrics_active}}',
+		metrics_active).replace('{{deployments_active}}', deployments_active).replace('{{server_active}}', server_active)
 }
 
 fn render_account(username string, auth_enabled bool) string {
@@ -296,6 +302,58 @@ fn entrypoint_rows(entrypoints []db.TraefikEntrypoint) []map[string]string {
 		}
 	}
 	return rows
+}
+
+fn render_metrics_dashboard(current string, content string, username string, auth_enabled bool) string {
+	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
+	resources_active := if current == 'resources' { 'aria-current="page"' } else { '' }
+	nav := metrics_nav_template.replace('{{overview_active}}', overview_active).replace('{{resources_active}}',
+		resources_active)
+	wrapped := app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
+	return render_layout('Metrics', wrapped, render_navigation('metrics'), render_account(username,
+		auth_enabled))
+}
+
+fn render_metrics_overview(host HostMetrics, container_count int, username string, auth_enabled bool) string {
+	content := metrics_template.replace('{{metrics_cards}}', render_metrics_cards(host, container_count))
+	return render_metrics_dashboard('overview', content, username, auth_enabled)
+}
+
+fn render_metrics_cards(host HostMetrics, container_count int) string {
+	memory_percent := if host.mem_total > 0 {
+		'${f64(host.mem_used) * 100.0 / f64(host.mem_total):.1f}%'
+	} else {
+		'—'
+	}
+	return render(metrics_cards_template, {
+		'system_cpu':            '${host.cpu_percent:.1f}%'
+		'system_memory_used':    format_bytes(host.mem_used)
+		'system_memory_total':   format_bytes(host.mem_total)
+		'system_memory_percent': memory_percent
+		'container_count':       container_count.str()
+	})
+}
+
+fn render_metrics_resources(host HostMetrics, rows []MetricsRow, username string, auth_enabled bool) string {
+	content := metrics_resources_template.replace('{{metrics_table}}', render_metrics_table(host, rows))
+	return render_metrics_dashboard('resources', content, username, auth_enabled)
+}
+
+fn render_metrics_table(host HostMetrics, rows []MetricsRow) string {
+	mut items := []map[string]string{cap: rows.len + 1}
+	items << {
+		'resource_name':   'System'
+		'resource_cpu':    '${host.cpu_percent:.1f}%'
+		'resource_memory': format_bytes(host.mem_used)
+	}
+	for row in rows {
+		items << {
+			'resource_name':   row.label
+			'resource_cpu':    '${row.cpu:.1f}%'
+			'resource_memory': format_bytes(row.mem_bytes)
+		}
+	}
+	return render_section(metrics_table_template, 'resources', items)
 }
 
 fn render_login(username string, error_message string) string {

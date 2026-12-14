@@ -503,6 +503,11 @@ table {
 	border-collapse: collapse;
 }
 
+.metrics td:nth-child(n + 2),
+.metrics th:nth-child(n + 2) {
+	text-align: right;
+}
+
 th,
 td {
 	padding: 0.55rem 0.65rem;

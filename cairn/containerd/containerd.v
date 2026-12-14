@@ -30,6 +30,15 @@ pub:
 	status string
 }
 
+pub struct ContainerStats {
+pub:
+	id          string
+	name        string
+	cpu_percent string
+	mem_usage   string
+	mem_percent string
+}
+
 pub fn new(nerdctl_bin string, socket string, data_dir string, proxy_enabled bool, proxy_dynamic_dir string, proxy_network string) Client {
 	return Client{
 		nerdctl_bin:       nerdctl_bin
@@ -73,6 +82,36 @@ pub fn (c Client) containers() ![]Container {
 		}
 	}
 	return containers
+}
+
+// container_stats returns one-shot resource usage for running containers.
+pub fn (c Client) container_stats() ![]ContainerStats {
+	result := shell.run(.nerdctl_stats, [c.nerdctl_bin, c.socket])!
+	if result.exit_code != 0 {
+		return error('nerdctl stats failed: ${result.stderr.trim_space()}')
+	}
+	return parse_container_stats(result.stdout)
+}
+
+fn parse_container_stats(output string) []ContainerStats {
+	mut stats := []ContainerStats{}
+	for line in output.split_into_lines() {
+		if line.trim_space() == '' {
+			continue
+		}
+		parts := line.split('|')
+		if parts.len != 5 {
+			continue
+		}
+		stats << ContainerStats{
+			id:          parts[0].trim_space()
+			name:        parts[1].trim_space()
+			cpu_percent: parts[2].trim_space()
+			mem_usage:   parts[3].trim_space()
+			mem_percent: parts[4].trim_space()
+		}
+	}
+	return stats
 }
 
 // deploy runs the transformed Compose file with an image override for the selected service.
