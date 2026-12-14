@@ -2,6 +2,7 @@ module web
 
 import auth
 import db
+import metrics
 import time
 import updater
 
@@ -317,13 +318,13 @@ fn render_metrics_dashboard(current string, content string, username string, aut
 		auth_enabled))
 }
 
-fn render_metrics_overview(host HostMetrics, container_count int, network_down string, network_up string, username string, auth_enabled bool) string {
+fn render_metrics_overview(host metrics.HostMetrics, container_count int, network_down string, network_up string, username string, auth_enabled bool) string {
 	content := metrics_template.replace('{{metrics_cards}}',
 		render_metrics_cards(host, container_count, network_down, network_up))
 	return render_metrics_dashboard('overview', content, username, auth_enabled)
 }
 
-fn render_metrics_cards(host HostMetrics, container_count int, network_down string, network_up string) string {
+fn render_metrics_cards(host metrics.HostMetrics, container_count int, network_down string, network_up string) string {
 	memory_percent := if host.mem_total > 0 {
 		'${f64(host.mem_used) * 100.0 / f64(host.mem_total):.1f}%'
 	} else {
@@ -332,8 +333,8 @@ fn render_metrics_cards(host HostMetrics, container_count int, network_down stri
 	return render(metrics_cards_template, {
 		'system_cpu':            '${host.cpu_percent:.1f}%'
 		'system_cores':          host.cores.str()
-		'system_memory_used':    format_bytes(host.mem_used)
-		'system_memory_total':   format_bytes(host.mem_total)
+		'system_memory_used':    metrics.format_bytes(host.mem_used)
+		'system_memory_total':   metrics.format_bytes(host.mem_total)
 		'system_memory_percent': memory_percent
 		'container_count':       container_count.str()
 		'network_down':          network_down
@@ -341,12 +342,12 @@ fn render_metrics_cards(host HostMetrics, container_count int, network_down stri
 	})
 }
 
-fn render_metrics_resources(rows []MetricsRow, username string, auth_enabled bool) string {
+fn render_metrics_resources(rows []metrics.MetricsRow, username string, auth_enabled bool) string {
 	content := metrics_resources_template.replace('{{metrics_table}}', render_metrics_table(rows))
 	return render_metrics_dashboard('resources', content, username, auth_enabled)
 }
 
-fn render_metrics_table(rows []MetricsRow) string {
+fn render_metrics_table(rows []metrics.MetricsRow) string {
 	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
 	for row in rows {
 		mut toggle := ''
@@ -355,17 +356,17 @@ fn render_metrics_table(rows []MetricsRow) string {
 			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
 			mut items := ''
 			for service in row.services {
-				items += '<li>${escape_html(service.name)} - ${service.cpu:.1f}% · ${format_bytes(service.mem)}</li>'
+				items += '<li>${escape_html(service.name)} - ${service.cpu:.1f}% · ${metrics.format_bytes(service.mem)}</li>'
 			}
 			subrow = '<tr class="deployment-error-row resource-subrow"><td colspan="4"><ul class="resource-services">${items}</ul></td></tr>'
 		}
-		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${row.cpu:.1f}%</td><td>${format_bytes(row.mem)}</td></tr>${subrow}'
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${row.cpu:.1f}%</td><td>${metrics.format_bytes(row.mem)}</td></tr>${subrow}'
 	}
 	html += '</tbody></table></div>'
 	return html
 }
 
-fn render_metrics_network(scopes []NetworkScopeData, range_key string, username string, auth_enabled bool) string {
+fn render_metrics_network(scopes []metrics.NetworkScopeData, range_key string, username string, auth_enabled bool) string {
 	mut content := metrics_network_template.replace('{{range_links}}', network_range_links(range_key))
 	content = content.replace('{{network_fragment}}',
 		render_network_fragment(scopes, range_key == '24h' || range_key == '7d'))
@@ -373,20 +374,20 @@ fn render_metrics_network(scopes []NetworkScopeData, range_key string, username 
 	return render_metrics_dashboard('network', content, username, auth_enabled)
 }
 
-fn render_network_fragment(scopes []NetworkScopeData, short_time bool) string {
+fn render_network_fragment(scopes []metrics.NetworkScopeData, short_time bool) string {
 	system := scopes[0]
 	mut content := render(metrics_network_fragment_template, {
-		'network_down_speed': format_rate(system.down_rate)
-		'network_up_speed':   format_rate(system.up_rate)
-		'network_down_total': format_bytes(system.total_down)
-		'network_up_total':   format_bytes(system.total_up)
+		'network_down_speed': metrics.format_rate(system.down_rate)
+		'network_up_speed':   metrics.format_rate(system.up_rate)
+		'network_down_total': metrics.format_bytes(system.total_down)
+		'network_up_total':   metrics.format_bytes(system.total_up)
 	})
 	content = content.replace('{{network_graph}}', network_graph(system.points, 'Server network', short_time))
 	content = content.replace('{{network_table}}', network_table(scopes, short_time))
 	return content
 }
 
-fn network_table(scopes []NetworkScopeData, short_time bool) string {
+fn network_table(scopes []metrics.NetworkScopeData, short_time bool) string {
 	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th></th><th>Resource</th><th>Download</th><th>Upload</th><th>Total down</th><th>Total up</th><th>Graph</th></tr></thead><tbody>'
 	for scope in scopes {
 		mut toggle := ''
@@ -394,21 +395,21 @@ fn network_table(scopes []NetworkScopeData, short_time bool) string {
 			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
 		}
 		graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle graph">▥</summary></details>'
-		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(scope.label)}</td><td>${format_rate(scope.down_rate)}</td><td>${format_rate(scope.up_rate)}</td><td>${format_bytes(scope.total_down)}</td><td>${format_bytes(scope.total_up)}</td><td>${graph_toggle}</td></tr>'
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(scope.label)}</td><td>${metrics.format_rate(scope.down_rate)}</td><td>${metrics.format_rate(scope.up_rate)}</td><td>${metrics.format_bytes(scope.total_down)}</td><td>${metrics.format_bytes(scope.total_up)}</td><td>${graph_toggle}</td></tr>'
 		html += network_detail_row(scope, short_time)
 	}
 	html += '</tbody></table></div>'
 	return html
 }
 
-fn network_detail_row(scope NetworkScopeData, short_time bool) string {
+fn network_detail_row(scope metrics.NetworkScopeData, short_time bool) string {
 	mut html := '<tr class="deployment-error-row network-detail-row"><td colspan="7">'
 	html += network_graph(scope.points, scope.label, short_time)
 	if scope.services.len > 0 {
 		html += '<div class="table-wrap"><table class="metrics network-services"><thead><tr><th></th><th>Service</th><th>Download</th><th>Upload</th><th>Total down</th><th>Total up</th><th>Graph</th></tr></thead><tbody>'
 		for service in scope.services {
 			service_graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle service graph">▥</summary></details>'
-			html += '<tr class="deployment-row network-service-row"><td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service graph details"><span aria-hidden="true">›</span></summary></details></td><td>${escape_html(service.label)}</td><td>${format_rate(service.down_rate)}</td><td>${format_rate(service.up_rate)}</td><td>${format_bytes(service.total_down)}</td><td>${format_bytes(service.total_up)}</td><td>${service_graph_toggle}</td></tr>'
+			html += '<tr class="deployment-row network-service-row"><td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service graph details"><span aria-hidden="true">›</span></summary></details></td><td>${escape_html(service.label)}</td><td>${metrics.format_rate(service.down_rate)}</td><td>${metrics.format_rate(service.up_rate)}</td><td>${metrics.format_bytes(service.total_down)}</td><td>${metrics.format_bytes(service.total_up)}</td><td>${service_graph_toggle}</td></tr>'
 			html += '<tr class="deployment-error-row service-graph-row"><td colspan="7">${network_graph(service.points, service.label, short_time)}</td></tr>'
 		}
 		html += '</tbody></table></div>'
@@ -502,10 +503,6 @@ fn network_range_links(current string) string {
 		html += '<a href="/metrics/network?range=${range[0]}"${active}>${range[1]}</a>'
 	}
 	return html
-}
-
-fn format_rate(bytes_per_sec f64) string {
-	return '${format_bytes(u64(bytes_per_sec))}/s'
 }
 
 fn render_login(username string, error_message string) string {
