@@ -698,11 +698,11 @@ html.app-sidebar-collapsed {
 	overflow-wrap: anywhere;
 }
 
-.app-dashboard.app-sidebar-collapsed .app-sidebar-header {
+html.app-sidebar-collapsed .app-sidebar-header {
 	flex-direction: column;
 }
 
-.app-dashboard.app-sidebar-collapsed .app-sidebar-title {
+html.app-sidebar-collapsed .app-sidebar-title {
 	display: none;
 }
 
@@ -729,17 +729,17 @@ html.app-sidebar-collapsed {
 	color: var(--accent);
 }
 
-.app-dashboard.app-sidebar-collapsed .app-nav-label {
+html.app-sidebar-collapsed .app-nav-label {
 	display: none;
 }
 
-.app-dashboard.app-sidebar-collapsed .app-sidebar-toggle {
+html.app-sidebar-collapsed .app-sidebar-toggle {
 	align-self: center;
 	margin-left: 0;
 }
 
-.app-dashboard.app-sidebar-collapsed .app-sidebar a,
-.app-dashboard.app-sidebar-collapsed .app-sidebar .app-nav-disabled {
+html.app-sidebar-collapsed .app-sidebar a,
+html.app-sidebar-collapsed .app-sidebar .app-nav-disabled {
 	justify-content: center;
 	padding-inline: 0.25rem;
 }
