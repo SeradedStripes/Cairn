@@ -1,0 +1,50 @@
+<div class="server-grid network-cards">
+	<article class="server-card">
+		<p class="server-kicker">System</p>
+		<h2>Live download</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>Download speed</span>
+				<strong>{{network_down_speed}}</strong>
+			</div>
+		</div>
+	</article>
+	<article class="server-card">
+		<p class="server-kicker">System</p>
+		<h2>Live upload</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>Upload speed</span>
+				<strong>{{network_up_speed}}</strong>
+			</div>
+		</div>
+	</article>
+	<article class="server-card">
+		<p class="server-kicker">System</p>
+		<h2>Total download</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>In selected range</span>
+				<strong>{{network_down_total}}</strong>
+			</div>
+		</div>
+	</article>
+	<article class="server-card">
+		<p class="server-kicker">System</p>
+		<h2>Total upload</h2>
+		<div class="server-metrics">
+			<div class="server-metric">
+				<span>In selected range</span>
+				<strong>{{network_up_total}}</strong>
+			</div>
+		</div>
+	</article>
+</div>
+
+<section class="server-card network-graph-card" aria-label="Server network graph">
+	<h2>Server network</h2>
+	<p class="meta"><span class="legend-swatch legend-down"></span> Download <span class="legend-swatch legend-up"></span> Upload</p>
+	{{network_graph}}
+</section>
+
+{{network_table}}

@@ -3,7 +3,6 @@ module web
 import db
 import net.http
 import proxy
-import updater
 
 const max_app_name_length = 64
 const max_description_length = 1024

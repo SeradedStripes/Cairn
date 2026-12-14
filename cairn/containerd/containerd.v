@@ -39,6 +39,20 @@ pub:
 	mem_percent string
 }
 
+pub struct ContainerNetwork {
+pub:
+	name     string
+	rx_bytes u64
+	tx_bytes u64
+}
+
+pub struct InterfaceCounters {
+pub:
+	name     string
+	rx_bytes u64
+	tx_bytes u64
+}
+
 pub fn new(nerdctl_bin string, socket string, data_dir string, proxy_enabled bool, proxy_dynamic_dir string, proxy_network string) Client {
 	return Client{
 		nerdctl_bin:       nerdctl_bin
@@ -91,6 +105,92 @@ pub fn (c Client) container_stats() ![]ContainerStats {
 		return error('nerdctl stats failed: ${result.stderr.trim_space()}')
 	}
 	return parse_container_stats(result.stdout)
+}
+
+// container_network_counters sums network counters per running container.
+pub fn (c Client) container_network_counters() ![]ContainerNetwork {
+	containers := c.containers()!
+	mut result := []ContainerNetwork{cap: containers.len}
+	for container in containers {
+		pid := c.container_pid(container.name)!
+		if pid <= 0 {
+			continue
+		}
+		content := os.read_file('/proc/${pid}/net/dev') or { continue }
+		mut rx := u64(0)
+		mut tx := u64(0)
+		for iface in parse_net_dev(content, false) {
+			rx += iface.rx_bytes
+			tx += iface.tx_bytes
+		}
+		result << ContainerNetwork{
+			name:     container.name
+			rx_bytes: rx
+			tx_bytes: tx
+		}
+	}
+	return result
+}
+
+fn (c Client) container_pid(name string) !int {
+	result := shell.run(.nerdctl_pid, [c.nerdctl_bin, c.socket, name])!
+	if result.exit_code != 0 {
+		return error('nerdctl inspect pid failed for ${name}: ${result.stderr.trim_space()}')
+	}
+	pid_text := result.stdout.trim_space()
+	pid := pid_text.int()
+	if pid_text != pid.str() {
+		return error('nerdctl inspect pid returned invalid pid for ${name}: ${pid_text}')
+	}
+	return pid
+}
+
+// system_interface_counters returns counters for physical host interfaces.
+pub fn (c Client) system_interface_counters() ![]InterfaceCounters {
+	content := os.read_file('/proc/net/dev')!
+	return parse_net_dev(content, true)
+}
+
+fn parse_net_dev(content string, physical_only bool) []InterfaceCounters {
+	mut interfaces := []InterfaceCounters{}
+	for line in content.split_into_lines() {
+		if !line.contains(':') {
+			continue
+		}
+		parts := line.split(':')
+		if parts.len < 2 {
+			continue
+		}
+		name := parts[0].trim_space()
+		if name == '' || name == 'lo' {
+			continue
+		}
+		if physical_only && !is_physical_interface(name) {
+			continue
+		}
+		fields := parts[1].split(' ').filter(it != '')
+		if fields.len < 9 {
+			continue
+		}
+		interfaces << InterfaceCounters{
+			name:     name
+			rx_bytes: fields[0].u64()
+			tx_bytes: fields[8].u64()
+		}
+	}
+	return interfaces
+}
+
+fn is_physical_interface(name string) bool {
+	if name.starts_with('veth') || name.starts_with('br-') || name.starts_with('docker') {
+		return false
+	}
+	for prefix in ['eth', 'en', 'wlan', 'wl', 'ww'] {
+		if name.starts_with(prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 fn parse_container_stats(output string) []ContainerStats {

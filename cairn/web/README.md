@@ -40,6 +40,8 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `GET /metrics/live`: live metrics overview fragment.
 - `GET /metrics/resources`: per-app, system, and unmanaged CPU and memory table.
 - `GET /metrics/resources/live`: live resource table fragment.
+- `GET /metrics/network`: live speeds, range totals, and graphs per app and for the server.
+- `GET /metrics/network/live`: live network fragment for the selected range.
 - `POST /server/letsencrypt-email`: saves the LetsEncrypt email used for HTTPS certificates.
 - `POST /server/entrypoints`: adds or updates a custom Traefik entrypoint by name, port, and protocol.
 - `POST /server/entrypoints/delete`: deletes a custom Traefik entrypoint.

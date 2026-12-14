@@ -4,6 +4,7 @@ import auth
 import containerd
 import db
 import net.http
+import time
 import updater
 
 struct TestStore {
@@ -14,6 +15,7 @@ mut:
 	env_data        map[string]string
 	settings_data   map[string]string
 	entrypoint_data map[string]string
+	network_data    []db.NetworkSample
 	service_data    map[string][]db.Service
 	deployment_data map[string][]db.Deployment
 	recent_data     []db.DeploymentSummary
@@ -222,6 +224,66 @@ fn (s TestStore) traefik_entrypoints() ![]db.TraefikEntrypoint {
 		}
 	}
 	return entrypoints
+}
+
+fn (s TestStore) network_totals(scope string, since i64) !(u64, u64) {
+	mut rx := u64(0)
+	mut tx := u64(0)
+	for sample in s.network_data {
+		if sample.scope == scope && sample.ts >= since {
+			rx += sample.rx_delta
+			tx += sample.tx_delta
+		}
+	}
+	return rx, tx
+}
+
+fn (s TestStore) network_series(scope string, since i64, bucket_seconds i64) ![]db.NetworkPoint {
+	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
+	mut by_bucket := map[i64]db.NetworkPoint{}
+	for sample in s.network_data {
+		if sample.scope != scope || sample.ts < since {
+			continue
+		}
+		key := (sample.ts / bucket) * bucket
+		point := by_bucket[key] or {
+			db.NetworkPoint{
+				ts: key
+			}
+		}
+		by_bucket[key] = db.NetworkPoint{
+			ts: key
+			rx: point.rx + sample.rx_delta
+			tx: point.tx + sample.tx_delta
+		}
+	}
+	mut keys := by_bucket.keys()
+	keys.sort()
+	mut points := []db.NetworkPoint{cap: keys.len}
+	for key in keys {
+		points << by_bucket[key]
+	}
+	return points
+}
+
+fn (s TestStore) network_latest(scope string, limit int) ![]db.NetworkSample {
+	mut result := []db.NetworkSample{}
+	for i := s.network_data.len - 1; i >= 0 && result.len < limit; i-- {
+		if s.network_data[i].scope == scope {
+			result << s.network_data[i]
+		}
+	}
+	return result
+}
+
+fn (s TestStore) network_first_ts(scope string) !i64 {
+	mut first := i64(0)
+	for sample in s.network_data {
+		if sample.scope == scope && (first == 0 || sample.ts < first) {
+			first = sample.ts
+		}
+	}
+	return first
 }
 
 fn (mut s TestStore) upsert_traefik_entrypoint(name string, address string) ! {
@@ -1314,6 +1376,35 @@ fn test_metrics_requires_login() {
 	resp := server.handle(get_request('/metrics'))
 	assert resp.status_code == 303
 	assert required_header(resp, .location) == '/login'
+}
+
+fn test_metrics_network_page_totals_graphs_and_live() {
+	mut store := seeded_app_store('stopped')
+	now := time.now().unix()
+	store.network_data = [
+		db.NetworkSample{ scope: 'system', ts: now - 120, rx_delta: 120000, tx_delta: 60000, resolution: 'raw' },
+		db.NetworkSample{ scope: 'system', ts: now - 60, rx_delta: 60000, tx_delta: 30000, resolution: 'raw' },
+		db.NetworkSample{ scope: 'app1', ts: now - 120, rx_delta: 60000, tx_delta: 30000, resolution: 'raw' },
+		db.NetworkSample{ scope: 'app1', ts: now - 60, rx_delta: 60000, tx_delta: 30000, resolution: 'raw' },
+		db.NetworkSample{ scope: 'unmanaged', ts: now - 60, rx_delta: 6000, tx_delta: 3000, resolution: 'raw' },
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	page := server.handle(get_request('/metrics/network'))
+	assert page.status_code == 200
+	assert page.body.contains('>Network Usage</span>')
+	assert page.body.contains('>Last day</a>')
+	assert page.body.contains('>All time</a>')
+	assert page.body.contains('<polyline')
+	assert page.body.contains('<td>demo</td>')
+	assert page.body.contains('<td>117.2 KiB</td>')
+	assert page.body.contains('<td>Unmanaged</td>')
+	assert page.body.contains('1000 B/s')
+
+	live := server.handle(get_request('/metrics/network/live?range=7d'))
+	assert live.status_code == 200
+	assert live.body.contains('<polyline')
+	assert live.body.contains('<td>demo</td>')
+	assert !live.body.contains('<h1>')
 }
 
 fn test_write_routes_require_login() {

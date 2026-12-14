@@ -18,27 +18,50 @@ struct MetricsRow {
 	mem_bytes u64
 }
 
+struct NetworkScopeData {
+	label      string
+	down_rate  f64
+	up_rate    f64
+	total_down u64
+	total_up   u64
+	points     []db.NetworkPoint
+}
+
 fn (s Server) metrics_page(user db.User) http.Response {
-	host, _, count := s.metrics_data()
-	return html_response(.ok, render_metrics_overview(host, count, user.username, s.auth_enabled))
+	host, _, count, down_rate, up_rate := s.metrics_data()
+	return html_response(.ok, render_metrics_overview(host, count, format_rate(down_rate),
+		format_rate(up_rate), user.username, s.auth_enabled))
 }
 
 fn (s Server) metrics_live() http.Response {
-	host, _, count := s.metrics_data()
-	return html_response(.ok, render_metrics_cards(host, count))
+	host, _, count, down_rate, up_rate := s.metrics_data()
+	return html_response(.ok, render_metrics_cards(host, count, format_rate(down_rate),
+		format_rate(up_rate)))
 }
 
 fn (s Server) metrics_resources_page(user db.User) http.Response {
-	host, rows, _ := s.metrics_data()
+	host, rows, _, _, _ := s.metrics_data()
 	return html_response(.ok, render_metrics_resources(host, rows, user.username, s.auth_enabled))
 }
 
 fn (s Server) metrics_resources_live() http.Response {
-	host, rows, _ := s.metrics_data()
+	host, rows, _, _, _ := s.metrics_data()
 	return html_response(.ok, render_metrics_table(host, rows))
 }
 
-fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int) {
+fn (s Server) metrics_network_page(req http.Request, user db.User) http.Response {
+	range_key := network_range_key(req)
+	scopes := s.network_data(range_key)
+	return html_response(.ok, render_metrics_network(scopes, range_key, user.username,
+		s.auth_enabled))
+}
+
+fn (s Server) metrics_network_live(req http.Request) http.Response {
+	range_key := network_range_key(req)
+	return html_response(.ok, render_network_fragment(s.network_data(range_key)))
+}
+
+fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
 	mut svc_app := map[string]string{}
 	mut app_uids := map[string]bool{}
@@ -63,7 +86,7 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int) {
 		}
 		cpu := parse_percent(stat.cpu_percent)
 		mem := parse_mem_usage(stat.mem_usage)
-		app_uid := attribute_container(name, svc_app, app_uids)
+		app_uid := db.attribute_container(name, svc_app, app_uids)
 		if app_uid != '' {
 			cpu_by_app[app_uid] = (cpu_by_app[app_uid] or { 0.0 }) + cpu
 			mem_by_app[app_uid] = (mem_by_app[app_uid] or { u64(0) }) + mem
@@ -85,28 +108,99 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int) {
 		cpu:       unmanaged_cpu
 		mem_bytes: unmanaged_mem
 	}
-	return s.host_metrics(), rows, stats.len
+	down_rate, up_rate := s.network_live_rates('system')
+	return s.host_metrics(), rows, stats.len, down_rate, up_rate
 }
 
-fn attribute_container(name string, svc_app map[string]string, app_uids map[string]bool) string {
-	if !name.starts_with('cairn-') {
-		return ''
+fn (s Server) network_data(range_key string) []NetworkScopeData {
+	since, bucket := s.network_range_bounds(range_key)
+	apps := s.store.app_summaries() or { []db.AppSummary{} }
+	mut scopes := []NetworkScopeData{cap: apps.len + 2}
+	scopes << s.network_scope('system', 'System', since, bucket)
+	for app in apps {
+		scopes << s.network_scope(app.uid, app.name, since, bucket)
 	}
-	rest := name[6..]
-	if rest.len <= 26 {
-		return ''
+	scopes << s.network_scope('unmanaged', 'Unmanaged', since, bucket)
+	return scopes
+}
+
+fn (s Server) network_scope(scope string, label string, since i64, bucket i64) NetworkScopeData {
+	total_down, total_up := s.store.network_totals(scope, since) or { u64(0), u64(0) }
+	down_rate, up_rate := s.network_live_rates(scope)
+	return NetworkScopeData{
+		label:      label
+		down_rate:  down_rate
+		up_rate:    up_rate
+		total_down: total_down
+		total_up:   total_up
+		points:     s.store.network_series(scope, since, bucket) or { []db.NetworkPoint{} }
 	}
-	candidate := rest[..26]
-	if rest[26] == `-` {
-		app_uid := svc_app[candidate] or { '' }
-		if app_uid != '' {
-			return app_uid
+}
+
+fn (s Server) network_live_rates(scope string) (f64, f64) {
+	samples := s.store.network_latest(scope, 2) or { []db.NetworkSample{} }
+	if samples.len < 2 {
+		return 0.0, 0.0
+	}
+	latest := samples[0]
+	previous := samples[1]
+	seconds := latest.ts - previous.ts
+	if seconds <= 0 {
+		return 0.0, 0.0
+	}
+	return f64(latest.rx_delta) / f64(seconds), f64(latest.tx_delta) / f64(seconds)
+}
+
+fn network_range_key(req http.Request) string {
+	mut query := ''
+	idx := req.url.index('?') or { -1 }
+	if idx >= 0 {
+		query = req.url[idx + 1..]
+	}
+	for pair in query.split('&') {
+		parts := pair.split_nth('=', 2)
+		if parts.len == 2 && parts[0] == 'range' {
+			return match parts[1] {
+				'7d', '30d', '90d', '180d', '365d', 'all' { parts[1] }
+				else { '24h' }
+			}
 		}
 	}
-	if app_uids[candidate] {
-		return candidate
+	return '24h'
+}
+
+fn (s Server) network_range_bounds(range_key string) (i64, i64) {
+	now := time.now().unix()
+	match range_key {
+		'7d' {
+			return now - 7 * 86400, i64(3600)
+		}
+		'30d' {
+			return now - 30 * 86400, i64(21600)
+		}
+		'90d' {
+			return now - 90 * 86400, i64(86400)
+		}
+		'180d' {
+			return now - 180 * 86400, i64(172800)
+		}
+		'365d' {
+			return now - 365 * 86400, i64(604800)
+		}
+		'all' {
+			first := s.store.network_first_ts('system') or { i64(0) }
+			span := now - first
+			mut bucket := (span + 119) / 120
+			if bucket < 86400 {
+				bucket = 86400
+			}
+			bucket = ((bucket + 86399) / 86400) * 86400
+			return first, bucket
+		}
+		else {
+			return now - 86400, i64(300)
+		}
 	}
-	return ''
 }
 
 fn (s Server) host_metrics() HostMetrics {

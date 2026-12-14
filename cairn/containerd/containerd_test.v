@@ -353,3 +353,15 @@ fn test_parse_container_stats() {
 	assert stats[0].mem_usage == '128MiB / 1GiB'
 	assert stats[1].mem_percent == '3.13%'
 }
+
+fn test_parse_net_dev_filters_interfaces() {
+	content := 'Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo: 1000 10 0 0 0 0 0 0 2000 20 0 0 0 0 0 0\n  eth0: 60000 100 0 0 0 0 0 0 30000 50 0 0 0 0 0 0\nveth123: 999999 1 0 0 0 0 0 0 888888 1 0 0 0 0 0 0\n'
+	all := parse_net_dev(content, false)
+	assert all.len == 2
+	assert all[0].name == 'eth0'
+	assert all[0].rx_bytes == 60000
+	assert all[0].tx_bytes == 30000
+	physical := parse_net_dev(content, true)
+	assert physical.len == 1
+	assert physical[0].name == 'eth0'
+}

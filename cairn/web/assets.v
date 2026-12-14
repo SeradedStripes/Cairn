@@ -19,6 +19,8 @@ const metrics_cards_template = $embed_file('html/metrics_cards.html').to_string(
 const metrics_nav_template = $embed_file('html/metrics_nav.html').to_string()
 const metrics_resources_template = $embed_file('html/metrics_resources.html').to_string()
 const metrics_table_template = $embed_file('html/metrics_table.html').to_string()
+const metrics_network_template = $embed_file('html/metrics_network.html').to_string()
+const metrics_network_fragment_template = $embed_file('html/metrics_network_fragment.html').to_string()
 const profile_template = $embed_file('html/profile.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
@@ -307,19 +309,21 @@ fn entrypoint_rows(entrypoints []db.TraefikEntrypoint) []map[string]string {
 fn render_metrics_dashboard(current string, content string, username string, auth_enabled bool) string {
 	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
 	resources_active := if current == 'resources' { 'aria-current="page"' } else { '' }
+	network_active := if current == 'network' { 'aria-current="page"' } else { '' }
 	nav := metrics_nav_template.replace('{{overview_active}}', overview_active).replace('{{resources_active}}',
-		resources_active)
+		resources_active).replace('{{network_active}}', network_active)
 	wrapped := app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
 	return render_layout('Metrics', wrapped, render_navigation('metrics'), render_account(username,
 		auth_enabled))
 }
 
-fn render_metrics_overview(host HostMetrics, container_count int, username string, auth_enabled bool) string {
-	content := metrics_template.replace('{{metrics_cards}}', render_metrics_cards(host, container_count))
+fn render_metrics_overview(host HostMetrics, container_count int, network_down string, network_up string, username string, auth_enabled bool) string {
+	content := metrics_template.replace('{{metrics_cards}}',
+		render_metrics_cards(host, container_count, network_down, network_up))
 	return render_metrics_dashboard('overview', content, username, auth_enabled)
 }
 
-fn render_metrics_cards(host HostMetrics, container_count int) string {
+fn render_metrics_cards(host HostMetrics, container_count int, network_down string, network_up string) string {
 	memory_percent := if host.mem_total > 0 {
 		'${f64(host.mem_used) * 100.0 / f64(host.mem_total):.1f}%'
 	} else {
@@ -331,6 +335,8 @@ fn render_metrics_cards(host HostMetrics, container_count int) string {
 		'system_memory_total':   format_bytes(host.mem_total)
 		'system_memory_percent': memory_percent
 		'container_count':       container_count.str()
+		'network_down':          network_down
+		'network_up':            network_up
 	})
 }
 
@@ -354,6 +360,86 @@ fn render_metrics_table(host HostMetrics, rows []MetricsRow) string {
 		}
 	}
 	return render_section(metrics_table_template, 'resources', items)
+}
+
+fn render_metrics_network(scopes []NetworkScopeData, range_key string, username string, auth_enabled bool) string {
+	mut content := metrics_network_template.replace('{{range_links}}', network_range_links(range_key))
+	content = content.replace('{{network_fragment}}', render_network_fragment(scopes))
+	content = content.replace('{{range_key}}', range_key)
+	return render_metrics_dashboard('network', content, username, auth_enabled)
+}
+
+fn render_network_fragment(scopes []NetworkScopeData) string {
+	system := scopes[0]
+	mut content := render(metrics_network_fragment_template, {
+		'network_down_speed': format_rate(system.down_rate)
+		'network_up_speed':   format_rate(system.up_rate)
+		'network_down_total': format_bytes(system.total_down)
+		'network_up_total':   format_bytes(system.total_up)
+	})
+	content = content.replace('{{network_graph}}', network_graph(system.points, 'Server network'))
+	content = content.replace('{{network_table}}', network_table(scopes))
+	return content
+}
+
+fn network_table(scopes []NetworkScopeData) string {
+	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th>Resource</th><th>Download</th><th>Upload</th><th>Total down</th><th>Total up</th><th>Graph</th></tr></thead><tbody>'
+	for scope in scopes {
+		html += '<tr><td>${escape_html(scope.label)}</td><td>${format_rate(scope.down_rate)}</td><td>${format_rate(scope.up_rate)}</td><td>${format_bytes(scope.total_down)}</td><td>${format_bytes(scope.total_up)}</td><td>${network_graph(scope.points, scope.label)}</td></tr>'
+	}
+	html += '</tbody></table></div>'
+	return html
+}
+
+fn network_graph(points []db.NetworkPoint, label string) string {
+	if points.len == 0 {
+		return '<p class="meta">No network data recorded yet for this range.</p>'
+	}
+	mut max_value := 1.0
+	for point in points {
+		if f64(point.rx) > max_value {
+			max_value = f64(point.rx)
+		}
+		if f64(point.tx) > max_value {
+			max_value = f64(point.tx)
+		}
+	}
+	down := graph_line(points, max_value, true)
+	up := graph_line(points, max_value, false)
+	return '<svg class="network-graph" viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="${escape_html(label)} network graph"><polyline fill="none" stroke="#f472b6" stroke-width="2" points="${down}"/><polyline fill="none" stroke="#b3a0ae" stroke-width="2" points="${up}"/></svg>'
+}
+
+fn graph_line(points []db.NetworkPoint, max_value f64, download bool) string {
+	mut coords := ''
+	for i, point in points {
+		x := if points.len == 1 { 300 } else { int(f64(i) * 598.0 / f64(points.len - 1)) }
+		value := if download { f64(point.rx) } else { f64(point.tx) }
+		y := int(150.0 - (value / max_value) * 140.0)
+		coords += '${x},${y} '
+	}
+	return coords.trim_space()
+}
+
+fn network_range_links(current string) string {
+	ranges := [
+		['24h', 'Last day'],
+		['7d', 'Last week'],
+		['30d', 'Last month'],
+		['90d', 'Last 3 months'],
+		['180d', 'Last 6 months'],
+		['365d', 'Last year'],
+		['all', 'All time'],
+	]
+	mut html := ''
+	for range in ranges {
+		active := if range[0] == current { ' aria-current="page"' } else { '' }
+		html += '<a href="/metrics/network?range=${range[0]}"${active}>${range[1]}</a>'
+	}
+	return html
+}
+
+fn format_rate(bytes_per_sec f64) string {
+	return '${format_bytes(u64(bytes_per_sec))}/s'
 }
 
 fn render_login(username string, error_message string) string {

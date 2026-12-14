@@ -50,6 +50,11 @@ fn migrations() []Migration {
 			name:    'traefik_entrypoints'
 			source:  $embed_file('migrations/0007_traefik_entrypoints.sql').to_string()
 		},
+		Migration{
+			version: 8
+			name:    'network_samples'
+			source:  $embed_file('migrations/0008_network_samples.sql').to_string()
+		},
 	]
 }
 

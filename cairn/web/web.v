@@ -115,6 +115,12 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/metrics/resources/live' {
 					return s.metrics_resources_live()
 				}
+				'/metrics/network' {
+					return s.metrics_network_page(req, user)
+				}
+				'/metrics/network/live' {
+					return s.metrics_network_live(req)
+				}
 				'/server/live' {
 					return s.server_live()
 				}

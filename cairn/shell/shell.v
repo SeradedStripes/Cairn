@@ -19,6 +19,7 @@ pub enum Script {
 	nerdctl_compose_restart
 	nerdctl_traefik_recreate
 	nerdctl_stats
+	nerdctl_pid
 	nerdctl_service_containers
 	nerdctl_network_inspect
 	nerdctl_network_create
@@ -62,6 +63,7 @@ fn source(script Script) string {
 		.nerdctl_compose_restart { $embed_file('scripts/nerdctl_compose_restart.sh').to_string() }
 		.nerdctl_traefik_recreate { $embed_file('scripts/nerdctl_traefik_recreate.sh').to_string() }
 		.nerdctl_stats { $embed_file('scripts/nerdctl_stats.sh').to_string() }
+		.nerdctl_pid { $embed_file('scripts/nerdctl_pid.sh').to_string() }
 		.nerdctl_service_containers {
 			$embed_file('scripts/nerdctl_service_containers.sh').to_string()
 		}
