@@ -132,8 +132,11 @@ rollback_traefik_update() {
 }
 
 bluegreen_traefik() {
-	bluegreen_lock_dir="${CAIRN_DATA_DIR:-/var/lib/cairn}/.traefik-recreate.lock"
+	bluegreen_lock_dir="/var/lib/cairn/.traefik-recreate.lock"
 	mkdir -p "$(dirname "$bluegreen_lock_dir")" 2>/dev/null || true
+	if [ ! -d "$(dirname "$bluegreen_lock_dir")" ]; then
+		bluegreen_lock_dir="${TMPDIR:-/tmp}/cairn-traefik-recreate.lock"
+	fi
 	bluegreen_attempt=0
 	bluegreen_acquired=false
 	while ! mkdir "$bluegreen_lock_dir" 2>/dev/null; do

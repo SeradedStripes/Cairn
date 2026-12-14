@@ -21,6 +21,9 @@ fi
 
 lock_dir="${CAIRN_DATA_DIR:-/var/lib/cairn}/.traefik-recreate.lock"
 mkdir -p "$(dirname "$lock_dir")" 2>/dev/null || true
+if [ ! -d "$(dirname "$lock_dir")" ]; then
+	lock_dir="${TMPDIR:-/tmp}/cairn-traefik-recreate.lock"
+fi
 
 release_lock() {
 	rmdir "$lock_dir" 2>/dev/null || true
