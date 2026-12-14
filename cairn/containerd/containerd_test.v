@@ -366,6 +366,61 @@ fn test_parse_net_dev_filters_interfaces() {
 	assert physical[0].name == 'eth0'
 }
 
+fn test_parse_cgroup_path_and_stat_values() {
+	assert parse_cgroup_path('12:memory:/docker/abc\n0::/system.slice/containerd.service/abc\n') == '/system.slice/containerd.service/abc'
+	assert parse_cgroup_path('12:memory:/docker/abc\n') == ''
+	assert parse_stat_value('inactive_file 4096\nanon 8192\n', 'inactive_file') == 4096
+	assert parse_stat_value('anon 8192\n', 'inactive_file') == 0
+	usage, ok := parse_cpu_usage_usec('usage_usec 12345\nuser_usec 1\n')
+	assert usage == 12345 && ok
+}
+
+fn test_working_set_and_cpu_percent_between() {
+	assert working_set(10000, 4000) == 6000
+	assert working_set(10000, 10000) == 0
+	assert working_set(10000, 20000) == 0
+	assert cpu_percent_between(1000000, 1500000, 1000000.0) == 50.0
+	assert cpu_percent_between(0, 500000, 1000000.0) == 50.0
+	assert cpu_percent_between(500000, 0, 1000000.0) == 0.0
+	assert cpu_percent_between(0, 500000, 0.0) == 0.0
+}
+
+fn test_sample_cgroup_usage_reads_fake_root() {
+	pid := os.getpid()
+	path := parse_cgroup_path(os.read_file('/proc/${pid}/cgroup')!)
+	assert path != ''
+	root := os.join_path(os.vtmp_dir(), 'cairn-cgroup-test-${pid}')
+	os.rmdir_all(root) or {}
+	defer { os.rmdir_all(root) or {} }
+	container_dir := root + path
+	os.mkdir_all(container_dir)!
+	os.write_file(root + '/memory.current', '1073741824\n')!
+	os.write_file(root + '/memory.stat', 'inactive_file 268435456\n')!
+	os.write_file(root + '/cpu.stat', 'usage_usec 1000000\n')!
+	os.write_file(container_dir + '/memory.current', '104857600\n')!
+	os.write_file(container_dir + '/memory.stat', 'inactive_file 10485760\n')!
+	os.write_file(container_dir + '/cpu.stat', 'usage_usec 500000\n')!
+	sample := sample_cgroup_usage(root, [PidRef{
+		name: 'demo-web'
+		pid:  pid
+	}])
+	assert sample.available
+	assert sample.mem_working_set == 805306368
+	assert sample.cpu_percent == 0.0
+	assert sample.containers.len == 1
+	assert sample.containers[0].name == 'demo-web'
+	assert sample.containers[0].mem_working_set == 94371840
+
+	empty_root := os.join_path(os.vtmp_dir(), 'cairn-cgroup-empty-${pid}')
+	os.mkdir_all(empty_root)!
+	defer { os.rmdir_all(empty_root) or {} }
+	missing := sample_cgroup_usage(empty_root, [PidRef{
+		name: 'demo-web'
+		pid:  pid
+	}])
+	assert !missing.available
+}
+
 fn test_is_cni_race_error_matches_firewall_chain_collision() {
 	assert is_cni_race_error('failed to call cni.Setup: plugin type="firewall" failed (add): running [iptables -N CNI-ADMIN]: CHAIN_USER_ADD failed (File exists)')
 	assert !is_cni_race_error('nerdctl compose up failed: some other error')

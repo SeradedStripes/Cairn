@@ -52,26 +52,47 @@ fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f6
 			svc_by_uid[service.uid] = service
 		}
 	}
+	mut host := metrics.collect_host_totals()
 	mut stats := []containerd.ContainerStats{}
-	if s.stats_enabled {
-		stats = s.stats_fn() or { []containerd.ContainerStats{} }
-	}
 	mut name_by_id := map[string]string{}
-	if s.containers_enabled {
-		for container in s.containers_fn() or { []containerd.Container{} } {
-			name_by_id[container.id] = container.name.trim_left('/')
+	mut cgroup_containers := []containerd.ContainerUsage{}
+	mut has_cgroup := false
+	if s.cgroup_enabled {
+		sample := s.cgroup_fn() or { containerd.CgroupUsage{} }
+		if sample.available {
+			has_cgroup = true
+			cgroup_containers = sample.containers
+			host = metrics.HostMetrics{
+				cpu_percent: sample.cpu_percent
+				cores:       host.cores
+				mem_used:    sample.mem_working_set
+				mem_total:   host.mem_total
+			}
 		}
 	}
-	host := metrics.collect_host_metrics()
+	if !has_cgroup {
+		host = metrics.collect_host_metrics()
+		if s.stats_enabled {
+			stats = s.stats_fn() or { []containerd.ContainerStats{} }
+		}
+		if s.containers_enabled {
+			for container in s.containers_fn() or { []containerd.Container{} } {
+				name_by_id[container.id] = container.name.trim_left('/')
+			}
+		}
+	}
 	rows := metrics.aggregate_resources(metrics.AggregateInput{
 		apps:            apps
 		services_by_app: services_by_app
 		svc_by_uid:      svc_by_uid
 		stats:           stats
 		name_by_id:      name_by_id
+		cgroup:          cgroup_containers
+		has_cgroup:      has_cgroup
 	}, host)
+	count := if has_cgroup { cgroup_containers.len } else { stats.len }
 	down_rate, up_rate := s.network_live_rates('system')
-	return host, rows, stats.len, down_rate, up_rate
+	return host, rows, count, down_rate, up_rate
 }
 
 fn (s Server) network_data(range_key string) []metrics.NetworkScopeData {

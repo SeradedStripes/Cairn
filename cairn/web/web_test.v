@@ -1467,6 +1467,47 @@ fn test_metrics_resources_resolves_truncated_stats_names() {
 	assert !page.body.contains('cairn-traefi -')
 }
 
+fn test_metrics_resources_prefers_cgroup_usage() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+	server.set_container_stats_fn(fn () ![]containerd.ContainerStats {
+		return [
+			containerd.ContainerStats{
+				id:          'abc123'
+				name:        'cairn-app1-web-1'
+				cpu_percent: '99.0%'
+				mem_usage:   '900MiB / 1GiB'
+			},
+		]
+	})
+	server.set_cgroup_usage_fn(fn () !containerd.CgroupUsage {
+		return containerd.CgroupUsage{
+			cpu_percent:     100.0
+			mem_working_set: 1073741824
+			available:       true
+			containers:      [
+				containerd.ContainerUsage{
+					name:            'cairn-app1-web-1'
+					cpu_percent:     20.0
+					mem_working_set: 209715200
+				},
+				containerd.ContainerUsage{
+					name:            'cairn-traefik'
+					cpu_percent:     5.0
+					mem_working_set: 52428800
+				},
+			]
+		}
+	})
+	page := server.handle(get_request('/metrics/resources'))
+	assert page.status_code == 200
+	assert page.body.contains('<td>75.0%</td>')
+	assert page.body.contains('<td>774.0 MiB</td>')
+	assert page.body.contains('<td>20.0%</td>')
+	assert page.body.contains('<td>200.0 MiB</td>')
+	assert !page.body.contains('<td>99.0%</td>')
+}
+
 fn test_write_routes_require_login() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(post_request('/apps', 'name=demo&compose='))

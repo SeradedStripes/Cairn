@@ -21,6 +21,8 @@ mut:
 	containers_enabled bool
 	stats_fn           fn () ![]containerd.ContainerStats
 	stats_enabled      bool
+	cgroup_fn          fn () !containerd.CgroupUsage
+	cgroup_enabled     bool
 	started_at         time.Time
 	start_cpu_ticks    u64
 }
@@ -52,10 +54,10 @@ pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) 
 
 pub fn run_with_traefik_sync(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig) {
 	run_with_runtime(addr, auth_service, store, auth_enabled, update_manager, traefik_sync,
-		no_containers, false, no_stats, false)
+		no_containers, false, no_stats, false, no_cgroup, false)
 }
 
-pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool, stats_fn fn () ![]containerd.ContainerStats, stats_enabled bool) {
+pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool, stats_fn fn () ![]containerd.ContainerStats, stats_enabled bool, cgroup_fn fn () !containerd.CgroupUsage, cgroup_enabled bool) {
 	mut handler := new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
 		traefik_sync)
 	if containers_enabled {
@@ -63,6 +65,9 @@ pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_e
 	}
 	if stats_enabled {
 		handler.set_container_stats_fn(stats_fn)
+	}
+	if cgroup_enabled {
+		handler.set_cgroup_usage_fn(cgroup_fn)
 	}
 	mut server := http.Server{}
 	server.addr = addr

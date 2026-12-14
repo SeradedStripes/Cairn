@@ -56,6 +56,39 @@ fn test_range_bounds() {
 	assert !is_short_range('30d')
 }
 
+fn test_aggregate_resources_prefers_cgroup_usage() {
+	apps := [db.AppSummary{ uid: 'app1', name: 'Demo' }]
+	services_by_app := {
+		'app1': [db.Service{ uid: 'svc1', app_uid: 'app1', name: 'web' }]
+	}
+	svc_by_uid := {
+		'svc1': db.Service{ uid: 'svc1', app_uid: 'app1', name: 'web' }
+	}
+	stats := [
+		containerd.ContainerStats{ id: 'a1', name: 'cairn-app1-web-1', cpu_percent: '99.0%', mem_usage: '900MiB / 1GiB' },
+	]
+	host := HostMetrics{ cpu_percent: 100.0, cores: 8, mem_used: 1073741824, mem_total: 1073741824 }
+	rows := aggregate_resources(AggregateInput{
+		apps:            apps
+		services_by_app: services_by_app
+		svc_by_uid:      svc_by_uid
+		stats:           stats
+		name_by_id:      map[string]string{}
+		cgroup:          [
+			containerd.ContainerUsage{ name: 'cairn-app1-web-1', cpu_percent: 20.0, mem_working_set: 209715200 },
+			containerd.ContainerUsage{ name: 'cairn-traefik', cpu_percent: 5.0, mem_working_set: 52428800 },
+		]
+		has_cgroup:      true
+	}, host)
+	assert rows[0].cpu == 75.0
+	assert rows[0].mem == 1073741824 - 262144000
+	assert rows[1].label == 'Demo'
+	assert rows[1].cpu == 20.0
+	assert rows[1].mem == 209715200
+	assert rows[2].label == 'Cairn'
+	assert rows[2].cpu == 5.0
+}
+
 fn test_aggregate_resources_residual_and_cairn_row() {
 	apps := [db.AppSummary{ uid: 'app1', name: 'Demo' }]
 	services_by_app := {

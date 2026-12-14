@@ -37,17 +37,34 @@ pub:
 	svc_by_uid      map[string]db.Service
 	stats           []containerd.ContainerStats
 	name_by_id      map[string]string
+	cgroup          []containerd.ContainerUsage
+	has_cgroup      bool
+}
+
+struct UsageEntry {
+	name string
+	cpu  f64
+	mem  u64
+}
+
+// collect_host_totals reads host memory totals and core count without sampling CPU.
+pub fn collect_host_totals() HostMetrics {
+	mem_used, mem_total := meminfo_totals()
+	return HostMetrics{
+		cores:     runtime.nr_cpus()
+		mem_used:  mem_used
+		mem_total: mem_total
+	}
 }
 
 // collect_host_metrics samples host CPU and memory totals.
 pub fn collect_host_metrics() HostMetrics {
-	mem_used, mem_total := meminfo_totals()
-	cores := runtime.nr_cpus()
+	totals := collect_host_totals()
 	return HostMetrics{
-		cpu_percent: host_cpu_percent(cores)
-		cores:       cores
-		mem_used:    mem_used
-		mem_total:   mem_total
+		cpu_percent: host_cpu_percent(totals.cores)
+		cores:       totals.cores
+		mem_used:    totals.mem_used
+		mem_total:   totals.mem_total
 	}
 }
 
@@ -67,10 +84,28 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 	mut cairn_cpu := 0.0
 	mut cairn_mem := u64(0)
 	mut cairn_rows := []ServiceMetricsRow{}
-	for stat in input.stats {
-		name := resolve_stat_name(stat, input.name_by_id)
-		cpu := parse_percent(stat.cpu_percent)
-		mem := parse_mem_usage(stat.mem_usage)
+	mut entries := []UsageEntry{cap: input.stats.len + input.cgroup.len}
+	if input.has_cgroup {
+		for usage in input.cgroup {
+			entries << UsageEntry{
+				name: usage.name.trim_left('/')
+				cpu:  usage.cpu_percent
+				mem:  usage.mem_working_set
+			}
+		}
+	} else {
+		for stat in input.stats {
+			entries << UsageEntry{
+				name: resolve_stat_name(stat, input.name_by_id)
+				cpu:  parse_percent(stat.cpu_percent)
+				mem:  parse_mem_usage(stat.mem_usage)
+			}
+		}
+	}
+	for entry in entries {
+		name := entry.name
+		cpu := entry.cpu
+		mem := entry.mem
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
 			cairn_cpu += cpu
 			cairn_mem += mem

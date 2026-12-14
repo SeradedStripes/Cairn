@@ -47,5 +47,7 @@ fn run() ! {
 			return nerdctl.containers()
 		}, true, fn [nerdctl] () ![]containerd.ContainerStats {
 			return nerdctl.container_stats()
+		}, true, fn [nerdctl] () !containerd.CgroupUsage {
+			return nerdctl.cgroup_usage()
 		}, true)
 }

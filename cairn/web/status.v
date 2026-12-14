@@ -11,9 +11,18 @@ fn no_stats() ![]containerd.ContainerStats {
 	return error('no container stats lister configured')
 }
 
+fn no_cgroup() !containerd.CgroupUsage {
+	return error('no cgroup usage sampler configured')
+}
+
 pub fn (mut s Server) set_container_stats_fn(stats_fn fn () ![]containerd.ContainerStats) {
 	s.stats_fn = stats_fn
 	s.stats_enabled = true
+}
+
+pub fn (mut s Server) set_cgroup_usage_fn(cgroup_fn fn () !containerd.CgroupUsage) {
+	s.cgroup_fn = cgroup_fn
+	s.cgroup_enabled = true
 }
 
 pub fn (mut s Server) set_container_lister(containers_fn fn () ![]containerd.Container) {
