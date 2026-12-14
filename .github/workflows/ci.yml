@@ -16,7 +16,20 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  shell:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Check shell scripts
+        run: |
+          for file in scripts/*.sh scripts/ci-smoke/*.sh docker/cairn/*.sh cairn/shell/scripts/*.sh; do
+            sh -n "$file"
+          done
+      - name: Test container update helper
+        run: ./scripts/test-update-helper.sh
+
+  unit:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -33,15 +46,24 @@ jobs:
           cache: false
       - name: Verify formatting
         run: v fmt -verify cairn/
-      - name: Check shell scripts
-        run: |
-          for file in scripts/*.sh scripts/ci-smoke/*.sh docker/cairn/*.sh cairn/shell/scripts/*.sh; do
-            sh -n "$file"
-          done
-      - name: Test container update helper
-        run: ./scripts/test-update-helper.sh
       - name: Run tests
         run: v -cc gcc test cairn/
+
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Cache V installation
+        uses: actions/cache@v4
+        with:
+          path: ~/vlang/vlang_linux_x64
+          key: vlang-${{ runner.os }}-${{ runner.arch }}-0.5.3
+      - name: Set up V
+        uses: vlang/setup-v@v1.7
+        with:
+          version: 0.5.3
+          cache: false
       - name: Build Cairn
         run: |
           mkdir -p dist
@@ -57,7 +79,9 @@ jobs:
   images:
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
-      - test
+      - unit
+      - shell
+      - build
       - containerd-integration
     runs-on: ubuntu-24.04
     permissions:
@@ -131,7 +155,7 @@ jobs:
           labels: ${{ steps.traefik-meta.outputs.labels }}
 
   containerd-integration:
-    needs: test
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
