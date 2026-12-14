@@ -2,6 +2,7 @@ module web
 
 import auth
 import db
+import time
 import updater
 
 const layout_template = $embed_file('html/layout.html').to_string()
@@ -366,12 +367,13 @@ fn render_metrics_table(host HostMetrics, rows []MetricsRow) string {
 
 fn render_metrics_network(scopes []NetworkScopeData, range_key string, username string, auth_enabled bool) string {
 	mut content := metrics_network_template.replace('{{range_links}}', network_range_links(range_key))
-	content = content.replace('{{network_fragment}}', render_network_fragment(scopes))
+	content = content.replace('{{network_fragment}}',
+		render_network_fragment(scopes, range_key == '24h' || range_key == '7d'))
 	content = content.replace('{{range_key}}', range_key)
 	return render_metrics_dashboard('network', content, username, auth_enabled)
 }
 
-fn render_network_fragment(scopes []NetworkScopeData) string {
+fn render_network_fragment(scopes []NetworkScopeData, short_time bool) string {
 	system := scopes[0]
 	mut content := render(metrics_network_fragment_template, {
 		'network_down_speed': format_rate(system.down_rate)
@@ -379,21 +381,43 @@ fn render_network_fragment(scopes []NetworkScopeData) string {
 		'network_down_total': format_bytes(system.total_down)
 		'network_up_total':   format_bytes(system.total_up)
 	})
-	content = content.replace('{{network_graph}}', network_graph(system.points, 'Server network'))
-	content = content.replace('{{network_table}}', network_table(scopes))
+	content = content.replace('{{network_graph}}', network_graph(system.points, 'Server network', short_time))
+	content = content.replace('{{network_table}}', network_table(scopes, short_time))
 	return content
 }
 
-fn network_table(scopes []NetworkScopeData) string {
-	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th>Resource</th><th>Download</th><th>Upload</th><th>Total down</th><th>Total up</th><th>Graph</th></tr></thead><tbody>'
+fn network_table(scopes []NetworkScopeData, short_time bool) string {
+	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th></th><th>Resource</th><th>Download</th><th>Upload</th><th>Total down</th><th>Total up</th><th>Graph</th></tr></thead><tbody>'
 	for scope in scopes {
-		html += '<tr><td>${escape_html(scope.label)}</td><td>${format_rate(scope.down_rate)}</td><td>${format_rate(scope.up_rate)}</td><td>${format_bytes(scope.total_down)}</td><td>${format_bytes(scope.total_up)}</td><td>${network_graph(scope.points, scope.label)}</td></tr>'
+		mut toggle := ''
+		if scope.services.len > 0 {
+			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
+		}
+		graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle graph">▥</summary></details>'
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(scope.label)}</td><td>${format_rate(scope.down_rate)}</td><td>${format_rate(scope.up_rate)}</td><td>${format_bytes(scope.total_down)}</td><td>${format_bytes(scope.total_up)}</td><td>${graph_toggle}</td></tr>'
+		html += network_detail_row(scope, short_time)
 	}
 	html += '</tbody></table></div>'
 	return html
 }
 
-fn network_graph(points []db.NetworkPoint, label string) string {
+fn network_detail_row(scope NetworkScopeData, short_time bool) string {
+	mut html := '<tr class="deployment-error-row network-detail-row"><td colspan="7">'
+	html += network_graph(scope.points, scope.label, short_time)
+	if scope.services.len > 0 {
+		html += '<div class="table-wrap"><table class="metrics network-services"><thead><tr><th></th><th>Service</th><th>Download</th><th>Upload</th><th>Total down</th><th>Total up</th><th>Graph</th></tr></thead><tbody>'
+		for service in scope.services {
+			service_graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle service graph">▥</summary></details>'
+			html += '<tr class="deployment-row network-service-row"><td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service graph details"><span aria-hidden="true">›</span></summary></details></td><td>${escape_html(service.label)}</td><td>${format_rate(service.down_rate)}</td><td>${format_rate(service.up_rate)}</td><td>${format_bytes(service.total_down)}</td><td>${format_bytes(service.total_up)}</td><td>${service_graph_toggle}</td></tr>'
+			html += '<tr class="deployment-error-row service-graph-row"><td colspan="7">${network_graph(service.points, service.label, short_time)}</td></tr>'
+		}
+		html += '</tbody></table></div>'
+	}
+	html += '</td></tr>'
+	return html
+}
+
+fn network_graph(points []db.NetworkPoint, label string, short_time bool) string {
 	if points.len == 0 {
 		return '<p class="meta">No network data recorded yet for this range.</p>'
 	}
@@ -408,18 +432,58 @@ fn network_graph(points []db.NetworkPoint, label string) string {
 	}
 	down := graph_line(points, max_value, true)
 	up := graph_line(points, max_value, false)
-	return '<svg class="network-graph" viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="${escape_html(label)} network graph"><polyline fill="none" stroke="#f472b6" stroke-width="2" points="${down}"/><polyline fill="none" stroke="#b3a0ae" stroke-width="2" points="${up}"/></svg>'
+	mut svg := '<svg class="network-graph" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="${escape_html(label)} network graph">'
+	svg += '<rect x="56" y="2" width="10" height="4" fill="#f472b6"/><text x="70" y="9" font-size="10" fill="#f5eaf2">Download</text>'
+	svg += '<rect x="136" y="2" width="10" height="4" fill="#b3a0ae"/><text x="150" y="9" font-size="10" fill="#f5eaf2">Upload</text>'
+	for step in [0, 25, 50, 75, 100] {
+		y := 156 - int(f64(step) / 100.0 * 134.0)
+		value := u64(max_value * f64(step) / 100.0)
+		svg += '<line x1="52" y1="${y}" x2="592" y2="${y}" stroke="#3d2c3a" stroke-width="1"/>'
+		svg += '<text x="48" y="${y + 3}" font-size="9" fill="#b3a0ae" text-anchor="end">${axis_format(value)}</text>'
+	}
+	svg += '<line x1="52" y1="22" x2="52" y2="156" stroke="#3d2c3a" stroke-width="1"/>'
+	svg += '<line x1="52" y1="156" x2="592" y2="156" stroke="#3d2c3a" stroke-width="1"/>'
+	for index in [0, points.len / 2, points.len - 1] {
+		x := graph_x(index, points.len)
+		t := time.unix(int(points[index].ts))
+		text := if short_time { t.hhmm() } else { t.md() }
+		svg += '<text x="${x}" y="172" font-size="9" fill="#b3a0ae" text-anchor="middle">${text}</text>'
+	}
+	svg += '<polyline fill="none" stroke="#f472b6" stroke-width="2" points="${down}"/>'
+	svg += '<polyline fill="none" stroke="#b3a0ae" stroke-width="2" points="${up}"/>'
+	svg += '</svg>'
+	return svg
+}
+
+fn graph_x(index int, count int) int {
+	if count == 1 {
+		return 322
+	}
+	return 52 + int(f64(index) * 540.0 / f64(count - 1))
 }
 
 fn graph_line(points []db.NetworkPoint, max_value f64, download bool) string {
 	mut coords := ''
 	for i, point in points {
-		x := if points.len == 1 { 300 } else { int(f64(i) * 598.0 / f64(points.len - 1)) }
+		x := graph_x(i, points.len)
 		value := if download { f64(point.rx) } else { f64(point.tx) }
-		y := int(150.0 - (value / max_value) * 140.0)
+		y := int(156.0 - (value / max_value) * 134.0)
 		coords += '${x},${y} '
 	}
 	return coords.trim_space()
+}
+
+fn axis_format(bytes u64) string {
+	if bytes >= 1073741824 {
+		return '${f64(bytes) / 1073741824.0:.1f}G'
+	}
+	if bytes >= 1048576 {
+		return '${int(f64(bytes) / 1048576.0 + 0.5)}M'
+	}
+	if bytes >= 1024 {
+		return '${int(f64(bytes) / 1024.0 + 0.5)}K'
+	}
+	return '${bytes}B'
 }
 
 fn network_range_links(current string) string {

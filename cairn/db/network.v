@@ -39,6 +39,53 @@ pub fn attribute_container(name string, svc_app map[string]string, app_uids map[
 	return ''
 }
 
+// attribute_service maps a container name to its app UID, service UID, and service name.
+pub fn attribute_service(name string, svc_by_uid map[string]Service, services_by_app map[string][]Service, app_uids map[string]bool) (string, string, string) {
+	if !name.starts_with('cairn-') {
+		return '', '', ''
+	}
+	rest := name[6..]
+	for svc_uid, service in svc_by_uid {
+		if rest.starts_with(svc_uid + '-') {
+			return service.app_uid, svc_uid, service.name
+		}
+	}
+	for app_uid in app_uids.keys() {
+		prefix := app_uid + '-'
+		if !rest.starts_with(prefix) {
+			continue
+		}
+		remainder := rest[prefix.len..]
+		for service in services_by_app[app_uid] or { []Service{} } {
+			if remainder.starts_with(service.name + '-') {
+				return app_uid, service.uid, service.name
+			}
+		}
+		mut label := remainder
+		last_dash := remainder.last_index('-') or { -1 }
+		if last_dash > 0 {
+			suffix := remainder[last_dash + 1..]
+			if suffix != '' && suffix.int().str() == suffix {
+				label = remainder[..last_dash]
+			}
+		}
+		return app_uid, '', label
+	}
+	return '', '', ''
+}
+
+pub fn (c Client) network_scopes_with_prefix(prefix string) ![]string {
+	rows := c.query('SELECT DISTINCT scope FROM network_samples WHERE scope LIKE ? ORDER BY scope',
+		[Param(prefix + '%')])!
+	mut scopes := []string{cap: rows.values.len}
+	for row in rows.values {
+		if row.len > 0 {
+			scopes << text(row[0])
+		}
+	}
+	return scopes
+}
+
 pub fn (mut c Client) record_network_samples(samples []NetworkSample) ! {
 	if samples.len == 0 {
 		return

@@ -50,12 +50,15 @@ pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_s
 
 fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previous map[string]NetworkCounters) ! {
 	apps := store.app_summaries()!
-	mut svc_app := map[string]string{}
+	mut svc_by_uid := map[string]db.Service{}
+	mut services_by_app := map[string][]db.Service{}
 	mut app_uids := map[string]bool{}
 	for app in apps {
 		app_uids[app.uid] = true
-		for service in store.services(app.uid)! {
-			svc_app[service.uid] = app.uid
+		services := store.services(app.uid)!
+		services_by_app[app.uid] = services
+		for service in services {
+			svc_by_uid[service.uid] = service
 		}
 	}
 	mut rx_by_scope := map[string]u64{}
@@ -67,6 +70,10 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 	for app in apps {
 		rx_by_scope[app.uid] = u64(0)
 		tx_by_scope[app.uid] = u64(0)
+		for service in services_by_app[app.uid] or { []db.Service{} } {
+			rx_by_scope['svc:${service.uid}'] = u64(0)
+			tx_by_scope['svc:${service.uid}'] = u64(0)
+		}
 	}
 	for container in nerdctl.container_network_counters()! {
 		name := container.name.trim_left('/')
@@ -74,10 +81,19 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 			continue
 		}
 		drx, dtx := counter_delta(mut previous, 'ctr:${name}', container.rx_bytes, container.tx_bytes)
-		scope := db.attribute_container(name, svc_app, app_uids)
-		key := if scope == '' { 'unmanaged' } else { scope }
+		app_uid, svc_uid, _ := db.attribute_service(name, svc_by_uid, services_by_app, app_uids)
+		key := if app_uid == '' { 'unmanaged' } else { app_uid }
 		rx_by_scope[key] = (rx_by_scope[key] or { u64(0) }) + drx
 		tx_by_scope[key] = (tx_by_scope[key] or { u64(0) }) + dtx
+		if svc_uid != '' {
+			svc_key := 'svc:${svc_uid}'
+			rx_by_scope[svc_key] = (rx_by_scope[svc_key] or { u64(0) }) + drx
+			tx_by_scope[svc_key] = (tx_by_scope[svc_key] or { u64(0) }) + dtx
+		} else if app_uid == '' {
+			ctr_key := 'ctr:${name}'
+			rx_by_scope[ctr_key] = (rx_by_scope[ctr_key] or { u64(0) }) + drx
+			tx_by_scope[ctr_key] = (tx_by_scope[ctr_key] or { u64(0) }) + dtx
+		}
 	}
 	for iface in nerdctl.system_interface_counters()! {
 		drx, dtx := counter_delta(mut previous, 'sys:${iface.name}', iface.rx_bytes, iface.tx_bytes)

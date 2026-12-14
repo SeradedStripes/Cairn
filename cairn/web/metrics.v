@@ -26,6 +26,17 @@ struct ServiceMetricsRow {
 }
 
 struct NetworkScopeData {
+mut:
+	label      string
+	down_rate  f64
+	up_rate    f64
+	total_down u64
+	total_up   u64
+	points     []db.NetworkPoint
+	services   []NetworkServiceData
+}
+
+struct NetworkServiceData {
 	label      string
 	down_rate  f64
 	up_rate    f64
@@ -65,7 +76,8 @@ fn (s Server) metrics_network_page(req http.Request, user db.User) http.Response
 
 fn (s Server) metrics_network_live(req http.Request) http.Response {
 	range_key := network_range_key(req)
-	return html_response(.ok, render_network_fragment(s.network_data(range_key)))
+	return html_response(.ok, render_network_fragment(s.network_data(range_key),
+		range_key == '24h' || range_key == '7d'))
 }
 
 fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
@@ -99,7 +111,7 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 		}
 		cpu := parse_percent(stat.cpu_percent)
 		mem := parse_mem_usage(stat.mem_usage)
-		app_uid, svc_name := attribute_service(name, svc_by_uid, services_by_app, app_uids)
+		app_uid, _, svc_name := db.attribute_service(name, svc_by_uid, services_by_app, app_uids)
 		if app_uid != '' {
 			cpu_by_app[app_uid] = (cpu_by_app[app_uid] or { 0.0 }) + cpu
 			mem_by_app[app_uid] = (mem_by_app[app_uid] or { u64(0) }) + mem
@@ -150,56 +162,42 @@ fn (s Server) metrics_data() (HostMetrics, []MetricsRow, int, f64, f64) {
 	return s.host_metrics(), rows, stats.len, down_rate, up_rate
 }
 
-fn attribute_service(name string, svc_by_uid map[string]db.Service, services_by_app map[string][]db.Service, app_uids map[string]bool) (string, string) {
-	if !name.starts_with('cairn-') {
-		return '', ''
-	}
-	rest := name[6..]
-	for svc_uid, service in svc_by_uid {
-		if rest.starts_with(svc_uid + '-') {
-			return service.app_uid, service.name
-		}
-	}
-	for app_uid in app_uids.keys() {
-		prefix := app_uid + '-'
-		if !rest.starts_with(prefix) {
-			continue
-		}
-		remainder := rest[prefix.len..]
-		for service in services_by_app[app_uid] or { []db.Service{} } {
-			if remainder.starts_with(service.name + '-') {
-				return app_uid, service.name
-			}
-		}
-		mut label := remainder
-		last_dash := remainder.last_index('-') or { -1 }
-		if last_dash > 0 {
-			suffix := remainder[last_dash + 1..]
-			if suffix != '' && suffix.int().str() == suffix {
-				label = remainder[..last_dash]
-			}
-		}
-		return app_uid, label
-	}
-	return '', ''
-}
-
 fn (s Server) network_data(range_key string) []NetworkScopeData {
 	since, bucket := s.network_range_bounds(range_key)
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
 	mut scopes := []NetworkScopeData{cap: apps.len + 2}
 	scopes << s.network_scope('system', 'System', since, bucket)
 	for app in apps {
-		scopes << s.network_scope(app.uid, app.name, since, bucket)
+		mut scope := s.network_scope(app.uid, app.name, since, bucket)
+		for service in s.store.services(app.uid) or { []db.Service{} } {
+			scope.services << s.network_service('svc:${service.uid}', service.name, since, bucket)
+		}
+		scopes << scope
 	}
-	scopes << s.network_scope('unmanaged', 'Unmanaged', since, bucket)
+	mut unmanaged := s.network_scope('unmanaged', 'Unmanaged', since, bucket)
+	for ctr_scope in s.store.network_scopes_with_prefix('ctr:') or { []string{} } {
+		unmanaged.services << s.network_service(ctr_scope, ctr_scope[4..], since, bucket)
+	}
+	scopes << unmanaged
 	return scopes
 }
 
 fn (s Server) network_scope(scope string, label string, since i64, bucket i64) NetworkScopeData {
+	data := s.network_service(scope, label, since, bucket)
+	return NetworkScopeData{
+		label:      data.label
+		down_rate:  data.down_rate
+		up_rate:    data.up_rate
+		total_down: data.total_down
+		total_up:   data.total_up
+		points:     data.points
+	}
+}
+
+fn (s Server) network_service(scope string, label string, since i64, bucket i64) NetworkServiceData {
 	total_down, total_up := s.store.network_totals(scope, since) or { u64(0), u64(0) }
 	down_rate, up_rate := s.network_live_rates(scope)
-	return NetworkScopeData{
+	return NetworkServiceData{
 		label:      label
 		down_rate:  down_rate
 		up_rate:    up_rate

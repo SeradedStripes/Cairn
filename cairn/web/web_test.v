@@ -276,6 +276,19 @@ fn (s TestStore) network_latest(scope string, limit int) ![]db.NetworkSample {
 	return result
 }
 
+fn (s TestStore) network_scopes_with_prefix(prefix string) ![]string {
+	mut seen := map[string]bool{}
+	mut scopes := []string{}
+	for sample in s.network_data {
+		if sample.scope.starts_with(prefix) && !seen[sample.scope] {
+			seen[sample.scope] = true
+			scopes << sample.scope
+		}
+	}
+	scopes.sort()
+	return scopes
+}
+
 fn (s TestStore) network_first_ts(scope string) !i64 {
 	mut first := i64(0)
 	for sample in s.network_data {
@@ -1399,6 +1412,9 @@ fn test_metrics_network_page_totals_graphs_and_live() {
 	assert page.body.contains('>Last day</a>')
 	assert page.body.contains('>All time</a>')
 	assert page.body.contains('<polyline')
+	assert page.body.contains('Toggle service details')
+	assert page.body.contains('Toggle graph')
+	assert page.body.contains('>Download</text>')
 	assert page.body.contains('<td>demo</td>')
 	assert page.body.contains('<td>117.2 KiB</td>')
 	assert page.body.contains('<td>Unmanaged</td>')
