@@ -19,7 +19,7 @@ fi
 # Installs whose Traefik container is not on the host network yet fall back to a sequential Compose recreate.
 # A lock directory on the shared data volume serializes this against the update helper's blue/green path.
 
-lock_dir="${CAIRN_DATA_DIR:-/var/lib/cairn}/.traefik-recreate.lock"
+lock_dir="/var/lib/cairn/.traefik-recreate.lock"
 mkdir -p "$(dirname "$lock_dir")" 2>/dev/null || true
 if [ ! -d "$(dirname "$lock_dir")" ]; then
 	lock_dir="${TMPDIR:-/tmp}/cairn-traefik-recreate.lock"
