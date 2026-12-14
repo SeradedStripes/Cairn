@@ -35,7 +35,7 @@ write_state() {
 }
 
 flatten_error() {
-	printf '%s' "$1" | tr '\n' ' ' | cut -c 1-240
+	printf '%s' "$1" | tr '\n' ' ' | tail -c 240
 }
 
 persist_setting() {
@@ -109,6 +109,9 @@ wait_for_traefik() {
 rollback_traefik_update() {
 	reason=$1
 	echo "cairn update failed: ${reason}. Restoring the previous Traefik image." >&2
+	# A renamed blue/green container can look like an orphan to Compose and block creation by name, so clear both slots first.
+	"$nerdctl" --address "$socket" rm --force cairn-traefik >/dev/null 2>&1 || true
+	"$nerdctl" --address "$socket" rm --force cairn-traefik-next >/dev/null 2>&1 || true
 	if rollback_output=$(TRAEFIK_IMAGE="$traefik_rollback_image" "$nerdctl" --address "$socket" compose \
 		--project-name cairn -f "$compose_file" up \
 		--detach --force-recreate --pull never traefik 2>&1); then
@@ -129,6 +132,34 @@ rollback_traefik_update() {
 }
 
 bluegreen_traefik() {
+	bluegreen_lock_dir="${CAIRN_DATA_DIR:-/var/lib/cairn}/.traefik-recreate.lock"
+	mkdir -p "$(dirname "$bluegreen_lock_dir")" 2>/dev/null || true
+	bluegreen_attempt=0
+	bluegreen_acquired=false
+	while ! mkdir "$bluegreen_lock_dir" 2>/dev/null; do
+		bluegreen_attempt=$((bluegreen_attempt + 1))
+		if [ "$bluegreen_attempt" -ge 180 ]; then
+			rm -rf "$bluegreen_lock_dir"
+			if mkdir "$bluegreen_lock_dir" 2>/dev/null; then
+				bluegreen_acquired=true
+			fi
+			break
+		fi
+		sleep 1
+	done
+	if [ "$bluegreen_attempt" -lt 180 ]; then
+		bluegreen_acquired=true
+	fi
+	if [ "$bluegreen_acquired" != true ]; then
+		return 1
+	fi
+	bluegreen_traefik_inner "$1"
+	bluegreen_result=$?
+	rmdir "$bluegreen_lock_dir" 2>/dev/null || true
+	return $bluegreen_result
+}
+
+bluegreen_traefik_inner() {
 	bluegreen_image=$1
 	if ! "$nerdctl" --address "$socket" inspect cairn-traefik >/dev/null 2>&1; then
 		if "$nerdctl" --address "$socket" inspect cairn-traefik-next >/dev/null 2>&1; then

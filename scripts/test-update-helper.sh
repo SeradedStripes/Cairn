@@ -45,6 +45,8 @@ case "$args" in
 		;;
 	*'rm --force cairn-traefik-next'*)
 		;;
+	*'rm --force cairn-traefik'*)
+		;;
 	*'rm cairn-traefik'*)
 		;;
 	*'inspect --format {{.Config.Image}} cairn-traefik'*)

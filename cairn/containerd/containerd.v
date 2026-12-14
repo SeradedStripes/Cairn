@@ -341,8 +341,7 @@ fn (c Client) network_id(name string) string {
 }
 
 // network_subnets lists the IPv4 subnets of a network on a best-effort basis.
-// It lets readiness matching work when inspect output uses placeholder
-// network keys such as unknown-eth0 instead of names or IDs.
+// It lets readiness matching work when inspect output uses placeholder network keys such as unknown-eth0 instead of names or IDs.
 fn (c Client) network_subnets(name string) []string {
 	result := shell.run(.nerdctl_network_inspect, [c.nerdctl_bin, c.socket, name]) or {
 		return []
