@@ -117,9 +117,9 @@ fn split_sql_statements(source string) []string {
 			continue
 		}
 		if ch == `;` {
-			statement := current.str().trim_space()
-			if statement != '' {
-				statements << statement
+			sql_text := current.str().trim_space()
+			if sql_text != '' {
+				statements << sql_text
 			}
 			current = strings.new_builder(source.len)
 			i++
@@ -128,9 +128,9 @@ fn split_sql_statements(source string) []string {
 		current.write_u8(ch)
 		i++
 	}
-	statement := current.str().trim_space()
-	if statement != '' {
-		statements << statement
+	sql_text := current.str().trim_space()
+	if sql_text != '' {
+		statements << sql_text
 	}
 	return statements
 }

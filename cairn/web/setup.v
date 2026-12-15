@@ -2,7 +2,7 @@ module web
 
 import net.http
 
-fn (mut s Server) setup_page(req http.Request) http.Response {
+fn (mut s Server) setup_page(_req http.Request) http.Response {
 	if !s.auth_enabled {
 		return redirect('/')
 	}

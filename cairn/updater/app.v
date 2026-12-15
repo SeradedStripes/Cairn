@@ -29,7 +29,7 @@ pub interface ComposeTransformer {
 
 pub struct IdentityComposeTransformer {}
 
-fn (t IdentityComposeTransformer) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
+fn (t IdentityComposeTransformer) transform(compose string, _app db.App, _service db.Service, _deployment db.Deployment) !string {
 	return compose
 }
 

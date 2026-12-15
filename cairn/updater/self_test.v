@@ -12,7 +12,7 @@ fn (s TestReleaseSource) latest() !Release {
 	return s.release
 }
 
-fn (i TestReleaseInstaller) install(release Release) ! {
+fn (i TestReleaseInstaller) install(_release Release) ! {
 	if i.fail {
 		return error('install failed')
 	}

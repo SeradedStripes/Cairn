@@ -116,7 +116,7 @@ fn (r TestAppRuntime) restart(compose string, service db.Service, deployment db.
 	}
 }
 
-fn (t TestComposeTransformer) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
+fn (t TestComposeTransformer) transform(compose string, _app db.App, _service db.Service, _deployment db.Deployment) !string {
 	return compose + t.suffix
 }
 

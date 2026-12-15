@@ -17,11 +17,11 @@ mut:
 	auth_enabled       bool
 	update_manager     updater.ServerUpdateManager
 	traefik_sync       updater.TraefikSyncConfig
-	containers_fn      fn () ![]containerd.Container
+	containers_fn      fn () ![]containerd.Container = no_containers
 	containers_enabled bool
-	stats_fn           fn () ![]containerd.ContainerStats
+	stats_fn           fn () ![]containerd.ContainerStats = no_stats
 	stats_enabled      bool
-	cgroup_fn          fn () !containerd.CgroupUsage
+	cgroup_fn          fn () !containerd.CgroupUsage = no_cgroup
 	cgroup_enabled     bool
 	started_at         time.Time
 	start_cpu_ticks    u64
