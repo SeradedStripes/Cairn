@@ -1521,6 +1521,27 @@ fn test_metrics_resources_prefers_cgroup_usage() {
 	assert !page.body.contains('<td>99.0%</td>')
 }
 
+fn test_format_load_time_units() {
+	assert format_load_time(-5) == '0 ns'
+	assert format_load_time(0) == '0 ns'
+	assert format_load_time(999) == '999 ns'
+	assert format_load_time(1500000) == '1.50 ms'
+	assert format_load_time(2500000000) == '2.50 s'
+	assert format_load_time(90000000000) == '1m 30.0s'
+	assert cairn_version_label() == 'v${updater.cairn_version}'
+}
+
+fn test_footer_shows_brand_load_time_and_version_on_pages() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), false)
+	page := server.handle(get_request('/'))
+	assert page.status_code == 200
+	assert page.body.contains('class="site-footer"')
+	assert page.body.contains('<span class="footer-brand">Cairn</span>')
+	assert page.body.contains('data-load-time')
+	assert !page.body.contains('{{load_time}}')
+	assert page.body.contains('v${updater.cairn_version}')
+}
+
 fn test_write_routes_require_login() {
 	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
 	resp := server.handle(post_request('/apps', 'name=demo&compose='))

@@ -64,7 +64,36 @@ fn render_section(template string, section string, items []map[string]string) st
 
 fn render_layout(title string, content string, nav string, account string) string {
 	return layout_template.replace('{{title}}', escape_html(title)).replace('{{nav}}',
-		nav).replace('{{account}}', account).replace('{{content}}', content)
+		nav).replace('{{account}}', account).replace('{{version}}',
+		escape_html(cairn_version_label())).replace('{{content}}', content)
+}
+
+fn cairn_version_label() string {
+	version := updater.cairn_version
+	if version.starts_with('v') {
+		return version
+	}
+	return 'v${version}'
+}
+
+// format_load_time renders an elapsed duration in ns, ms, or s.
+fn format_load_time(elapsed_ns i64) string {
+	if elapsed_ns < 1000000 {
+		if elapsed_ns < 0 {
+			return '0 ns'
+		}
+		return '${elapsed_ns} ns'
+	}
+	if elapsed_ns < 1000000000 {
+		return '${f64(elapsed_ns) / 1000000.0:.2f} ms'
+	}
+	seconds := f64(elapsed_ns) / 1000000000.0
+	if seconds < 60.0 {
+		return '${seconds:.2f} s'
+	}
+	minutes := int(seconds) / 60
+	remaining := seconds - f64(minutes * 60)
+	return '${minutes}m ${remaining:.1f}s'
 }
 
 fn render_navigation(current string) string {

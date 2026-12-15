@@ -81,12 +81,20 @@ pub fn run_with_update_manager(addr string, auth_service auth.Auth, store Store,
 }
 
 pub fn (mut s Server) handle(req http.Request) http.Response {
+	started := time.now().unix_nano()
 	path := req.url.all_before('?')
 	if s.auth_enabled && !is_public_path(path) {
-		user := s.current_user(req) or { return redirect('/login') }
-		return s.route(req, path, user)
+		user := s.current_user(req) or { return finish_response(redirect('/login'), started) }
+		return finish_response(s.route(req, path, user), started)
 	}
-	return s.route(req, path, db.User{})
+	return finish_response(s.route(req, path, db.User{}), started)
+}
+
+// finish_response stamps the server-side load time into the footer.
+fn finish_response(resp http.Response, started i64) http.Response {
+	mut stamped := resp
+	stamped.body = stamped.body.replace('{{load_time}}', format_load_time(time.now().unix_nano() - started))
+	return stamped
 }
 
 fn (mut s Server) route(req http.Request, path string, user db.User) http.Response {

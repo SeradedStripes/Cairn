@@ -282,8 +282,47 @@ html.main-sidebar-collapsed .profile-button {
 	min-width: 0;
 	min-height: 100vh;
 	margin-left: var(--main-sidebar-width);
-	padding: 2.4rem clamp(1.25rem, 4vw, 4rem);
+	padding: 2.4rem clamp(1.25rem, 4vw, 4rem) 4.5rem;
 	transition: margin-left 150ms ease;
+}
+
+.site-footer {
+	position: fixed;
+	z-index: 6;
+	right: 0;
+	bottom: 0;
+	left: var(--main-sidebar-width);
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	gap: 1rem;
+	padding: 0.55rem 1.25rem;
+	border-top: 1px solid var(--border);
+	background: var(--sidebar);
+	color: var(--muted);
+	font-size: 0.85rem;
+	transition: left 150ms ease;
+}
+
+.footer-brand {
+	font-weight: 600;
+	color: var(--text);
+}
+
+.footer-load {
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.footer-version {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.app-shell:has(.app-dashboard) .site-footer {
+	left: calc(var(--main-sidebar-width) + var(--app-sidebar-width));
 }
 
 .page-content {
@@ -915,7 +954,7 @@ button:disabled {
 	.main-content {
 		min-height: 0;
 		margin-left: 4.5rem;
-		padding: 1.4rem 1rem;
+		padding: 1.4rem 1rem 3.5rem;
 	}
 
 	:root {
