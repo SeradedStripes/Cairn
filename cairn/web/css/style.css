@@ -503,9 +503,79 @@ table {
 	border-collapse: collapse;
 }
 
-.metrics td:nth-child(n + 2),
-.metrics th:nth-child(n + 2) {
+.metrics td:nth-child(n + 3),
+.metrics th:nth-child(n + 3) {
 	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.metrics td:first-child,
+.metrics th:first-child {
+	width: 2.75rem;
+}
+
+.resources-table {
+	max-width: 52rem;
+}
+
+.stat-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 0.75rem;
+	margin-bottom: 1rem;
+}
+
+.stat-card {
+	display: grid;
+	gap: 0.15rem;
+	padding: 0.8rem 1rem;
+	border: 1px solid var(--border);
+	border-radius: 0.65rem;
+	background: var(--sidebar);
+	align-content: start;
+}
+
+.stat-label {
+	color: var(--muted);
+	font-size: 0.78rem;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.stat-value {
+	font-size: 1.3rem;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+}
+
+.stat-sub {
+	color: var(--muted);
+	font-size: 0.8rem;
+}
+
+.stat-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.stat-row span {
+	color: var(--muted);
+	font-size: 0.85rem;
+}
+
+.stat-row strong {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+	.stat-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 
 .network-ranges {
@@ -530,17 +600,14 @@ table {
 	color: var(--accent);
 }
 
-.network-cards {
-	margin-bottom: 1rem;
-}
-
 .network-graph-card {
 	margin-bottom: 1rem;
 }
 
 .network-graph {
+	display: block;
 	width: 100%;
-	height: 10rem;
+	height: auto;
 }
 
 th,

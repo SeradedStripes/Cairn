@@ -348,7 +348,7 @@ fn render_metrics_resources(rows []metrics.MetricsRow, username string, auth_ena
 }
 
 fn render_metrics_table(rows []metrics.MetricsRow) string {
-	mut html := '<div class="table-wrap"><table class="metrics"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
+	mut html := '<div class="table-wrap"><table class="metrics resources-table"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
 	for row in rows {
 		mut toggle := ''
 		mut subrow := ''
@@ -433,22 +433,37 @@ fn network_graph(points []db.NetworkPoint, label string, short_time bool) string
 	}
 	down := graph_line(points, max_value, true)
 	up := graph_line(points, max_value, false)
-	mut svg := '<svg class="network-graph" viewBox="0 0 600 180" preserveAspectRatio="none" role="img" aria-label="${escape_html(label)} network graph">'
-	svg += '<rect x="56" y="2" width="10" height="4" fill="#f472b6"/><text x="70" y="9" font-size="10" fill="#f5eaf2">Download</text>'
-	svg += '<rect x="136" y="2" width="10" height="4" fill="#b3a0ae"/><text x="150" y="9" font-size="10" fill="#f5eaf2">Upload</text>'
+	mut svg := '<svg class="network-graph" viewBox="0 0 640 240" role="img" aria-label="${escape_html(label)} network graph">'
+	svg += '<rect x="60" y="6" width="12" height="5" fill="#f472b6"/><text x="76" y="14" font-size="11" fill="#f5eaf2">Download</text>'
+	svg += '<rect x="156" y="6" width="12" height="5" fill="#b3a0ae"/><text x="172" y="14" font-size="11" fill="#f5eaf2">Upload</text>'
 	for step in [0, 25, 50, 75, 100] {
-		y := 156 - int(f64(step) / 100.0 * 134.0)
+		y := 204 - int(f64(step) / 100.0 * 168.0)
 		value := u64(max_value * f64(step) / 100.0)
-		svg += '<line x1="52" y1="${y}" x2="592" y2="${y}" stroke="#3d2c3a" stroke-width="1"/>'
-		svg += '<text x="48" y="${y + 3}" font-size="9" fill="#b3a0ae" text-anchor="end">${axis_format(value)}</text>'
+		svg += '<line x1="60" y1="${y}" x2="620" y2="${y}" stroke="#3d2c3a" stroke-width="1"/>'
+		svg += '<text x="56" y="${y + 3}" font-size="10" fill="#b3a0ae" text-anchor="end">${axis_format(value)}</text>'
 	}
-	svg += '<line x1="52" y1="22" x2="52" y2="156" stroke="#3d2c3a" stroke-width="1"/>'
-	svg += '<line x1="52" y1="156" x2="592" y2="156" stroke="#3d2c3a" stroke-width="1"/>'
-	for index in [0, points.len / 2, points.len - 1] {
+	svg += '<line x1="60" y1="36" x2="60" y2="204" stroke="#3d2c3a" stroke-width="1"/>'
+	svg += '<line x1="60" y1="204" x2="620" y2="204" stroke="#3d2c3a" stroke-width="1"/>'
+	mut indexes := [0]
+	if points.len > 2 {
+		indexes << points.len / 2
+	}
+	if points.len > 1 {
+		indexes << points.len - 1
+	}
+	for pos, index in indexes {
 		x := graph_x(index, points.len)
 		t := time.unix(int(points[index].ts))
 		text := if short_time { t.hhmm() } else { t.md() }
-		svg += '<text x="${x}" y="172" font-size="9" fill="#b3a0ae" text-anchor="middle">${text}</text>'
+		mut anchor := 'middle'
+		if points.len == 1 {
+			anchor = 'middle'
+		} else if pos == 0 {
+			anchor = 'start'
+		} else if pos == indexes.len - 1 {
+			anchor = 'end'
+		}
+		svg += '<text x="${x}" y="222" font-size="10" fill="#b3a0ae" text-anchor="${anchor}">${text}</text>'
 	}
 	svg += '<polyline fill="none" stroke="#f472b6" stroke-width="2" points="${down}"/>'
 	svg += '<polyline fill="none" stroke="#b3a0ae" stroke-width="2" points="${up}"/>'
@@ -458,9 +473,9 @@ fn network_graph(points []db.NetworkPoint, label string, short_time bool) string
 
 fn graph_x(index int, count int) int {
 	if count == 1 {
-		return 322
+		return 340
 	}
-	return 52 + int(f64(index) * 540.0 / f64(count - 1))
+	return 60 + int(f64(index) * 560.0 / f64(count - 1))
 }
 
 fn graph_line(points []db.NetworkPoint, max_value f64, download bool) string {
@@ -468,7 +483,7 @@ fn graph_line(points []db.NetworkPoint, max_value f64, download bool) string {
 	for i, point in points {
 		x := graph_x(i, points.len)
 		value := if download { f64(point.rx) } else { f64(point.tx) }
-		y := int(156.0 - (value / max_value) * 134.0)
+		y := int(204.0 - (value / max_value) * 168.0)
 		coords += '${x},${y} '
 	}
 	return coords.trim_space()

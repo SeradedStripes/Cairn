@@ -1373,6 +1373,7 @@ fn test_metrics_pages_and_live_fragments() {
 	resources := server.handle(get_request('/metrics/resources'))
 	assert resources.status_code == 200
 	assert resources.body.contains('<td>System (host only)</td>')
+	assert resources.body.contains('resources-table')
 	assert resources.body.contains('<td>demo</td>')
 	assert resources.body.contains('<td>15.0%</td>')
 	assert resources.body.contains('<td>160.0 MiB</td>')
@@ -1421,6 +1422,10 @@ fn test_metrics_network_page_totals_graphs_and_live() {
 	assert page.body.contains('Toggle service details')
 	assert page.body.contains('Toggle graph')
 	assert page.body.contains('>Download</text>')
+	assert page.body.contains('viewBox="0 0 640 240"')
+	assert !page.body.contains('preserveAspectRatio="none"')
+	assert page.body.contains('stat-card')
+	assert page.body.contains('stat-grid')
 	assert page.body.contains('<td>demo</td>')
 	assert page.body.contains('<td>117.2 KiB</td>')
 	assert page.body.contains('<td>Unmanaged</td>')
