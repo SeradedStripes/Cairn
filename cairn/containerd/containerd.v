@@ -132,6 +132,40 @@ pub fn (c Client) container_network_counters() ![]ContainerNetwork {
 	return result
 }
 
+// container_pids resolves many container PIDs in one inspect call.
+// Names that cannot be read are simply absent from the result.
+pub fn (c Client) container_pids(names []string) map[string]int {
+	if names.len == 0 {
+		return map[string]int{}
+	}
+	mut args := [c.nerdctl_bin, c.socket]
+	args << names
+	result := shell.run(.nerdctl_pids, args) or { return map[string]int{} }
+	if result.exit_code != 0 {
+		return map[string]int{}
+	}
+	return parse_pid_lines(result.stdout)
+}
+
+// parse_pid_lines parses name|pid lines from a batched inspect call.
+fn parse_pid_lines(output string) map[string]int {
+	mut pids := map[string]int{}
+	for line in output.split_into_lines() {
+		parts := line.trim_space().split('|')
+		if parts.len != 2 {
+			continue
+		}
+		name := parts[0].trim_space().trim_left('/')
+		pid_text := parts[1].trim_space()
+		pid := pid_text.int()
+		if name == '' || pid <= 0 || pid_text != pid.str() {
+			continue
+		}
+		pids[name] = pid
+	}
+	return pids
+}
+
 fn (c Client) container_pid(name string) !int {
 	result := shell.run(.nerdctl_pid, [c.nerdctl_bin, c.socket, name])!
 	if result.exit_code != 0 {

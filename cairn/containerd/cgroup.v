@@ -31,10 +31,17 @@ struct PidRef {
 // Cairn runs with pid host access, so /proc/1/root exposes the host tree.
 pub fn (c Client) cgroup_usage() !CgroupUsage {
 	containers := c.containers()!
-	mut refs := []PidRef{cap: containers.len}
+	mut names := []string{cap: containers.len}
 	for container in containers {
-		name := container.name.trim_left('/')
-		pid := c.container_pid(name) or { continue }
+		names << container.name.trim_left('/')
+	}
+	pid_by_name := c.container_pids(names)
+	mut refs := []PidRef{cap: containers.len}
+	for name in names {
+		mut pid := pid_by_name[name] or { 0 }
+		if pid <= 0 {
+			pid = c.container_pid(name) or { continue }
+		}
 		if pid <= 0 {
 			continue
 		}

@@ -226,52 +226,60 @@ fn (s TestStore) traefik_entrypoints() ![]db.TraefikEntrypoint {
 	return entrypoints
 }
 
-fn (s TestStore) network_totals(scope string, since i64) !(u64, u64) {
-	mut rx := u64(0)
-	mut tx := u64(0)
-	for sample in s.network_data {
-		if sample.scope == scope && sample.ts >= since {
-			rx += sample.rx_delta
-			tx += sample.tx_delta
-		}
-	}
-	return rx, tx
-}
-
-fn (s TestStore) network_series(scope string, since i64, bucket_seconds i64) ![]db.NetworkPoint {
-	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
-	mut by_bucket := map[i64]db.NetworkPoint{}
-	for sample in s.network_data {
-		if sample.scope != scope || sample.ts < since {
-			continue
-		}
-		key := (sample.ts / bucket) * bucket
-		point := by_bucket[key] or {
-			db.NetworkPoint{
-				ts: key
+fn (s TestStore) network_totals_for_scopes(scopes []string, since i64) ![]db.NetworkTotals {
+	mut totals := []db.NetworkTotals{cap: scopes.len}
+	for scope in scopes {
+		mut rx := u64(0)
+		mut tx := u64(0)
+		for sample in s.network_data {
+			if sample.scope == scope && sample.ts >= since {
+				rx += sample.rx_delta
+				tx += sample.tx_delta
 			}
 		}
-		by_bucket[key] = db.NetworkPoint{
-			ts: key
-			rx: point.rx + sample.rx_delta
-			tx: point.tx + sample.tx_delta
-		}
+		totals << db.NetworkTotals{ scope: scope, down: rx, up: tx }
 	}
-	mut keys := by_bucket.keys()
-	keys.sort()
-	mut points := []db.NetworkPoint{cap: keys.len}
-	for key in keys {
-		points << by_bucket[key]
+	return totals
+}
+
+fn (s TestStore) network_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]db.NetworkSeriesPoint {
+	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
+	mut points := []db.NetworkSeriesPoint{}
+	for scope in scopes {
+		mut by_bucket := map[i64]db.NetworkPoint{}
+		for sample in s.network_data {
+			if sample.scope != scope || sample.ts < since {
+				continue
+			}
+			key := (sample.ts / bucket) * bucket
+			point := by_bucket[key] or { db.NetworkPoint{ ts: key } }
+			by_bucket[key] = db.NetworkPoint{
+				ts: key
+				rx: point.rx + sample.rx_delta
+				tx: point.tx + sample.tx_delta
+			}
+		}
+		mut keys := by_bucket.keys()
+		keys.sort()
+		for key in keys {
+			point := by_bucket[key]
+			points << db.NetworkSeriesPoint{ scope: scope, ts: point.ts, rx: point.rx, tx: point.tx }
+		}
 	}
 	return points
 }
 
-fn (s TestStore) network_latest(scope string, limit int) ![]db.NetworkSample {
+fn (s TestStore) network_recent_for_scopes(scopes []string, since i64) ![]db.NetworkSample {
 	mut result := []db.NetworkSample{}
-	for i := s.network_data.len - 1; i >= 0 && result.len < limit; i-- {
-		if s.network_data[i].scope == scope {
-			result << s.network_data[i]
+	for scope in scopes {
+		mut scoped := []db.NetworkSample{}
+		for sample in s.network_data {
+			if sample.scope == scope && sample.ts >= since {
+				scoped << sample
+			}
 		}
+		scoped.sort(a.ts > b.ts)
+		result << scoped
 	}
 	return result
 }

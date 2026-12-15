@@ -345,6 +345,14 @@ fn test_write_compose_files_writes_app_env() {
 	assert !os.exists(env_path)
 }
 
+fn test_parse_pid_lines() {
+	pids := parse_pid_lines('/cairn-app1-web-1|1234\ncairn-traefik|5678\n\nbadline\nnope|abc\nghost|0\n')
+	assert pids.len == 2
+	assert pids['cairn-app1-web-1'] == 1234
+	assert pids['cairn-traefik'] == 5678
+	assert parse_pid_lines('').len == 0
+}
+
 fn test_parse_container_stats() {
 	stats := parse_container_stats('abc123|cairn-app1-web-1|12.5%|128MiB / 1GiB|12.5%\n\ndef456|portainer|0.10%|64MiB / 2GiB|3.13%\n')
 	assert stats.len == 2

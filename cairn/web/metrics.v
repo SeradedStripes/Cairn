@@ -45,12 +45,9 @@ fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f6
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
 	mut svc_by_uid := map[string]db.Service{}
 	mut services_by_app := map[string][]db.Service{}
-	for app in apps {
-		services := s.store.services(app.uid) or { []db.Service{} }
-		services_by_app[app.uid] = services
-		for service in services {
-			svc_by_uid[service.uid] = service
-		}
+	for service in s.store.all_services() or { []db.Service{} } {
+		services_by_app[service.app_uid] << service
+		svc_by_uid[service.uid] = service
 	}
 	mut host := metrics.collect_host_totals()
 	mut stats := []containerd.ContainerStats{}
@@ -98,20 +95,54 @@ fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f6
 fn (s Server) network_data(range_key string) []metrics.NetworkScopeData {
 	since, bucket := s.network_range_bounds(range_key)
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
-	mut scopes := []metrics.NetworkScopeData{cap: apps.len + 2}
-	scopes << s.network_scope('system', 'System', since, bucket)
+	ctr_scopes := s.store.network_scopes_with_prefix('ctr:') or { []string{} }
+	mut services_by_app := map[string][]db.Service{}
+	for service in s.store.all_services() or { []db.Service{} } {
+		services_by_app[service.app_uid] << service
+	}
+	mut scope_ids := ['system', 'cairn', 'unmanaged']
 	for app in apps {
-		mut scope := s.network_scope(app.uid, app.name, since, bucket)
-		for service in s.store.services(app.uid) or { []db.Service{} } {
-			scope.services << s.network_service('svc:${service.uid}', service.name, since, bucket)
+		scope_ids << app.uid
+		for service in services_by_app[app.uid] or { []db.Service{} } {
+			scope_ids << 'svc:${service.uid}'
+		}
+	}
+	scope_ids << ctr_scopes
+	mut totals_by_scope := map[string]db.NetworkTotals{}
+	for total in s.store.network_totals_for_scopes(scope_ids, since) or { []db.NetworkTotals{} } {
+		totals_by_scope[total.scope] = total
+	}
+	mut points_by_scope := map[string][]db.NetworkPoint{}
+	for point in s.store.network_series_for_scopes(scope_ids, since, bucket) or { []db.NetworkSeriesPoint{} } {
+		points_by_scope[point.scope] << db.NetworkPoint{ ts: point.ts, rx: point.rx, tx: point.tx }
+	}
+	mut recent_by_scope := map[string][]db.NetworkSample{}
+	recent_since := time.now().unix() - 900
+	for sample in s.store.network_recent_for_scopes(scope_ids, recent_since) or { []db.NetworkSample{} } {
+		if recent_by_scope[sample.scope].len < 2 {
+			recent_by_scope[sample.scope] << sample
+		}
+	}
+	mut scopes := []metrics.NetworkScopeData{cap: apps.len + 2}
+	scopes << s.network_scope_from('system', 'System', totals_by_scope, points_by_scope,
+		recent_by_scope)
+	for app in apps {
+		mut scope := s.network_scope_from(app.uid, app.name, totals_by_scope, points_by_scope,
+			recent_by_scope)
+		for service in services_by_app[app.uid] or { []db.Service{} } {
+			scope.services << s.network_service_from('svc:${service.uid}', service.name,
+				totals_by_scope, points_by_scope, recent_by_scope)
 		}
 		scopes << scope
 	}
-	mut cairn_scope := s.network_scope('cairn', 'Cairn', since, bucket)
-	mut unmanaged := s.network_scope('unmanaged', 'Unmanaged', since, bucket)
-	for ctr_scope in s.store.network_scopes_with_prefix('ctr:') or { []string{} } {
+	mut cairn_scope := s.network_scope_from('cairn', 'Cairn', totals_by_scope, points_by_scope,
+		recent_by_scope)
+	mut unmanaged := s.network_scope_from('unmanaged', 'Unmanaged', totals_by_scope,
+		points_by_scope, recent_by_scope)
+	for ctr_scope in ctr_scopes {
 		ctr_name := ctr_scope[4..]
-		service_data := s.network_service(ctr_scope, ctr_name, since, bucket)
+		service_data := s.network_service_from(ctr_scope, ctr_name, totals_by_scope, points_by_scope,
+			recent_by_scope)
 		if ctr_name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
 			cairn_scope.services << service_data
 		} else {
@@ -123,8 +154,8 @@ fn (s Server) network_data(range_key string) []metrics.NetworkScopeData {
 	return scopes
 }
 
-fn (s Server) network_scope(scope string, label string, since i64, bucket i64) metrics.NetworkScopeData {
-	data := s.network_service(scope, label, since, bucket)
+fn (s Server) network_scope_from(scope string, label string, totals map[string]db.NetworkTotals, points map[string][]db.NetworkPoint, recent map[string][]db.NetworkSample) metrics.NetworkScopeData {
+	data := s.network_service_from(scope, label, totals, points, recent)
 	return metrics.NetworkScopeData{
 		label:      data.label
 		down_rate:  data.down_rate
@@ -135,21 +166,29 @@ fn (s Server) network_scope(scope string, label string, since i64, bucket i64) m
 	}
 }
 
-fn (s Server) network_service(scope string, label string, since i64, bucket i64) metrics.NetworkServiceData {
-	total_down, total_up := s.store.network_totals(scope, since) or { u64(0), u64(0) }
-	down_rate, up_rate := s.network_live_rates(scope)
+fn (s Server) network_service_from(scope string, label string, totals map[string]db.NetworkTotals, points map[string][]db.NetworkPoint, recent map[string][]db.NetworkSample) metrics.NetworkServiceData {
+	total := totals[scope] or { db.NetworkTotals{} }
+	down_rate, up_rate := metrics.live_rates(recent[scope] or { []db.NetworkSample{} })
 	return metrics.NetworkServiceData{
 		label:      label
 		down_rate:  down_rate
 		up_rate:    up_rate
-		total_down: total_down
-		total_up:   total_up
-		points:     s.store.network_series(scope, since, bucket) or { []db.NetworkPoint{} }
+		total_down: total.down
+		total_up:   total.up
+		points:     points[scope] or { []db.NetworkPoint{} }
 	}
 }
 
 fn (s Server) network_live_rates(scope string) (f64, f64) {
-	return metrics.live_rates(s.store.network_latest(scope, 2) or { []db.NetworkSample{} })
+	recent_since := time.now().unix() - 900
+	samples := s.store.network_recent_for_scopes([scope], recent_since) or { []db.NetworkSample{} }
+	mut latest := []db.NetworkSample{}
+	for sample in samples {
+		if sample.scope == scope && latest.len < 2 {
+			latest << sample
+		}
+	}
+	return metrics.live_rates(latest)
 }
 
 fn network_range_key(req http.Request) string {

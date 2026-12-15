@@ -18,6 +18,23 @@ pub:
 	tx u64
 }
 
+// NetworkTotals is one scope's summed transfers in a range.
+pub struct NetworkTotals {
+pub:
+	scope string
+	down  u64
+	up    u64
+}
+
+// NetworkSeriesPoint is one bucketed point belonging to a scope.
+pub struct NetworkSeriesPoint {
+pub:
+	scope string
+	ts    i64
+	rx    u64
+	tx    u64
+}
+
 // attribute_container maps a container name to its owning app UID.
 // Rolling candidates are cairn-<service-uid>-<deployment-uid>.
 // Compose containers are cairn-<app-uid>-<service>-<index>.
@@ -104,49 +121,77 @@ pub fn (mut c Client) record_network_samples(samples []NetworkSample) ! {
 	c.execute_batch(batch, true)!
 }
 
-pub fn (c Client) network_totals(scope string, since i64) !(u64, u64) {
-	rows := c.query('SELECT COALESCE(SUM(rx_delta), 0), COALESCE(SUM(tx_delta), 0) FROM network_samples WHERE scope = ? AND ts >= ?',
-		[
-			Param(scope),
-			Param(since),
-		])!
-	if rows.values.len == 0 || rows.values[0].len < 2 {
-		return u64(0), u64(0)
+// network_totals_for_scopes sums transfers per scope in one grouped query.
+pub fn (c Client) network_totals_for_scopes(scopes []string, since i64) ![]NetworkTotals {
+	if scopes.len == 0 {
+		return []NetworkTotals{}
 	}
-	return u64(rows.values[0][0].int()), u64(rows.values[0][1].int())
-}
-
-pub fn (c Client) network_series(scope string, since i64, bucket_seconds i64) ![]NetworkPoint {
-	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
-	rows := c.query('SELECT (ts / ?) * ?, COALESCE(SUM(rx_delta), 0), COALESCE(SUM(tx_delta), 0) FROM network_samples WHERE scope = ? AND ts >= ? GROUP BY (ts / ?) ORDER BY 1',
-		[
-			Param(bucket),
-			Param(bucket),
-			Param(scope),
-			Param(since),
-			Param(bucket),
-		])!
-	mut points := []NetworkPoint{cap: rows.values.len}
+	marks, mut params := scope_filter(scopes)
+	params << Param(since)
+	rows := c.query('SELECT scope, COALESCE(SUM(rx_delta), 0), COALESCE(SUM(tx_delta), 0) FROM network_samples WHERE scope IN (${marks}) AND ts >= ? GROUP BY scope',
+		params)!
+	mut totals := []NetworkTotals{cap: rows.values.len}
 	for row in rows.values {
 		if row.len != 3 {
 			continue
 		}
-		points << NetworkPoint{
-			ts: row[0].int()
-			rx: u64(row[1].int())
-			tx: u64(row[2].int())
+		totals << NetworkTotals{
+			scope: text(row[0])
+			down:  u64(row[1].int())
+			up:    u64(row[2].int())
+		}
+	}
+	return totals
+}
+
+// network_series_for_scopes returns bucketed points for many scopes in one grouped query.
+pub fn (c Client) network_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]NetworkSeriesPoint {
+	if scopes.len == 0 {
+		return []NetworkSeriesPoint{}
+	}
+	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
+	marks, scope_params := scope_filter(scopes)
+	mut params := [Param(bucket), Param(bucket)]
+	params << scope_params
+	params << Param(since)
+	params << Param(bucket)
+	rows := c.query('SELECT scope, (ts / ?) * ?, COALESCE(SUM(rx_delta), 0), COALESCE(SUM(tx_delta), 0) FROM network_samples WHERE scope IN (${marks}) AND ts >= ? GROUP BY scope, (ts / ?) ORDER BY scope, 2',
+		params)!
+	mut points := []NetworkSeriesPoint{cap: rows.values.len}
+	for row in rows.values {
+		if row.len != 4 {
+			continue
+		}
+		points << NetworkSeriesPoint{
+			scope: text(row[0])
+			ts:    row[1].int()
+			rx:    u64(row[2].int())
+			tx:    u64(row[3].int())
 		}
 	}
 	return points
 }
 
-pub fn (c Client) network_latest(scope string, limit int) ![]NetworkSample {
-	rows := c.query('SELECT scope, ts, rx_delta, tx_delta, resolution FROM network_samples WHERE scope = ? ORDER BY ts DESC LIMIT ?',
-		[
-			Param(scope),
-			Param(limit),
-		])!
+// network_recent_for_scopes returns recent samples for many scopes, newest first per scope.
+pub fn (c Client) network_recent_for_scopes(scopes []string, since i64) ![]NetworkSample {
+	if scopes.len == 0 {
+		return []NetworkSample{}
+	}
+	marks, mut params := scope_filter(scopes)
+	params << Param(since)
+	rows := c.query('SELECT scope, ts, rx_delta, tx_delta, resolution FROM network_samples WHERE scope IN (${marks}) AND ts >= ? ORDER BY scope, ts DESC',
+		params)!
 	return network_samples_from_rows(rows.values)!
+}
+
+fn scope_filter(scopes []string) (string, []Param) {
+	mut marks := []string{cap: scopes.len}
+	mut params := []Param{cap: scopes.len}
+	for scope in scopes {
+		marks << '?'
+		params << Param(scope)
+	}
+	return marks.join(', '), params
 }
 
 pub fn (c Client) network_first_ts(scope string) !i64 {

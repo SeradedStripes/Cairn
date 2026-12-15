@@ -12,9 +12,9 @@ pub interface Store {
 	deployments(app_uid string) ![]db.Deployment
 	recent_deployments(limit int) ![]db.DeploymentSummary
 	get_setting(key string) !string
-	network_totals(scope string, since i64) !(u64, u64)
-	network_series(scope string, since i64, bucket_seconds i64) ![]db.NetworkPoint
-	network_latest(scope string, limit int) ![]db.NetworkSample
+	network_totals_for_scopes(scopes []string, since i64) ![]db.NetworkTotals
+	network_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]db.NetworkSeriesPoint
+	network_recent_for_scopes(scopes []string, since i64) ![]db.NetworkSample
 	network_first_ts(scope string) !i64
 	network_scopes_with_prefix(prefix string) ![]string
 	traefik_entrypoints() ![]db.TraefikEntrypoint
