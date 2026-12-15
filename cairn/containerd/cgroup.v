@@ -13,41 +13,68 @@ pub:
 }
 
 // CgroupUsage is host-root cgroup usage plus every readable container.
-// Available is false when the host cgroup root cannot be read.
+// Available means at least the container readings are usable.
+// MemAvailable and CpuAvailable report the host-root signals separately.
 pub struct CgroupUsage {
 pub:
 	cpu_percent     f64
 	mem_working_set u64
 	containers      []ContainerUsage
 	available       bool
+	mem_available   bool
+	cpu_available   bool
 }
 
 struct PidRef {
-	name string
-	pid  int
+	name        string
+	cgroup_path string
 }
 
 // cgroup_usage samples the host cgroup root and each running container.
 // Cairn runs with pid host access, so /proc/1/root exposes the host tree.
 pub fn (c Client) cgroup_usage() !CgroupUsage {
+	started := time.now().unix_nano()
 	containers := c.containers()!
-	mut names := []string{cap: containers.len}
-	for container in containers {
-		names << container.name.trim_left('/')
-	}
-	pid_by_name := c.container_pids(names)
+	ps_ms := ms_since(started)
+	path_by_name := scan_container_cgroup_paths(containers)
+	scan_ms := ms_since(started) - ps_ms
 	mut refs := []PidRef{cap: containers.len}
-	for name in names {
-		mut pid := pid_by_name[name] or { 0 }
-		if pid <= 0 {
-			pid = c.container_pid(name) or { continue }
+	mut missing := []string{cap: containers.len}
+	for container in containers {
+		name := container.name.trim_left('/')
+		path := path_by_name[name] or { '' }
+		if path != '' {
+			refs << PidRef{ name: name, cgroup_path: path }
+		} else {
+			missing << name
 		}
-		if pid <= 0 {
-			continue
-		}
-		refs << PidRef{ name: name, pid: pid }
 	}
-	return sample_cgroup_usage(host_cgroup_root(), refs)
+	mut inspect_ms := i64(0)
+	if missing.len > 0 {
+		inspect_started := time.now().unix_nano()
+		pid_by_name := c.container_pids(missing)
+		for name in missing {
+			mut pid := pid_by_name[name] or { 0 }
+			if pid <= 0 {
+				pid = c.container_pid(name) or { continue }
+			}
+			if pid <= 0 {
+				continue
+			}
+			path, ok := cgroup_path_for_pid(pid)
+			if ok {
+				refs << PidRef{ name: name, cgroup_path: path }
+			}
+		}
+		inspect_ms = ms_since(inspect_started)
+	}
+	usage := sample_cgroup_usage(host_cgroup_root(), refs)
+	sample_ms := ms_since(started) - ps_ms - scan_ms - inspect_ms
+	total_ms := ms_since(started)
+	if total_ms > 400 {
+		eprintln('cairn containerd: cgroup_usage slow total=${total_ms}ms ps=${ps_ms}ms scan=${scan_ms}ms inspect=${inspect_ms}ms sample=${sample_ms}ms containers=${containers.len} located=${refs.len} available=${usage.available}')
+	}
+	return usage
 }
 
 fn host_cgroup_root() string {
@@ -58,21 +85,70 @@ fn host_cgroup_root() string {
 	return '/proc/1/root/sys/fs/cgroup'
 }
 
+// scan_container_cgroup_paths maps container names to cgroup paths via /proc.
+// Container cgroup paths embed the container ID, so no inspect calls are needed.
+fn scan_container_cgroup_paths(containers []Container) map[string]string {
+	mut found := map[string]string{}
+	if containers.len == 0 {
+		return found
+	}
+	entries := os.ls('/proc') or { return found }
+	for entry in entries {
+		if found.len == containers.len {
+			break
+		}
+		pid := entry.int()
+		if pid <= 0 || entry != pid.str() {
+			continue
+		}
+		content := os.read_file('/proc/${entry}/cgroup') or { continue }
+		path := parse_cgroup_path(content)
+		if path == '' {
+			continue
+		}
+		for container in containers {
+			name := container.name.trim_left('/')
+			if name in found {
+				continue
+			}
+			if cgroup_path_matches(path, container.id) {
+				found[name] = path
+			}
+		}
+	}
+	return found
+}
+
+// cgroup_path_matches reports whether a path segment embeds the container ID.
+fn cgroup_path_matches(path string, container_id string) bool {
+	if container_id == '' {
+		return false
+	}
+	for segment in path.split('/') {
+		if segment.contains(container_id) {
+			return true
+		}
+	}
+	return false
+}
+
+fn cgroup_path_for_pid(pid int) (string, bool) {
+	content := os.read_file('/proc/${pid}/cgroup') or { return '', false }
+	path := parse_cgroup_path(content)
+	if path == '' {
+		return '', false
+	}
+	return path, true
+}
+
 // sample_cgroup_usage reads working-set memory and CPU deltas under root.
 fn sample_cgroup_usage(root string, refs []PidRef) CgroupUsage {
-	_, root_ok := read_working_set(root)
-	if !root_ok {
-		return CgroupUsage{}
-	}
 	mut first_by_name := map[string]u64{}
 	mut first_ok_by_name := map[string]bool{}
 	for container_ref in refs {
-		dir, ok := container_cgroup_dir(root, container_ref.pid)
-		if ok {
-			usage, read_ok := read_cpu_usage_usec(dir)
-			first_by_name[container_ref.name] = usage
-			first_ok_by_name[container_ref.name] = read_ok
-		}
+		usage, read_ok := read_cpu_usage_usec(root + container_ref.cgroup_path)
+		first_by_name[container_ref.name] = usage
+		first_ok_by_name[container_ref.name] = read_ok
 	}
 	root_first, root_first_ok := read_cpu_usage_usec(root)
 	started := time.now().unix_nano()
@@ -81,10 +157,7 @@ fn sample_cgroup_usage(root string, refs []PidRef) CgroupUsage {
 	root_second, root_second_ok := read_cpu_usage_usec(root)
 	mut containers := []ContainerUsage{cap: refs.len}
 	for container_ref in refs {
-		dir, dir_ok := container_cgroup_dir(root, container_ref.pid)
-		if !dir_ok {
-			continue
-		}
+		dir := root + container_ref.cgroup_path
 		mem, mem_ok := read_working_set(dir)
 		if !mem_ok {
 			continue
@@ -100,29 +173,21 @@ fn sample_cgroup_usage(root string, refs []PidRef) CgroupUsage {
 			mem_working_set: mem
 		}
 	}
-	if refs.len > 0 && containers.len == 0 {
-		return CgroupUsage{}
-	}
+	root_mem, root_mem_ok := read_working_set(root)
 	mut host_cpu := 0.0
-	if root_first_ok && root_second_ok {
+	cpu_available := root_first_ok && root_second_ok
+	if cpu_available {
 		host_cpu = cpu_percent_between(root_first, root_second, elapsed_us)
 	}
-	root_mem, _ := read_working_set(root)
+	available := containers.len > 0 || (refs.len == 0 && root_mem_ok)
 	return CgroupUsage{
 		cpu_percent:     host_cpu
 		mem_working_set: root_mem
 		containers:      containers
-		available:       true
+		available:       available
+		mem_available:   root_mem_ok
+		cpu_available:   cpu_available
 	}
-}
-
-fn container_cgroup_dir(root string, pid int) (string, bool) {
-	content := os.read_file('/proc/${pid}/cgroup') or { return '', false }
-	path := parse_cgroup_path(content)
-	if path == '' {
-		return '', false
-	}
-	return root + path, true
 }
 
 // read_working_set returns memory.current minus inactive_file.
@@ -133,7 +198,7 @@ fn read_working_set(dir string) (u64, bool) {
 	if current_text != current.str() {
 		return u64(0), false
 	}
-	stat_content := os.read_file(dir + '/memory.stat') or { return u64(working_set(current, 0)), true }
+	stat_content := os.read_file(dir + '/memory.stat') or { return working_set(current, 0), true }
 	inactive := parse_stat_value(stat_content, 'inactive_file')
 	return working_set(current, inactive), true
 }
@@ -189,4 +254,8 @@ fn cpu_percent_between(first u64, second u64, elapsed_us f64) f64 {
 		return 0.0
 	}
 	return f64(second - first) / elapsed_us * 100.0
+}
+
+fn ms_since(started_nano i64) i64 {
+	return (time.now().unix_nano() - started_nano) / 1000000
 }

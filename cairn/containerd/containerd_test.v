@@ -393,6 +393,13 @@ fn test_working_set_and_cpu_percent_between() {
 	assert cpu_percent_between(0, 500000, 0.0) == 0.0
 }
 
+fn test_cgroup_path_matches_container_id() {
+	assert cgroup_path_matches('/system.slice/containerd-abc123def4567890.scope', 'abc123')
+	assert cgroup_path_matches('/system.slice/containerd.service/abc123def4567890', 'abc123def4567890')
+	assert !cgroup_path_matches('/user.slice/user-1000.slice', 'abc123')
+	assert !cgroup_path_matches('/system.slice/abc', '')
+}
+
 fn test_sample_cgroup_usage_reads_fake_root() {
 	pid := os.getpid()
 	path := parse_cgroup_path(os.read_file('/proc/${pid}/cgroup')!)
@@ -409,10 +416,10 @@ fn test_sample_cgroup_usage_reads_fake_root() {
 	os.write_file(container_dir + '/memory.stat', 'inactive_file 10485760\n')!
 	os.write_file(container_dir + '/cpu.stat', 'usage_usec 500000\n')!
 	sample := sample_cgroup_usage(root, [PidRef{
-		name: 'demo-web'
-		pid:  pid
+		name:        'demo-web'
+		cgroup_path: path
 	}])
-	assert sample.available
+	assert sample.available && sample.mem_available && sample.cpu_available
 	assert sample.mem_working_set == 805306368
 	assert sample.cpu_percent == 0.0
 	assert sample.containers.len == 1
@@ -423,10 +430,10 @@ fn test_sample_cgroup_usage_reads_fake_root() {
 	os.mkdir_all(empty_root)!
 	defer { os.rmdir_all(empty_root) or {} }
 	missing := sample_cgroup_usage(empty_root, [PidRef{
-		name: 'demo-web'
-		pid:  pid
+		name:        'demo-web'
+		cgroup_path: path
 	}])
-	assert !missing.available
+	assert !missing.available && !missing.mem_available && !missing.cpu_available
 }
 
 fn test_is_cni_race_error_matches_firewall_chain_collision() {

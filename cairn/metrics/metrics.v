@@ -57,6 +57,11 @@ pub fn collect_host_totals() HostMetrics {
 	}
 }
 
+// sample_host_cpu_percent samples busy CPU in core-normalized percent.
+pub fn sample_host_cpu_percent(cores int) f64 {
+	return host_cpu_percent(cores)
+}
+
 // collect_host_metrics samples host CPU and memory totals.
 pub fn collect_host_metrics() HostMetrics {
 	totals := collect_host_totals()

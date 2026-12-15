@@ -42,6 +42,7 @@ fn (s Server) metrics_network_live(req http.Request) http.Response {
 }
 
 fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f64, f64) {
+	started := time.now().unix_nano()
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
 	mut svc_by_uid := map[string]db.Service{}
 	mut services_by_app := map[string][]db.Service{}
@@ -54,23 +55,40 @@ fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f6
 	mut name_by_id := map[string]string{}
 	mut cgroup_containers := []containerd.ContainerUsage{}
 	mut has_cgroup := false
+	mut cgroup_ms := i64(0)
+	mut stats_ms := i64(0)
+	mut host_cpu_ms := i64(0)
 	if s.cgroup_enabled {
+		cgroup_started := time.now().unix_nano()
 		sample := s.cgroup_fn() or { containerd.CgroupUsage{} }
+		cgroup_ms = (time.now().unix_nano() - cgroup_started) / 1000000
 		if sample.available {
 			has_cgroup = true
 			cgroup_containers = sample.containers
 			host = metrics.HostMetrics{
-				cpu_percent: sample.cpu_percent
+				cpu_percent: if sample.cpu_available {
+					sample.cpu_percent
+				} else {
+					metrics.sample_host_cpu_percent(host.cores)
+				}
 				cores:       host.cores
-				mem_used:    sample.mem_working_set
+				mem_used:    if sample.mem_available {
+					sample.mem_working_set
+				} else {
+					host.mem_used
+				}
 				mem_total:   host.mem_total
 			}
 		}
 	}
 	if !has_cgroup {
+		host_started := time.now().unix_nano()
 		host = metrics.collect_host_metrics()
+		host_cpu_ms = (time.now().unix_nano() - host_started) / 1000000
 		if s.stats_enabled {
+			stats_started := time.now().unix_nano()
 			stats = s.stats_fn() or { []containerd.ContainerStats{} }
+			stats_ms = (time.now().unix_nano() - stats_started) / 1000000
 		}
 		if s.containers_enabled {
 			for container in s.containers_fn() or { []containerd.Container{} } {
@@ -89,6 +107,10 @@ fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f6
 	}, host)
 	count := if has_cgroup { cgroup_containers.len } else { stats.len }
 	down_rate, up_rate := s.network_live_rates('system')
+	total_ms := (time.now().unix_nano() - started) / 1000000
+	if total_ms > 800 {
+		eprintln('cairn web: metrics_data slow total=${total_ms}ms cgroup=${cgroup_ms}ms stats=${stats_ms}ms host_cpu=${host_cpu_ms}ms has_cgroup=${has_cgroup}')
+	}
 	return host, rows, count, down_rate, up_rate
 }
 

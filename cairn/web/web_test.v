@@ -1498,6 +1498,8 @@ fn test_metrics_resources_prefers_cgroup_usage() {
 			cpu_percent:     100.0
 			mem_working_set: 1073741824
 			available:       true
+			mem_available:   true
+			cpu_available:   true
 			containers:      [
 				containerd.ContainerUsage{
 					name:            'cairn-app1-web-1'
@@ -1516,6 +1518,38 @@ fn test_metrics_resources_prefers_cgroup_usage() {
 	assert page.status_code == 200
 	assert page.body.contains('<td>75.0%</td>')
 	assert page.body.contains('<td>774.0 MiB</td>')
+	assert page.body.contains('<td>20.0%</td>')
+	assert page.body.contains('<td>200.0 MiB</td>')
+	assert !page.body.contains('<td>99.0%</td>')
+}
+
+fn test_metrics_resources_partial_cgroup_uses_container_values() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+	server.set_container_stats_fn(fn () ![]containerd.ContainerStats {
+		return [
+			containerd.ContainerStats{
+				id:          'abc123'
+				name:        'cairn-app1-web-1'
+				cpu_percent: '99.0%'
+				mem_usage:   '900MiB / 1GiB'
+			},
+		]
+	})
+	server.set_cgroup_usage_fn(fn () !containerd.CgroupUsage {
+		return containerd.CgroupUsage{
+			available:  true
+			containers: [
+				containerd.ContainerUsage{
+					name:            'cairn-app1-web-1'
+					cpu_percent:     20.0
+					mem_working_set: 209715200
+				},
+			]
+		}
+	})
+	page := server.handle(get_request('/metrics/resources'))
+	assert page.status_code == 200
 	assert page.body.contains('<td>20.0%</td>')
 	assert page.body.contains('<td>200.0 MiB</td>')
 	assert !page.body.contains('<td>99.0%</td>')
