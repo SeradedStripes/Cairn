@@ -345,6 +345,44 @@ fn test_write_compose_files_writes_app_env() {
 	assert !os.exists(env_path)
 }
 
+fn test_parse_container_inspect_disk_fields() {
+	output := '[{"Name":"/cairn-app1-web-1","Id":"abc123def456","Image":"sha256:img1","Config":{"Image":"nginx:alpine"},"GraphDriver":{"Data":{"UpperDir":"/var/lib/containerd/snapshots/9","MergedDir":"/var/lib/containerd/snapshots/9/fs"}},"Mounts":[{"Source":"/host/data","Destination":"/data","Type":"bind"},{"Source":"/var/lib/vol","Destination":"/vol","Type":"volume"}]},{"Name":"/cairn-traefik","Id":"def456","Config":{"Image":"traefik:latest"}}]'
+	inspects := parse_container_inspect(output)
+	assert inspects.len == 2
+	assert inspects[0].name == 'cairn-app1-web-1'
+	assert inspects[0].image == 'nginx:alpine'
+	assert inspects[0].upper_dir == '/var/lib/containerd/snapshots/9'
+	assert inspects[0].merged_dir == '/var/lib/containerd/snapshots/9/fs'
+	assert inspects[0].mounts.len == 2
+	assert inspects[0].mounts[0].destination == '/data' && inspects[0].mounts[0].typ == 'bind'
+	assert inspects[1].name == 'cairn-traefik' && inspects[1].upper_dir == ''
+	assert parse_container_inspect('not json').len == 0
+}
+
+fn test_parse_image_sizes_and_du() {
+	images := parse_image_sizes('abc123|docker.io/library/nginx|alpine|25.6 MB\ndef456|ghcr.io/x/y|latest|1.5 GiB\nbad line\n')
+	assert images.len == 2
+	assert images[0].name == 'docker.io/library/nginx:alpine'
+	assert images[0].size_bytes == 25600000
+	assert images[1].size_bytes == u64(1.5 * 1073741824)
+	size, ok := parse_du_kb('1024\t/var/lib/containerd/snapshots/9/fs\n')
+	assert size == 1048576 && ok
+	_, bad_ok := parse_du_kb('garbage\n')
+	assert !bad_ok
+	assert parse_size_human('512 B') == 512
+	assert parse_size_human('2 KB') == 2000
+}
+
+fn test_du_bytes_measures_directory() {
+	dir := os.join_path(os.vtmp_dir(), 'cairn-du-test-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	defer { os.rmdir_all(dir) or {} }
+	os.mkdir_all(dir)!
+	os.write_file(dir + '/data', 'a'.repeat(100000))!
+	size, ok := du_bytes(dir)
+	assert ok && size >= 100000
+}
+
 fn test_parse_pid_lines() {
 	pids := parse_pid_lines('/cairn-app1-web-1|1234\ncairn-traefik|5678\n\nbadline\nnope|abc\nghost|0\n')
 	assert pids.len == 2

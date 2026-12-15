@@ -21,6 +21,8 @@ pub enum Script {
 	nerdctl_stats
 	nerdctl_pid
 	nerdctl_pids
+	nerdctl_inspect_all
+	nerdctl_images
 	nerdctl_service_containers
 	nerdctl_network_inspect
 	nerdctl_network_create
@@ -66,6 +68,8 @@ fn source(script Script) string {
 		.nerdctl_stats { $embed_file('scripts/nerdctl_stats.sh').to_string() }
 		.nerdctl_pid { $embed_file('scripts/nerdctl_pid.sh').to_string() }
 		.nerdctl_pids { $embed_file('scripts/nerdctl_pids.sh').to_string() }
+		.nerdctl_inspect_all { $embed_file('scripts/nerdctl_inspect_all.sh').to_string() }
+		.nerdctl_images { $embed_file('scripts/nerdctl_images.sh').to_string() }
 		.nerdctl_service_containers {
 			$embed_file('scripts/nerdctl_service_containers.sh').to_string()
 		}

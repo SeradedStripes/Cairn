@@ -22,6 +22,8 @@ const metrics_nav_template = $embed_file('html/metrics_nav.html').to_string()
 const metrics_resources_template = $embed_file('html/metrics_resources.html').to_string()
 const metrics_network_template = $embed_file('html/metrics_network.html').to_string()
 const metrics_network_fragment_template = $embed_file('html/metrics_network_fragment.html').to_string()
+const metrics_disk_template = $embed_file('html/metrics_disk.html').to_string()
+const app_storage_template = $embed_file('html/app_storage.html').to_string()
 const profile_template = $embed_file('html/profile.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
@@ -131,11 +133,13 @@ fn render_app_dashboard(app db.App, current string, content string) string {
 	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
 	environment_active := if current == 'environment' { 'aria-current="page"' } else { '' }
 	deployments_active := if current == 'deployments' { 'aria-current="page"' } else { '' }
+	storage_active := if current == 'storage' { 'aria-current="page"' } else { '' }
 	settings_active := if current == 'settings' { 'aria-current="page"' } else { '' }
 	nav := app_nav_template.replace('{{app_uid}}', app.uid).replace('{{app_name}}',
 		escape_html(app.name)).replace('{{overview_active}}',
 		overview_active).replace('{{environment_active}}', environment_active).replace('{{deployments_active}}',
-		deployments_active).replace('{{settings_active}}', settings_active)
+		deployments_active).replace('{{storage_active}}', storage_active).replace('{{settings_active}}',
+		settings_active)
 	return app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
 }
 
@@ -340,8 +344,10 @@ fn render_metrics_dashboard(current string, content string, username string, aut
 	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
 	resources_active := if current == 'resources' { 'aria-current="page"' } else { '' }
 	network_active := if current == 'network' { 'aria-current="page"' } else { '' }
+	disk_active := if current == 'disk' { 'aria-current="page"' } else { '' }
 	nav := metrics_nav_template.replace('{{overview_active}}', overview_active).replace('{{resources_active}}',
-		resources_active).replace('{{network_active}}', network_active)
+		resources_active).replace('{{network_active}}', network_active).replace('{{disk_active}}',
+		disk_active)
 	wrapped := app_dashboard_template.replace('{{app_nav}}', nav).replace('{{content}}', content)
 	return render_layout('Metrics', wrapped, render_navigation('metrics'), render_account(username,
 		auth_enabled))
@@ -374,6 +380,62 @@ fn render_metrics_cards(host metrics.HostMetrics, container_count int, network_d
 fn render_metrics_resources(rows []metrics.MetricsRow, username string, auth_enabled bool) string {
 	content := metrics_resources_template.replace('{{metrics_table}}', render_metrics_table(rows))
 	return render_metrics_dashboard('resources', content, username, auth_enabled)
+}
+
+fn render_metrics_disk(rows []metrics.DiskRow, totals metrics.DiskTotals, username string, auth_enabled bool) string {
+	content := metrics_disk_template.replace('{{disk_cards}}', render_disk_cards(totals)).replace('{{disk_table}}',
+		render_disk_table(rows))
+	return render_metrics_dashboard('disk', content, username, auth_enabled)
+}
+
+fn render_disk_cards(totals metrics.DiskTotals) string {
+	return '<div class="stat-grid">' +
+		'<article class="stat-card"><span class="stat-label">Container rootfs</span><strong class="stat-value">${metrics.format_bytes(totals.rootfs)}</strong><small class="stat-sub">includes image layers</small></article>' +
+		'<article class="stat-card"><span class="stat-label">Writable layers</span><strong class="stat-value">${metrics.format_bytes(totals.writable)}</strong></article>' +
+		'<article class="stat-card"><span class="stat-label">Mounts and volumes</span><strong class="stat-value">${metrics.format_bytes(totals.mounts)}</strong></article>' +
+		'<article class="stat-card"><span class="stat-label">Images</span><strong class="stat-value">${metrics.format_bytes(totals.images)}</strong><small class="stat-sub">unique local images</small></article>' +
+		'</div>'
+}
+
+fn render_disk_table(rows []metrics.DiskRow) string {
+	mut html := '<div class="table-wrap"><table class="metrics resources-table"><thead><tr><th></th><th>Resource</th><th>Rootfs</th><th>Writable</th><th>Mounts</th><th>Total</th></tr></thead><tbody>'
+	for row in rows {
+		mut toggle := ''
+		mut subrow := ''
+		if row.services.len > 0 {
+			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
+			mut items := ''
+			for service in row.services {
+				mut lines := ''
+				for line in service.containers {
+					lines += '${escape_html(line).replace('\n', '<br>')}<br>'
+				}
+				items += '<li><strong>${escape_html(service.name)}</strong> - ${metrics.format_bytes(service.total)}<ul class="resource-services">${lines}</ul></li>'
+			}
+			subrow = '<tr class="deployment-error-row resource-subrow"><td colspan="6"><ul class="resource-services">${items}</ul></td></tr>'
+		}
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${metrics.format_bytes(row.rootfs)}</td><td>${metrics.format_bytes(row.writable)}</td><td>${metrics.format_bytes(row.mounts)}</td><td>${metrics.format_bytes(row.total)}</td></tr>${subrow}'
+	}
+	html += '</tbody></table></div>'
+	return html
+}
+
+fn render_app_storage(app db.App, row metrics.DiskRow, username string, auth_enabled bool) string {
+	mut content := render(app_storage_template, {
+		'app_uid':  app.uid
+		'app_name': app.name
+	})
+	cards := '<div class="stat-grid">' +
+		'<article class="stat-card"><span class="stat-label">Container rootfs</span><strong class="stat-value">${metrics.format_bytes(row.rootfs)}</strong><small class="stat-sub">includes image layers</small></article>' +
+		'<article class="stat-card"><span class="stat-label">Writable layers</span><strong class="stat-value">${metrics.format_bytes(row.writable)}</strong></article>' +
+		'<article class="stat-card"><span class="stat-label">Mounts and volumes</span><strong class="stat-value">${metrics.format_bytes(row.mounts)}</strong></article>' +
+		'<article class="stat-card"><span class="stat-label">Total</span><strong class="stat-value">${metrics.format_bytes(row.total)}</strong><small class="stat-sub">rootfs plus mounts</small></article>' +
+		'</div>'
+	content = content.replace('{{storage_cards}}', cards).replace('{{storage_table}}',
+		render_disk_table([row]))
+	content = render_app_dashboard(app, 'storage', content)
+	return render_layout('Storage', content, render_navigation('apps'), render_account(username,
+		auth_enabled))
 }
 
 fn render_metrics_table(rows []metrics.MetricsRow) string {

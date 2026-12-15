@@ -41,4 +41,11 @@ if ! printf '%s' "$network_live" | grep -q 'Server network'; then
 	exit 1
 fi
 
+metrics_disk=$(curl -fsS --max-time 15 -b "$cookie_file" "${web_addr}/metrics/disk")
+if ! printf '%s' "$metrics_disk" | grep -q 'Disk Usage' \
+	|| ! printf '%s' "$metrics_disk" | grep -q 'ci-smoke'; then
+	echo 'cairn integration: disk usage page did not list the smoke app' >&2
+	exit 1
+fi
+
 echo 'cairn integration: metrics pages and live fragments rendered'

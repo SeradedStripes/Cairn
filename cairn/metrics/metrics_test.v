@@ -56,6 +56,46 @@ fn test_range_bounds() {
 	assert !is_short_range('30d')
 }
 
+fn test_aggregate_disk_attributes_containers() {
+	apps := [db.AppSummary{ uid: 'app1', name: 'Demo' }]
+	services_by_app := {
+		'app1': [db.Service{ uid: 'svc1', app_uid: 'app1', name: 'web' }]
+	}
+	svc_by_uid := {
+		'svc1': db.Service{ uid: 'svc1', app_uid: 'app1', name: 'web' }
+	}
+	containers := [
+		containerd.ContainerDiskUsage{
+			name:           'cairn-app1-web-1'
+			rootfs_bytes:   104857600
+			writable_bytes: 10485760
+			writable_known: true
+			mounts:         [
+				containerd.MountUsage{ source: '/host/data', destination: '/data', typ: 'bind', size_bytes: 52428800 },
+			]
+		},
+		containerd.ContainerDiskUsage{ name: 'cairn-traefik', rootfs_bytes: 20971520 },
+		containerd.ContainerDiskUsage{ name: 'other-tool', rootfs_bytes: 5242880, writable_bytes: 1048576, writable_known: true },
+	]
+	rows, totals := aggregate_disk(DiskInput{
+		apps:            apps
+		services_by_app: services_by_app
+		svc_by_uid:      svc_by_uid
+		containers:      containers
+		images:          [containerd.ImageUsage{ id: 'i1', name: 'nginx:alpine', size_bytes: 209715200 }]
+	})
+	assert rows[0].uid == 'app1' && rows[0].label == 'Demo'
+	assert rows[0].rootfs == 104857600 && rows[0].writable == 10485760
+	assert rows[0].mounts == 52428800 && rows[0].total == 157286400
+	assert rows[0].services[0].name == 'web'
+	assert rows[0].services[0].containers[0].contains('/data')
+	assert rows[1].label == 'Cairn' && rows[1].rootfs == 20971520
+	assert rows[2].label == 'Unmanaged' && rows[2].total == 5242880
+	assert totals.images == 209715200
+	assert totals.rootfs == 104857600 + 20971520 + 5242880
+	assert totals.mounts == 52428800
+}
+
 fn test_aggregate_resources_prefers_cgroup_usage() {
 	apps := [db.AppSummary{ uid: 'app1', name: 'Demo' }]
 	services_by_app := {

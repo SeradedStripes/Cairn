@@ -23,6 +23,10 @@ mut:
 	stats_enabled      bool
 	cgroup_fn          fn () !containerd.CgroupUsage = no_cgroup
 	cgroup_enabled     bool
+	disk_fn            fn () !containerd.DiskUsage = no_disk
+	disk_enabled       bool
+	disk_cache         containerd.DiskUsage
+	disk_cache_unix    i64
 	started_at         time.Time
 	start_cpu_ticks    u64
 }
@@ -54,10 +58,10 @@ pub fn run(addr string, auth_service auth.Auth, store Store, auth_enabled bool) 
 
 pub fn run_with_traefik_sync(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig) {
 	run_with_runtime(addr, auth_service, store, auth_enabled, update_manager, traefik_sync,
-		no_containers, false, no_stats, false, no_cgroup, false)
+		no_containers, false, no_stats, false, no_cgroup, false, no_disk, false)
 }
 
-pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool, stats_fn fn () ![]containerd.ContainerStats, stats_enabled bool, cgroup_fn fn () !containerd.CgroupUsage, cgroup_enabled bool) {
+pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_enabled bool, update_manager updater.ServerUpdateManager, traefik_sync updater.TraefikSyncConfig, containers_fn fn () ![]containerd.Container, containers_enabled bool, stats_fn fn () ![]containerd.ContainerStats, stats_enabled bool, cgroup_fn fn () !containerd.CgroupUsage, cgroup_enabled bool, disk_fn fn () !containerd.DiskUsage, disk_enabled bool) {
 	mut handler := new_with_traefik_sync(auth_service, store, auth_enabled, update_manager,
 		traefik_sync)
 	if containers_enabled {
@@ -68,6 +72,9 @@ pub fn run_with_runtime(addr string, auth_service auth.Auth, store Store, auth_e
 	}
 	if cgroup_enabled {
 		handler.set_cgroup_usage_fn(cgroup_fn)
+	}
+	if disk_enabled {
+		handler.set_disk_usage_fn(disk_fn)
 	}
 	mut server := http.Server{}
 	server.addr = addr
@@ -136,6 +143,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/metrics/network/live' {
 					return s.metrics_network_live(req)
 				}
+				'/metrics/disk' {
+					return s.metrics_disk_page(user)
+				}
 				'/server/live' {
 					return s.server_live()
 				}
@@ -172,6 +182,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 						}
 						if parts.len == 2 && parts[1] == 'deployments' {
 							return s.app_deployments_page(parts[0], user)
+						}
+						if parts.len == 2 && parts[1] == 'storage' {
+							return s.app_storage_page(parts[0], user)
 						}
 						return not_found()
 					}

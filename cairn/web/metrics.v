@@ -41,6 +41,56 @@ fn (s Server) metrics_network_live(req http.Request) http.Response {
 		metrics.is_short_range(range_key)))
 }
 
+fn (mut s Server) metrics_disk_page(user db.User) http.Response {
+	rows, totals := s.disk_data()
+	return html_response(.ok, render_metrics_disk(rows, totals, user.username, s.auth_enabled))
+}
+
+fn (mut s Server) app_storage_page(uid string, user db.User) http.Response {
+	app := s.store.app_by_uid(uid) or { return not_found() }
+	rows, _ := s.disk_data()
+	mut app_row := metrics.DiskRow{ uid: app.uid, label: app.name }
+	for row in rows {
+		if row.uid == app.uid {
+			app_row = row
+			break
+		}
+	}
+	return html_response(.ok, render_app_storage(app, app_row, user.username, s.auth_enabled))
+}
+
+// disk_data aggregates measured container and image disk usage.
+// Raw measurements are cached for a minute because du walks can be slow.
+fn (mut s Server) disk_data() ([]metrics.DiskRow, metrics.DiskTotals) {
+	apps := s.store.app_summaries() or { []db.AppSummary{} }
+	mut svc_by_uid := map[string]db.Service{}
+	mut services_by_app := map[string][]db.Service{}
+	for service in s.store.all_services() or { []db.Service{} } {
+		services_by_app[service.app_uid] << service
+		svc_by_uid[service.uid] = service
+	}
+	mut usage := containerd.DiskUsage{}
+	if s.disk_enabled {
+		now := time.now().unix()
+		if s.disk_cache_unix > 0 && now - s.disk_cache_unix < 60 {
+			usage = s.disk_cache
+		} else {
+			usage = s.disk_fn() or { containerd.DiskUsage{} }
+			if usage.available {
+				s.disk_cache = usage
+				s.disk_cache_unix = now
+			}
+		}
+	}
+	return metrics.aggregate_disk(metrics.DiskInput{
+		apps:            apps
+		services_by_app: services_by_app
+		svc_by_uid:      svc_by_uid
+		containers:      usage.containers
+		images:          usage.images
+	})
+}
+
 fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f64, f64) {
 	started := time.now().unix_nano()
 	apps := s.store.app_summaries() or { []db.AppSummary{} }

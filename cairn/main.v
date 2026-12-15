@@ -49,5 +49,7 @@ fn run() ! {
 			return nerdctl.container_stats()
 		}, true, fn [nerdctl] () !containerd.CgroupUsage {
 			return nerdctl.cgroup_usage()
+		}, true, fn [nerdctl] () !containerd.DiskUsage {
+			return nerdctl.disk_usage()
 		}, true)
 }

@@ -1555,6 +1555,50 @@ fn test_metrics_resources_partial_cgroup_uses_container_values() {
 	assert !page.body.contains('<td>99.0%</td>')
 }
 
+fn test_disk_pages_render_usage_and_storage() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+	server.set_disk_usage_fn(fn () !containerd.DiskUsage {
+		return containerd.DiskUsage{
+			available:  true
+			containers: [
+				containerd.ContainerDiskUsage{
+					name:           'cairn-app1-web-1'
+					id:             'abc123'
+					rootfs_bytes:   104857600
+					writable_bytes: 10485760
+					writable_known: true
+					mounts:         [
+						containerd.MountUsage{ source: '/host/data', destination: '/data', typ: 'bind', size_bytes: 52428800 },
+					]
+				},
+				containerd.ContainerDiskUsage{ name: 'cairn-traefik', id: 'def456', rootfs_bytes: 20971520 },
+			]
+			images:     [
+				containerd.ImageUsage{ id: 'i1', name: 'nginx:alpine', size_bytes: 209715200 },
+			]
+		}
+	})
+	disk := server.handle(get_request('/metrics/disk'))
+	assert disk.status_code == 200
+	assert disk.body.contains('href="/metrics/disk"')
+	assert disk.body.contains('>Disk Usage</span>')
+	assert disk.body.contains('<td>demo</td>')
+	assert disk.body.contains('<td>100.0 MiB</td>')
+	assert disk.body.contains('<td>10.0 MiB</td>')
+	assert disk.body.contains('<td>50.0 MiB</td>')
+	assert disk.body.contains('<td>150.0 MiB</td>')
+	assert disk.body.contains('<td>Cairn</td>')
+	assert disk.body.contains('/data')
+
+	storage := server.handle(get_request('/apps/app1/storage'))
+	assert storage.status_code == 200
+	assert storage.body.contains('href="/apps/app1/storage"')
+	assert storage.body.contains('>Storage</span>')
+	assert storage.body.contains('<td>demo</td>')
+	assert storage.body.contains('/host/data')
+}
+
 fn test_format_load_time_units() {
 	assert format_load_time(-5) == '0 ns'
 	assert format_load_time(0) == '0 ns'
