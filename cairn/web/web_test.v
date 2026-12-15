@@ -1540,6 +1540,7 @@ fn test_footer_shows_brand_load_time_and_version_on_pages() {
 	assert page.body.contains('data-load-time')
 	assert !page.body.contains('{{load_time}}')
 	assert page.body.contains('v${updater.cairn_version}')
+	assert (page.header.get(.content_length) or { '' }) == page.body.len.str()
 }
 
 fn test_write_routes_require_login() {

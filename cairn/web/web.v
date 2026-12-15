@@ -91,9 +91,11 @@ pub fn (mut s Server) handle(req http.Request) http.Response {
 }
 
 // finish_response stamps the server-side load time into the footer.
+// new_response sets Content-Length from the unstamped body, so refresh it.
 fn finish_response(resp http.Response, started i64) http.Response {
 	mut stamped := resp
 	stamped.body = stamped.body.replace('{{load_time}}', format_load_time(time.now().unix_nano() - started))
+	stamped.header.set(.content_length, stamped.body.len.str())
 	return stamped
 }
 
