@@ -87,12 +87,25 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: cairn
+            image: ghcr.io/seradedstripes/cairn
+            context: .
+            file: docker/cairn/Dockerfile
+          - name: traefik
+            image: ghcr.io/seradedstripes/cairn-traefik
+            context: docker/traefik
+            file: docker/traefik/Dockerfile
     steps:
       - name: Check out source
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Detect Traefik image changes
+        if: matrix.name == 'traefik'
         id: traefik-changes
         run: |
           previous=$(git tag --sort=-v:refname | grep -v "^${GITHUB_REF_NAME}$" | head -n 1 || true)
@@ -104,6 +117,7 @@ jobs:
             echo "cairn-traefik unchanged since ${previous}, skipping publish"
           fi
       - name: Download Cairn binary
+        if: matrix.name == 'cairn'
         uses: actions/download-artifact@v4
         with:
           name: cairn-linux-amd64
@@ -111,48 +125,32 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Cairn image metadata
-        id: cairn-meta
+      - name: Image metadata
+        if: ${{ matrix.name == 'cairn' || steps.traefik-changes.outputs.publish == 'true' }}
+        id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/seradedstripes/cairn
+          images: ${{ matrix.image }}
           tags: |
             type=ref,event=tag
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-      - name: Build Cairn OCI image
+      - name: Build and push ${{ matrix.name }} image
+        if: ${{ matrix.name == 'cairn' || steps.traefik-changes.outputs.publish == 'true' }}
         uses: docker/build-push-action@v6
         with:
-          context: .
-          file: docker/cairn/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.cairn-meta.outputs.tags }}
-          labels: ${{ steps.cairn-meta.outputs.labels }}
-      - name: Traefik image metadata
-        if: steps.traefik-changes.outputs.publish == 'true'
-        id: traefik-meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/seradedstripes/cairn-traefik
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-      - name: Build Traefik OCI image
-        if: steps.traefik-changes.outputs.publish == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: docker/traefik
-          file: docker/traefik/Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.traefik-meta.outputs.tags }}
-          labels: ${{ steps.traefik-meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   containerd-integration:
     needs: build
@@ -170,14 +168,18 @@ jobs:
         run: |
           nerdctl_version=2.4.3
           nerdctl_archive="nerdctl-${nerdctl_version}-linux-amd64.tar.gz"
-          curl -fsSL "https://github.com/containerd/nerdctl/releases/download/v${nerdctl_version}/${nerdctl_archive}" -o "${RUNNER_TEMP}/${nerdctl_archive}"
+          curl -fsSL "https://github.com/containerd/nerdctl/releases/download/v${nerdctl_version}/${nerdctl_archive}" -o "${RUNNER_TEMP}/${nerdctl_archive}" &
+          nerdctl_download_pid=$!
+          cni_version=1.10.0
+          cni_archive="cni-plugins-linux-amd64-v${cni_version}.tgz"
+          curl -fsSL "https://github.com/containernetworking/plugins/releases/download/v${cni_version}/${cni_archive}" -o "${RUNNER_TEMP}/${cni_archive}" &
+          cni_download_pid=$!
+          wait "$nerdctl_download_pid"
+          wait "$cni_download_pid"
           echo "d1a82bae6efc4f69bc00e891d958ff7b477b51d4b3c07ea257c00f35acfa1ddd  ${RUNNER_TEMP}/${nerdctl_archive}" | sha256sum -c -
           mkdir -p "${RUNNER_TEMP}/nerdctl"
           tar -xzf "${RUNNER_TEMP}/${nerdctl_archive}" -C "${RUNNER_TEMP}/nerdctl" nerdctl
           sudo install -m 0755 "${RUNNER_TEMP}/nerdctl/nerdctl" /usr/local/bin/nerdctl
-          cni_version=1.10.0
-          cni_archive="cni-plugins-linux-amd64-v${cni_version}.tgz"
-          curl -fsSL "https://github.com/containernetworking/plugins/releases/download/v${cni_version}/${cni_archive}" -o "${RUNNER_TEMP}/${cni_archive}"
           echo "ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853  ${RUNNER_TEMP}/${cni_archive}" | sha256sum -c -
           sudo rm -rf /opt/cni
           sudo mkdir -p /opt/cni/bin /etc/cni/net.d /var/lib/cni
@@ -196,10 +198,29 @@ jobs:
         uses: docker/setup-buildx-action@v3
       - name: Build integration images
         run: |
-          docker buildx build --load --platform linux/amd64 -t cairn:ci -f docker/cairn/Dockerfile .
-          docker buildx build --load --platform linux/amd64 -t cairn:update-ci --label org.opencontainers.image.version=ci-update -f docker/cairn/Dockerfile .
-          docker buildx build --load --platform linux/amd64 -t cairn-traefik:ci -f docker/traefik/Dockerfile docker/traefik
-          docker pull nginx:alpine
+          mkdir -p "${RUNNER_TEMP}/ci-build-logs"
+          docker pull nginx:alpine >"${RUNNER_TEMP}/ci-build-logs/pull.log" 2>&1 &
+          pull_pid=$!
+          docker buildx build --load --platform linux/amd64 -t cairn:ci -f docker/cairn/Dockerfile . >"${RUNNER_TEMP}/ci-build-logs/cairn.log" 2>&1 &
+          cairn_pid=$!
+          docker buildx build --load --platform linux/amd64 -t cairn:update-ci --label org.opencontainers.image.version=ci-update -f docker/cairn/Dockerfile . >"${RUNNER_TEMP}/ci-build-logs/update.log" 2>&1 &
+          update_pid=$!
+          docker buildx build --load --platform linux/amd64 -t cairn-traefik:ci -f docker/traefik/Dockerfile docker/traefik >"${RUNNER_TEMP}/ci-build-logs/traefik.log" 2>&1 &
+          traefik_pid=$!
+          build_failed=0
+          for pid in "$pull_pid" "$cairn_pid" "$update_pid" "$traefik_pid"; do
+            if ! wait "$pid"; then
+              build_failed=1
+            fi
+          done
+          for log in pull cairn update traefik; do
+            echo "--- ${log} build log ---"
+            cat "${RUNNER_TEMP}/ci-build-logs/${log}.log"
+          done
+          if [ "$build_failed" -ne 0 ]; then
+            echo 'cairn integration: an image build or pull failed' >&2
+            exit 1
+          fi
           docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn:update-ci cairn-traefik:ci nginx:alpine
           sudo nerdctl --address /run/containerd/containerd.sock load -i "${RUNNER_TEMP}/cairn-images.tar"
       - name: First-install and rolling-deploy smoke test
