@@ -21,6 +21,7 @@ pub interface AppRuntime {
 	deploy(compose string, service db.Service, deployment db.Deployment) !
 	stop(compose string, service db.Service, deployment db.Deployment) !
 	restart(compose string, service db.Service, deployment db.Deployment) !
+	update(compose string, service db.Service, deployment db.Deployment) !
 }
 
 pub interface ComposeTransformer {
@@ -96,6 +97,8 @@ pub fn (mut a AppUpdater) run_once() !int {
 			a.runtime.stop(source, service, runtime_deployment) or { failed = err.str() }
 		} else if deployment.action == .restart {
 			a.runtime.restart(source, service, runtime_deployment) or { failed = err.str() }
+		} else if deployment.action == .update {
+			a.runtime.update(source, service, runtime_deployment) or { failed = err.str() }
 		} else {
 			a.runtime.deploy(source, service, runtime_deployment) or { failed = err.str() }
 		}

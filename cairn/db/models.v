@@ -13,6 +13,7 @@ pub enum DeploymentAction {
 	deploy
 	stop
 	restart
+	update
 }
 
 pub struct App {
@@ -366,6 +367,7 @@ fn deployment_action(value string) !DeploymentAction {
 		'deploy' { .deploy }
 		'stop' { .stop }
 		'restart' { .restart }
+		'update' { .update }
 		else { return error('unknown deployment action: ${value}') }
 	}
 }

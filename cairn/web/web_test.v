@@ -1083,6 +1083,64 @@ fn test_deploy_service_queues_deployment() {
 	assert store.services('app1')![0].desired_state == 'running'
 }
 
+fn test_update_service_queues_pull_and_redeploy() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	store.service_data['app1'] = [
+		db.Service{
+			uid:     'svc1'
+			app_uid: 'app1'
+			name:    'web'
+			image:   'nginx:latest'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	detail := server.handle(get_request('/apps/app1'))
+	assert detail.status_code == 200
+	assert detail.body.contains('/apps/app1/services/svc1/update')
+	assert detail.body.contains('Pull latest')
+	resp := server.handle(post_request('/apps/app1/services/svc1/update', ''))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/apps/app1'
+	deployments := store.deployments('app1')!
+	assert deployments.len == 1
+	assert deployments[0].action == .update
+	assert deployments[0].status == .pending
+	assert deployments[0].image == 'nginx:latest'
+	assert store.services('app1')![0].desired_state == 'running'
+}
+
+fn test_update_service_rejects_empty_image() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	store.service_data['app1'] = [
+		db.Service{
+			uid:     'svc1'
+			app_uid: 'app1'
+			name:    'web'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services/svc1/update', ''))
+	assert resp.status_code == 400
+	assert resp.body.contains('has no image to pull')
+	assert store.deployments('app1')!.len == 0
+}
+
 fn test_deploy_service_rejects_wrong_app() {
 	mut store := new_test_store()
 	store.service_data['app1'] = [

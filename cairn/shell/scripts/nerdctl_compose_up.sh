@@ -26,9 +26,15 @@ while ! mkdir "$lock_dir" 2>/dev/null; do
 done
 trap release_lock EXIT
 
+extra=""
+if [ "${7:-}" = "force-recreate" ]; then
+	extra="--force-recreate"
+fi
+
 set +e
+# extra is either empty or the single --force-recreate flag.
 "$1" --address "$2" compose --project-name "$3" \
-	-f "$4" -f "$5" up --detach --pull always "$6"
+	-f "$4" -f "$5" up --detach --pull always $extra "$6"
 status=$?
 set -e
 release_lock

@@ -10,7 +10,7 @@ const rolling_compose_source = 'services:\n  web:\n    image: nginx\n    expose:
 fn test_deploy_sends_transformed_compose_and_image_override() {
 	log_path := os.join_path(os.temp_dir(), 'cairn-compose-test-${os.getpid()}-${time.now().unix_nano()}.log')
 	data_dir := os.join_path(os.temp_dir(), 'cairn-compose-data-${os.getpid()}-${time.now().unix_nano()}')
-	fake := fake_compose_nerdctl(log_path, 0)!
+	fake := fake_compose_nerdctl(log_path, 0, 0)!
 	defer {
 		os.rm(fake) or {}
 		os.rm(log_path) or {}
@@ -36,7 +36,7 @@ fn test_deploy_sends_transformed_compose_and_image_override() {
 fn test_deploy_reports_nerdctl_compose_failure() {
 	log_path := os.join_path(os.temp_dir(), 'cairn-compose-fail-test-${os.getpid()}-${time.now().unix_nano()}.log')
 	data_dir := os.join_path(os.temp_dir(), 'cairn-compose-fail-data-${os.getpid()}-${time.now().unix_nano()}')
-	fake := fake_compose_nerdctl(log_path, 7)!
+	fake := fake_compose_nerdctl(log_path, 7, 0)!
 	defer {
 		os.rm(fake) or {}
 		os.rm(log_path) or {}
@@ -53,6 +53,80 @@ fn test_deploy_reports_nerdctl_compose_failure() {
 		return
 	}
 	assert false, 'expected nerdctl compose to fail'
+}
+
+fn test_update_pulls_latest_then_force_recreates() {
+	log_path := os.join_path(os.temp_dir(), 'cairn-update-test-${os.getpid()}-${time.now().unix_nano()}.log')
+	data_dir := os.join_path(os.temp_dir(), 'cairn-update-data-${os.getpid()}-${time.now().unix_nano()}')
+	fake := fake_compose_nerdctl(log_path, 0, 0)!
+	defer {
+		os.rm(fake) or {}
+		os.rm(log_path) or {}
+		os.rmdir_all(data_dir) or {}
+	}
+	client := new(fake, '/tmp/containerd.sock', data_dir, false, '/tmp/traefik', 'cairn-traefik')
+	client.update('services: {}\n', db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+	}, db.Deployment{
+		uid:    'dep1'
+		image:  'nginx:2'
+		action: .update
+	})!
+	output := os.read_file(log_path)!
+	pull_at := output.index('pull nginx:2') or { -1 }
+	compose_at := output.index('project=') or { -1 }
+	assert pull_at >= 0
+	assert compose_at > pull_at
+	assert output.contains('--force-recreate')
+	assert output.contains('up --detach --pull always --force-recreate web')
+}
+
+fn test_update_reports_pull_failure_without_deploying() {
+	log_path := os.join_path(os.temp_dir(), 'cairn-update-fail-test-${os.getpid()}-${time.now().unix_nano()}.log')
+	data_dir := os.join_path(os.temp_dir(), 'cairn-update-fail-data-${os.getpid()}-${time.now().unix_nano()}')
+	fake := fake_compose_nerdctl(log_path, 0, 3)!
+	defer {
+		os.rm(fake) or {}
+		os.rm(log_path) or {}
+		os.rmdir_all(data_dir) or {}
+	}
+	client := new(fake, '/tmp/containerd.sock', data_dir, false, '/tmp/traefik', 'cairn-traefik')
+	client.update('services: {}\n', db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+	}, db.Deployment{
+		uid:    'dep1'
+		image:  'nginx:2'
+		action: .update
+	}) or {
+		assert err.str().contains('nerdctl pull failed for nginx:2')
+		output := os.read_file(log_path)!
+		assert output.contains('pull nginx:2')
+		assert !output.contains('--force-recreate')
+		assert !output.contains('project=')
+		return
+	}
+	assert false, 'expected nerdctl pull to fail'
+}
+
+fn test_update_rejects_empty_image() {
+	client := new('/bin/true', '/tmp/containerd.sock', '/tmp/cairn-update-empty', false, '/tmp/traefik',
+		'cairn-traefik')
+	client.update('services: {}\n', db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'web'
+	}, db.Deployment{
+		uid:    'dep1'
+		action: .update
+	}) or {
+		assert err.str().contains('has no image to pull')
+		return
+	}
+	assert false, 'expected empty image to be rejected'
 }
 
 fn test_prune_to_service_keeps_only_the_candidate_without_depends_on() {
@@ -230,13 +304,17 @@ fn test_rolling_deploy_removes_candidate_when_healthcheck_fails() {
 	assert false, 'expected unhealthy candidate to fail the deployment'
 }
 
-fn fake_compose_nerdctl(log_path string, exit_code int) !string {
+fn fake_compose_nerdctl(log_path string, exit_code int, pull_exit_code int) !string {
 	path := os.join_path(os.temp_dir(), 'cairn-fake-compose-${os.getpid()}-${time.now().unix_nano()}.sh')
 	mut script := r'#!/bin/sh
 set -eu
 shift 2
 if [ "$1" = network ]; then
 	exit 0
+fi
+if [ "$1" = pull ]; then
+	printf "pull %s\n" "$2" >> "__LOG_PATH__"
+	exit __PULL_EXIT_CODE__
 fi
 [ "$1" = compose ]
 shift
@@ -249,14 +327,14 @@ shift 2
 [ "$1" = -f ]
 override=$2
 shift 2
-printf "project=%s\n" "$project" > "__LOG_PATH__"
+printf "project=%s\n" "$project" >> "__LOG_PATH__"
 cat "$base" >> "__LOG_PATH__"
 printf "%s\n" "---override---" >> "__LOG_PATH__"
 cat "$override" >> "__LOG_PATH__"
 printf "args=%s\n" "$*" >> "__LOG_PATH__"
 exit __EXIT_CODE__
 '
-	script = script.replace('__LOG_PATH__', log_path).replace('__EXIT_CODE__', exit_code.str())
+	script = script.replace('__LOG_PATH__', log_path).replace('__EXIT_CODE__', exit_code.str()).replace('__PULL_EXIT_CODE__', pull_exit_code.str())
 	os.write_file(path, script)!
 	os.chmod(path, 0o755)!
 	return path

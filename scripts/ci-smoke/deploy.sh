@@ -55,3 +55,8 @@ if ! grep -q 'websecure' "$route_file" || ! grep -q 'letsencrypt' "$route_file";
 fi
 wait_for_traefik_route
 
+echo 'cairn integration: pulling the latest service image and redeploying'
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/apps/${app_uid}/services/${service_uid}/update"
+wait_for_service_update "/apps/${app_uid}"
+wait_for_traefik_route
+

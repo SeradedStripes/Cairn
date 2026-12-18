@@ -496,6 +496,16 @@ td form {
 	margin: 0;
 }
 
+.service-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+}
+
+.service-actions button {
+	white-space: nowrap;
+}
+
 .crumbs {
 	color: var(--muted);
 	font-size: 0.9rem;

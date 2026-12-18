@@ -116,6 +116,21 @@ fn (r TestAppRuntime) restart(compose string, service db.Service, deployment db.
 	}
 }
 
+fn (r TestAppRuntime) update(compose string, service db.Service, deployment db.Deployment) ! {
+	if r.fail {
+		return error('runtime failed')
+	}
+	if deployment.action != .update {
+		return error('update received action ${deployment.action}')
+	}
+	if compose != r.expected_compose {
+		return error('unexpected transformed Compose source')
+	}
+	if service.uid != deployment.service_uid {
+		return error('service mismatch')
+	}
+}
+
 fn (t TestComposeTransformer) transform(compose string, _app db.App, _service db.Service, _deployment db.Deployment) !string {
 	return compose + t.suffix
 }
@@ -309,6 +324,42 @@ fn test_app_updater_dispatches_restart_with_transform() {
 				app_uid: 'app1'
 				name:    'web'
 				image:   'nginx'
+			}
+		}
+		apps:        {
+			'app1': db.App{
+				uid:     'app1'
+				compose: 'services: {}'
+			}
+		}
+	}
+	mut app_updater := new_app_with_transformer(mut store, TestAppRuntime{
+		expected_compose: 'services: {}\nlabels: traefik'
+	}, TestComposeTransformer{
+		suffix: '\nlabels: traefik'
+	}, 1)
+	assert app_updater.run_once()! == 1
+	assert store.deployments[0].status == .succeeded
+}
+
+fn test_app_updater_dispatches_update_with_transform() {
+	mut store := TestAppStore{
+		deployments: [
+			db.Deployment{
+				uid:         'dep-update'
+				app_uid:     'app1'
+				service_uid: 'svc1'
+				image:       'nginx:latest'
+				status:      .pending
+				action:      .update
+			},
+		]
+		services:    {
+			'svc1': db.Service{
+				uid:     'svc1'
+				app_uid: 'app1'
+				name:    'web'
+				image:   'nginx:latest'
 			}
 		}
 		apps:        {

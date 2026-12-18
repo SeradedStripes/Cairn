@@ -31,6 +31,7 @@ HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All a
 - `POST /apps/<uid>/environment/upload`: replaces the env content with an uploaded `.env` file.
 - `POST /apps/<uid>/services`: adds a service to the app.
 - `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
+- `POST /apps/<uid>/services/<uid>/update`: pulls the latest image and queues a redeploy of the service.
 - `POST /apps/<uid>/start`: queues deploy actions for stopped services.
 - `POST /apps/<uid>/stop`: queues stop actions for running services.
 - `POST /apps/<uid>/restart`: queues restart actions for running services.

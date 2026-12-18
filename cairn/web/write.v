@@ -98,7 +98,7 @@ fn (mut s Server) create_service(req http.Request, app_uid string, user db.User)
 	return redirect('/apps/' + app_uid)
 }
 
-fn (mut s Server) deploy_service(app_uid string, service_uid string, user db.User) http.Response {
+fn (mut s Server) deploy_service(app_uid string, service_uid string, action db.DeploymentAction, user db.User) http.Response {
 	if app_uid == '' || service_uid == '' {
 		return not_found()
 	}
@@ -111,9 +111,17 @@ fn (mut s Server) deploy_service(app_uid string, service_uid string, user db.Use
 	if service.app_uid != app_uid {
 		return not_found()
 	}
-	s.store.create_deployment(app_uid, service_uid, service.image, .deploy) or {
-		return s.app_response(app_uid, .internal_server_error, 'Could not queue the deployment.',
-			user)
+	if action == .update && service.image.trim_space() == '' {
+		return s.app_response(app_uid, .bad_request,
+			'Service ${service.name} has no image to pull.', user)
+	}
+	s.store.create_deployment(app_uid, service_uid, service.image, action) or {
+		message := if action == .update {
+			'Could not queue the image update.'
+		} else {
+			'Could not queue the deployment.'
+		}
+		return s.app_response(app_uid, .internal_server_error, message, user)
 	}
 	if service.desired_state != 'running' {
 		s.store.set_service_desired_state(service_uid, 'running') or {
@@ -142,6 +150,7 @@ fn (mut s Server) app_action(app_uid string, action db.DeploymentAction, user db
 			.deploy { applies = service.desired_state != 'running' }
 			.stop { applies = service.desired_state == 'running' }
 			.restart { applies = service.desired_state == 'running' }
+			.update { applies = true }
 		}
 		if !applies {
 			continue
@@ -164,6 +173,7 @@ fn (mut s Server) app_action(app_uid string, action db.DeploymentAction, user db
 			.deploy { 'This app is already started.' }
 			.stop { 'This app is already stopped.' }
 			.restart { 'Start this app before restarting it.' }
+			.update { 'This app has nothing to update.' }
 		}
 		if services.len == 0 {
 			return s.app_response(app_uid, .bad_request, 'This app has no services.', user)
@@ -356,7 +366,11 @@ fn (mut s Server) app_post(req http.Request, rest string, user db.User) http.Res
 	}
 	if parts.len == 4 && parts[0] != '' && parts[1] == 'services' && parts[2] != ''
 		&& parts[3] == 'deploy' {
-		return s.deploy_service(parts[0], parts[2], user)
+		return s.deploy_service(parts[0], parts[2], .deploy, user)
+	}
+	if parts.len == 4 && parts[0] != '' && parts[1] == 'services' && parts[2] != ''
+		&& parts[3] == 'update' {
+		return s.deploy_service(parts[0], parts[2], .update, user)
 	}
 	return not_found()
 }

@@ -250,6 +250,24 @@ fn parse_container_stats(output string) []ContainerStats {
 
 // deploy runs the transformed Compose file with an image override for the selected service.
 pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deployment) ! {
+	c.deploy_internal(compose, service, deployment, false)!
+}
+
+// update pulls the latest image first, then force-recreates the service on it.
+// Pulling before touching anything keeps the running container serving on failure.
+pub fn (c Client) update(compose string, service db.Service, deployment db.Deployment) ! {
+	image := deployment.image.trim_space()
+	if image == '' {
+		return error('service ${service.name} has no image to pull')
+	}
+	result := shell.run(.nerdctl_pull, [c.nerdctl_bin, c.socket, image])!
+	if result.exit_code != 0 {
+		return error('nerdctl pull failed for ${image}: ${result.stderr.trim_space()}')
+	}
+	c.deploy_internal(compose, service, deployment, true)!
+}
+
+fn (c Client) deploy_internal(compose string, service db.Service, deployment db.Deployment, force_recreate bool) ! {
 	candidate_deploy := c.proxy_enabled && service.rolling
 	mut manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
 	manager.acme_enabled = deployment.acme_enabled
@@ -274,7 +292,11 @@ pub fn (c Client) deploy(compose string, service db.Service, deployment db.Deplo
 	} else {
 		'cairn-${service.app_uid}'
 	}
-	compose_args := [c.nerdctl_bin, c.socket, project_name, compose_path, override_path, service.name]
+	mut compose_args := [c.nerdctl_bin, c.socket, project_name, compose_path, override_path,
+		service.name]
+	if force_recreate {
+		compose_args << 'force-recreate'
+	}
 	mut result := shell.run(.nerdctl_compose_up, compose_args)!
 	mut attempt := 0
 	for result.exit_code != 0 && attempt < 3 && is_cni_race_error(result.stderr) {

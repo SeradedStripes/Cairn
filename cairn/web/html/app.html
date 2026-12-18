@@ -25,9 +25,14 @@
 			<td>{{service_state}}</td>
 			<td>{{service_updated}}</td>
 			<td>
-				<form method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/deploy">
-					<button type="submit">Deploy</button>
-				</form>
+				<div class="service-actions">
+					<form method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/deploy">
+						<button type="submit">Deploy</button>
+					</form>
+					<form method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/update">
+						<button type="submit" title="Pull the latest image and redeploy this service">Pull latest</button>
+					</form>
+				</div>
 			</td>
 		</tr>
 {{/services}}

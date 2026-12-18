@@ -123,5 +123,6 @@ fn action_in_progress(action db.DeploymentAction) string {
 		.deploy { 'deploying' }
 		.stop { 'stopping' }
 		.restart { 'restarting' }
+		.update { 'updating' }
 	}
 }

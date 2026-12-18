@@ -23,7 +23,8 @@ Cairn waits for a reported healthy status and otherwise waits for the candidate 
 An unhealthy candidate fails the deployment and is removed.
 Cairn atomically replaces the Traefik dynamic config, allows a two-second propagation grace period, and then retires the previous labeled containers.
 The two-second delay is a propagation grace period, not an acknowledgement from Traefik.
-Deployment actions are `deploy`, `stop`, and `restart`.
+Deployment actions are `deploy`, `stop`, `restart`, and `update`.
+Update actions pull the latest image first, then redeploy the service with a forced recreate.
 A separate sync loop reconciles Traefik entrypoints with the stored service routing every few seconds and on every Settings save.
 It rewrites `traefik.yml` and recreates Traefik only when the entrypoint or published-port set changes.
 Stop actions unpublish rolling routes and remove the service containers.

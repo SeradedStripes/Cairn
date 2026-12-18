@@ -59,6 +59,29 @@ wait_for_deployment() {
 	return 1
 }
 
+# wait_for_service_update waits for the newest update deployment to succeed.
+# The action cell is directly above the status cell in each deployment row.
+wait_for_service_update() {
+	app_url=$1
+	attempt=0
+	while [ "$attempt" -lt 120 ]; do
+		body=$(curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}${app_url}/deployments" || true)
+		if printf '%s' "$body" | grep -A1 '>update</td>' | grep -q 'status succeeded'; then
+			return 0
+		fi
+		if printf '%s' "$body" | grep -A1 '>update</td>' | grep -q 'status failed'; then
+			echo 'cairn integration: service update failed' >&2
+			printf '%s\n' "$body" >&2
+			return 1
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	echo 'cairn integration: service update did not succeed in time' >&2
+	printf '%s\n' "$body" >&2
+	return 1
+}
+
 wait_for_server_update() {
 	expected=$1
 	attempt=0
