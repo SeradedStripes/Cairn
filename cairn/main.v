@@ -33,6 +33,9 @@ fn run() ! {
 	}
 	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket, cfg.data_dir, proxy_enabled,
 		cfg.proxy_dynamic_dir, cfg.proxy_network)
+	updater.reconcile_desired_state(&database, nerdctl) or {
+		eprintln('cairn reconcile: ${err}')
+	}
 	go updater.run_app_with_transformer(&database, nerdctl, proxy_manager, cfg.updater_poll_seconds)
 	go updater.run_traefik_sync(&database, traefik_sync, cfg.updater_poll_seconds)
 	go updater.run_network_collector(&database, nerdctl, cfg.updater_poll_seconds)

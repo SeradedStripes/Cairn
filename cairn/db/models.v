@@ -257,6 +257,29 @@ pub fn (c Client) pending_deployments(limit int) ![]Deployment {
 	return deployments
 }
 
+// active_deployment_service_uids returns services with a pending or running deployment.
+pub fn (c Client) active_deployment_service_uids() !map[string]bool {
+	rows := c.query("SELECT service_uid FROM deployments WHERE status IN ('pending', 'running')", [])!
+	mut active := map[string]bool{}
+	for row in rows.values {
+		if row.len > 0 {
+			active[text(row[0])] = true
+		}
+	}
+	return active
+}
+
+// fail_stale_running_deployments marks interrupted running deployments as failed.
+// Call this once at startup before workers begin.
+pub fn (mut c Client) fail_stale_running_deployments() !int {
+	results := c.execute("UPDATE deployments SET status = 'failed', error = ?, finished_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE status = 'running'",
+		[Param('interrupted by restart')])!
+	if results.len != 1 {
+		return error('fail stale deployments returned ${results.len} results, expected 1')
+	}
+	return int(results[0].rows_affected)
+}
+
 // start_deployment atomically claims a pending deployment for one worker.
 pub fn (mut c Client) start_deployment(uid string) !bool {
 	results := c.execute("UPDATE deployments SET status = 'running' WHERE uid = ? AND status = 'pending'",
