@@ -85,12 +85,19 @@ fn (c Client) locate_container_refs(containers []Container) ([]PidRef, i64, i64)
 	mut inspect_ms := i64(0)
 	if missing.len > 0 {
 		inspect_started := time.now().unix_nano()
-		pid_by_name := c.container_pids(missing)
-		for name in missing {
-			mut pid := pid_by_name[name] or { 0 }
-			if pid <= 0 {
-				pid = c.container_pid(name) or { continue }
+		mut pid_by_name := c.container_pids(missing)
+		// Per-container inspect only when the batch yielded nothing at all.
+		// Partial batch results are used as-is; misses retry next sample.
+		if pid_by_name.len == 0 {
+			for name in missing {
+				pid := c.container_pid(name) or { 0 }
+				if pid > 0 {
+					pid_by_name[name] = pid
+				}
 			}
+		}
+		for name in missing {
+			pid := pid_by_name[name] or { 0 }
 			if pid <= 0 {
 				continue
 			}
@@ -154,15 +161,20 @@ fn scan_container_cgroup_paths(containers []Container) map[string]string {
 		return found
 	}
 	entries := os.ls('/proc') or { return found }
+	// Ascending PID order finds long-running containers sooner on busy hosts.
+	mut pids := []int{cap: entries.len}
 	for entry in entries {
+		pid := entry.int()
+		if pid > 0 && entry == pid.str() {
+			pids << pid
+		}
+	}
+	pids.sort()
+	for pid in pids {
 		if found.len == containers.len {
 			break
 		}
-		pid := entry.int()
-		if pid <= 0 || entry != pid.str() {
-			continue
-		}
-		content := os.read_file('/proc/${entry}/cgroup') or { continue }
+		content := os.read_file('/proc/${pid}/cgroup') or { continue }
 		path := parse_cgroup_path(content)
 		if path == '' {
 			continue
@@ -213,7 +225,7 @@ fn sample_cgroup_usage(root string, refs []PidRef) CgroupUsage {
 	}
 	root_first, root_first_ok := read_cpu_usage_usec(root)
 	started := time.now().unix_nano()
-	time.sleep(100 * time.millisecond)
+	time.sleep(25 * time.millisecond)
 	elapsed_us := f64(time.now().unix_nano() - started) / 1000.0
 	root_second, root_second_ok := read_cpu_usage_usec(root)
 	mut containers := []ContainerUsage{cap: refs.len}

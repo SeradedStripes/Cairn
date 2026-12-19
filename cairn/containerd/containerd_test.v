@@ -469,6 +469,32 @@ fn test_parse_pid_lines() {
 	assert parse_pid_lines('').len == 0
 }
 
+fn test_container_network_counters_resolves_pids_in_batch() {
+	path := os.join_path(os.temp_dir(), 'cairn-fake-netcounters-${os.getpid()}-${time.now().unix_nano()}.sh')
+	script := r'#!/bin/sh
+set -eu
+shift 2
+if [ "$1" = ps ]; then
+	printf "id1|demo|img|Up\n"
+	exit 0
+fi
+if [ "$1" = inspect ]; then
+	printf "demo|1\n"
+	exit 0
+fi
+printf "unexpected nerdctl command: %s\n" "$*" >&2
+exit 2
+'
+	os.write_file(path, script)!
+	os.chmod(path, 0o755)!
+	defer { os.rm(path) or {} }
+	client := new(path, '/tmp/containerd.sock', '/tmp/cairn-netcounters-data', false, '/tmp/traefik',
+		'cairn-traefik')
+	counters := client.container_network_counters()!
+	assert counters.len == 1
+	assert counters[0].name == 'demo'
+}
+
 fn test_parse_container_stats() {
 	stats := parse_container_stats('abc123|cairn-app1-web-1|12.5%|128MiB / 1GiB|12.5%\n\ndef456|portainer|0.10%|64MiB / 2GiB|3.13%\n')
 	assert stats.len == 2

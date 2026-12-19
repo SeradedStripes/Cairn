@@ -1765,6 +1765,35 @@ fn test_disk_pages_render_usage_and_storage() {
 	assert storage.body.contains('href="/apps/app1/storage?range=24h"')
 }
 
+fn test_metrics_cgroup_sample_is_cached_for_two_seconds() {
+	mut store := seeded_app_store('running')
+	mut server := new(auth.new(store, 1), store, false)
+	cgroup_with_cpu := fn (cpu f64) fn () !containerd.CgroupUsage {
+		return fn [cpu] () !containerd.CgroupUsage {
+			return containerd.CgroupUsage{
+				available:  true
+				containers: [
+					containerd.ContainerUsage{
+						name:            'cairn-app1-web-1'
+						cpu_percent:     cpu
+						mem_working_set: 209715200
+					},
+				]
+			}
+		}
+	}
+	server.set_cgroup_usage_fn(cgroup_with_cpu(20.0))
+	first := server.handle(get_request('/metrics/resources'))
+	assert first.status_code == 200
+	assert first.body.contains('<td>20.0%</td>')
+	server.set_cgroup_usage_fn(cgroup_with_cpu(33.0))
+	second := server.handle(get_request('/metrics/resources'))
+	assert second.status_code == 200
+	// Within the 2s cache window the first sample is reused.
+	assert second.body.contains('<td>20.0%</td>')
+	assert !second.body.contains('<td>33.0%</td>')
+}
+
 fn test_format_load_time_units() {
 	assert format_load_time(-5) == '0 ns'
 	assert format_load_time(0) == '0 ns'

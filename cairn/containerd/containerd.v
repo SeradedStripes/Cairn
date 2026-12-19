@@ -108,11 +108,22 @@ pub fn (c Client) container_stats() ![]ContainerStats {
 }
 
 // container_network_counters sums network counters per running container.
+// PIDs resolve in one batched inspect; per-container inspect is only a fallback
+// when the batch yields nothing at all.
 pub fn (c Client) container_network_counters() ![]ContainerNetwork {
 	containers := c.containers()!
+	mut names := []string{cap: containers.len}
+	for container in containers {
+		names << container.name.trim_left('/')
+	}
+	mut pid_by_name := c.container_pids(names)
 	mut result := []ContainerNetwork{cap: containers.len}
 	for container in containers {
-		pid := c.container_pid(container.name)!
+		name := container.name.trim_left('/')
+		mut pid := pid_by_name[name] or { 0 }
+		if pid <= 0 && pid_by_name.len == 0 {
+			pid = c.container_pid(name) or { 0 }
+		}
 		if pid <= 0 {
 			continue
 		}
@@ -124,7 +135,7 @@ pub fn (c Client) container_network_counters() ![]ContainerNetwork {
 			tx += iface.tx_bytes
 		}
 		result << ContainerNetwork{
-			name:     container.name
+			name:     name
 			rx_bytes: rx
 			tx_bytes: tx
 		}

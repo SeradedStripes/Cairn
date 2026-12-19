@@ -269,7 +269,7 @@ pub fn format_rate(bytes_per_sec f64) string {
 // A value of 100% means one whole core is busy.
 fn host_cpu_percent(cores int) f64 {
 	first_total, first_idle := read_cpu_stat() or { return 0.0 }
-	time.sleep(100 * time.millisecond)
+	time.sleep(25 * time.millisecond)
 	second_total, second_idle := read_cpu_stat() or { return 0.0 }
 	total_delta := second_total - first_total
 	if total_delta <= 0 {

@@ -27,6 +27,8 @@ mut:
 	disk_enabled       bool
 	disk_cache         containerd.DiskUsage
 	disk_cache_unix    i64
+	cgroup_cache       containerd.CgroupUsage
+	cgroup_cache_nano  i64
 	started_at         time.Time
 	start_cpu_ticks    u64
 }

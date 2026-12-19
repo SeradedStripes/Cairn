@@ -30,28 +30,42 @@ pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_s
 	mut last_error := ''
 	mut last_rollup := i64(0)
 	for {
-		collect_network_once(store, nerdctl, mut previous) or {
+		mut attr_failed := false
+		apps, svc_by_uid, services_by_app, app_uids := attribution_maps(store) or {
+			attr_failed = true
 			message := normalize_sync_error('${err}')
 			if message != last_error {
-				eprintln('cairn network collector: ${message}')
+				eprintln('cairn collector: ${message}')
 				last_error = message
 			}
-		}
-		collect_resource_once(store, nerdctl, mut resource_state) or {
-			message := normalize_sync_error('resource: ${err}')
-			if message != last_error {
-				eprintln('cairn resource collector: ${message}')
-				last_error = message
-			}
+			[]db.AppSummary{}, map[string]db.Service{}, map[string][]db.Service{}, map[string]bool{}
 		}
 		now := time.now().unix()
-		if now - last_disk >= disk_sample_interval_seconds {
-			last_disk = now
-			collect_disk_once(store, nerdctl) or {
-				message := normalize_sync_error('disk: ${err}')
+		if !attr_failed {
+			collect_network_once(store, nerdctl, mut previous, apps, svc_by_uid, services_by_app,
+				app_uids) or {
+				message := normalize_sync_error('${err}')
 				if message != last_error {
-					eprintln('cairn disk collector: ${message}')
+					eprintln('cairn network collector: ${message}')
 					last_error = message
+				}
+			}
+			collect_resource_once(store, nerdctl, mut resource_state, apps, svc_by_uid,
+				services_by_app, app_uids) or {
+				message := normalize_sync_error('resource: ${err}')
+				if message != last_error {
+					eprintln('cairn resource collector: ${message}')
+					last_error = message
+				}
+			}
+			if now - last_disk >= disk_sample_interval_seconds {
+				last_disk = now
+				collect_disk_once(store, nerdctl, apps, svc_by_uid, services_by_app, app_uids) or {
+					message := normalize_sync_error('disk: ${err}')
+					if message != last_error {
+						eprintln('cairn disk collector: ${message}')
+						last_error = message
+					}
 				}
 			}
 		}
@@ -69,19 +83,7 @@ pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_s
 	}
 }
 
-fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previous map[string]NetworkCounters) ! {
-	apps := store.app_summaries()!
-	mut svc_by_uid := map[string]db.Service{}
-	mut services_by_app := map[string][]db.Service{}
-	mut app_uids := map[string]bool{}
-	for app in apps {
-		app_uids[app.uid] = true
-		services := store.services(app.uid)!
-		services_by_app[app.uid] = services
-		for service in services {
-			svc_by_uid[service.uid] = service
-		}
-	}
+fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previous map[string]NetworkCounters, apps []db.AppSummary, svc_by_uid map[string]db.Service, services_by_app map[string][]db.Service, app_uids map[string]bool) ! {
 	mut rx_by_scope := map[string]u64{}
 	mut tx_by_scope := map[string]u64{}
 	rx_by_scope['system'] = u64(0)

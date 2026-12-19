@@ -35,23 +35,22 @@ fn cpu_milli_between(previous u64, current u64, elapsed_us f64) i64 {
 
 fn attribution_maps(store &db.Client) !([]db.AppSummary, map[string]db.Service, map[string][]db.Service, map[string]bool) {
 	apps := store.app_summaries()!
-	mut svc_by_uid := map[string]db.Service{}
-	mut services_by_app := map[string][]db.Service{}
 	mut app_uids := map[string]bool{}
 	for app in apps {
 		app_uids[app.uid] = true
-		services := store.services(app.uid)!
-		services_by_app[app.uid] = services
-		for service in services {
-			svc_by_uid[service.uid] = service
-		}
+	}
+	mut svc_by_uid := map[string]db.Service{}
+	mut services_by_app := map[string][]db.Service{}
+	for service in store.all_services()! {
+		services_by_app[service.app_uid] << service
+		svc_by_uid[service.uid] = service
 	}
 	return apps, svc_by_uid, services_by_app, app_uids
 }
 
 // collect_resource_once records per-scope CPU/memory gauges from raw counters.
 // The first tick only sets CPU baselines, mirroring the network collector.
-fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state ResourceCollectorState) ! {
+fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state ResourceCollectorState, apps []db.AppSummary, svc_by_uid map[string]db.Service, services_by_app map[string][]db.Service, app_uids map[string]bool) ! {
 	counters := nerdctl.resource_counters()!
 	mut previous_cpu := state.previous_cpu
 	mut previous_ts := state.previous_ts
@@ -72,7 +71,6 @@ fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state 
 	if elapsed_us <= 0 {
 		return
 	}
-	apps, svc_by_uid, services_by_app, app_uids := attribution_maps(store)!
 	mut totals_by_scope := map[string]ResourceTotals{}
 	for app in apps {
 		totals_by_scope[app.uid] = ResourceTotals{}
@@ -151,12 +149,11 @@ fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state 
 }
 
 // collect_disk_once records per-scope disk gauges from a full measurement pass.
-fn collect_disk_once(store &db.Client, nerdctl containerd.Client) ! {
+fn collect_disk_once(store &db.Client, nerdctl containerd.Client, apps []db.AppSummary, svc_by_uid map[string]db.Service, services_by_app map[string][]db.Service, app_uids map[string]bool) ! {
 	usage := nerdctl.disk_usage()!
 	if !usage.available {
 		return
 	}
-	apps, svc_by_uid, services_by_app, app_uids := attribution_maps(store)!
 	mut totals_by_scope := map[string]DiskTotals{}
 	for app in apps {
 		totals_by_scope[app.uid] = DiskTotals{}

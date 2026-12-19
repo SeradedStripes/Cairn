@@ -6,32 +6,32 @@ import metrics
 import net.http
 import time
 
-fn (s Server) metrics_page(user db.User) http.Response {
+fn (mut s Server) metrics_page(user db.User) http.Response {
 	host, _, count, down_rate, up_rate := s.metrics_data()
 	return html_response(.ok, render_metrics_overview(host, count, metrics.format_rate(down_rate),
 		metrics.format_rate(up_rate), user.username, s.auth_enabled))
 }
 
-fn (s Server) metrics_live() http.Response {
+fn (mut s Server) metrics_live() http.Response {
 	host, _, count, down_rate, up_rate := s.metrics_data()
 	return html_response(.ok, render_metrics_cards(host, count, metrics.format_rate(down_rate),
 		metrics.format_rate(up_rate)))
 }
 
-fn (s Server) metrics_resources_page(req http.Request, user db.User) http.Response {
+fn (mut s Server) metrics_resources_page(req http.Request, user db.User) http.Response {
 	range_key := network_range_key(req)
 	return html_response(.ok, render_metrics_resources(s.resource_rows(range_key), range_key,
 		user.username, s.auth_enabled))
 }
 
-fn (s Server) metrics_resources_live(req http.Request) http.Response {
+fn (mut s Server) metrics_resources_live(req http.Request) http.Response {
 	range_key := network_range_key(req)
 	return html_response(.ok, render_metrics_table(s.resource_rows(range_key),
 		metrics.is_short_range(range_key)))
 }
 
 // resource_rows attaches recorded CPU/memory history to the live resource rows.
-fn (s Server) resource_rows(range_key string) []metrics.MetricsRow {
+fn (mut s Server) resource_rows(range_key string) []metrics.MetricsRow {
 	_, mut rows, _, _, _ := s.metrics_data()
 	mut scopes := []string{}
 	for row in rows {
@@ -169,7 +169,7 @@ fn (mut s Server) disk_data(range_key string) ([]metrics.DiskRow, metrics.DiskTo
 	})
 }
 
-fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f64, f64) {
+fn (mut s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f64, f64) {
 	started := time.now().unix_nano()
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
 	mut svc_by_uid := map[string]db.Service{}
@@ -188,7 +188,16 @@ fn (s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int, f6
 	mut host_cpu_ms := i64(0)
 	if s.cgroup_enabled {
 		cgroup_started := time.now().unix_nano()
-		sample := s.cgroup_fn() or { containerd.CgroupUsage{} }
+		// Reuse samples younger than 2s so concurrent tabs and polls share one
+		// ps/scan/inspect pass and one 100ms CPU sampling window.
+		mut sample := containerd.CgroupUsage{}
+		if s.cgroup_cache_nano > 0 && cgroup_started - s.cgroup_cache_nano < 2000000000 {
+			sample = s.cgroup_cache
+		} else {
+			sample = s.cgroup_fn() or { containerd.CgroupUsage{} }
+			s.cgroup_cache = sample
+			s.cgroup_cache_nano = cgroup_started
+		}
 		cgroup_ms = (time.now().unix_nano() - cgroup_started) / 1000000
 		if sample.available {
 			has_cgroup = true
