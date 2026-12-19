@@ -1,133 +1,63 @@
 # Web
 
-The web module serves server-rendered HTML over `net.http`.
-HTML and CSS live in `html/` and `css/`, and client scripts live in `js/`. All are embedded into the binary with `$embed_file`.
+- Server-rendered HTML over `net.http`.
+- Templates, CSS, and scripts are embedded with `$embed_file` (`html/`, `css/`, `js/`).
 
 ## Files
 
-- `web.v`: server setup, routing, dashboard pages, and shared responses.
-- `auth.v`: web login, logout, and session lookup.
-- `setup.v`: first-run administrator setup.
-- `write.v`: app, service, and deployment form handlers with validation.
-- `compose.v`: server-side Compose service detection and Compose link fetching.
-- `store.v`: the DB surface the dashboard uses.
-- `assets.v`: embedded templates, stylesheet, scripts, rendering, and escaping.
-- `js/live.js`: client-side polling for elements marked with `data-live-url`.
-- `js/new_app.js`: client-side Compose link loading for the new app form.
-- `js/sidebar.js`: collapsible main and app sidebars with persisted icon-only state.
+- `web.v` - server, routing, shared responses.
+- `auth.v` - login, logout, sessions.
+- `setup.v` - first-run administrator setup.
+- `write.v` - app/service form handlers and validation.
+- `compose.v` - Compose service detection, Compose link fetching.
+- `store.v` - DB surface used by the dashboard.
+- `assets.v` - templates, rendering, escaping.
+- `js/live.js` - `data-live-url` polling.
+- `js/new_app.js` - Compose link loading in the new app form.
+- `js/sidebar.js` - collapsible sidebars, persisted state.
 
 ## Routes
 
-- `GET /`: app list with service counts.
-- `GET /apps/new`: form for a new app.
-- `POST /apps`: creates an app plus one stopped service per service detected in its Compose source, then redirects to the app page without starting anything.
-- `POST /apps/fetch-compose`: downloads a Compose file from an http or https link and returns it as plain text.
-- `GET /apps/<uid>`: app dashboard with lifecycle actions, compose source, and services.
-- `GET /apps/<uid>/deployments`: deployment history for the app.
-- `GET /apps/<uid>/settings`: app dashboard settings for the app, its Compose source, and per-service rolling routing.
-- `POST /apps/<uid>/settings`: saves app fields, Compose source, service images, and per-service rolling routing.
-- `GET /apps/<uid>/environment`: upload, view, and edit the app env variables.
-- `POST /apps/<uid>/environment`: saves manually edited env content.
-- `POST /apps/<uid>/environment/upload`: replaces the env content with an uploaded `.env` file.
-- `POST /apps/<uid>/services`: adds a service to the app.
-- `POST /apps/<uid>/services/<uid>/deploy`: queues a deployment for the service.
-- `POST /apps/<uid>/services/<uid>/update`: pulls the latest image and queues a redeploy of the service.
-- `POST /apps/<uid>/start`: queues deploy actions for stopped services.
-- `POST /apps/<uid>/stop`: queues stop actions for running services.
-- `POST /apps/<uid>/restart`: queues restart actions for running services.
-- `GET /deployments`: recent deployments across all apps.
-- `GET /server`: current Cairn server version, uptime, CPU average, memory use, and update status.
-- `GET /metrics`: server-wide CPU, memory, and GPU overview.
-- `GET /metrics/live`: live metrics overview fragment.
-- `GET /metrics/resources`: per-app, system, and unmanaged CPU and memory table.
-- `GET /metrics/resources/live`: live resource table fragment.
-- `GET /metrics/network`: live speeds, range totals, and graphs per app and for the server.
-- `GET /metrics/network/live`: live network fragment for the selected range.
-- `POST /server/letsencrypt-email`: saves the LetsEncrypt email used for HTTPS certificates.
-- `POST /server/entrypoints`: adds or updates a custom Traefik entrypoint by name, port, and protocol.
-- `POST /server/entrypoints/delete`: deletes a custom Traefik entrypoint.
-- `GET /profile`: signed-in account details with sign out.
-- `GET /server/live`: live HTML fragment for the server metrics and update cards.
-- `POST /server/check-update`: starts a background check of the configured Cairn image.
-- `POST /server/update`: starts a Cairn-only image update when one is available.
-- `GET /setup`: first-run administrator setup.
-- `POST /setup`: creates the administrator and signs in.
-- `GET /login`: sign-in form.
-- `POST /login`: verifies credentials and sets the session cookie.
-- `POST /logout`: deletes the session and clears the cookie.
-- `GET /style.css`: embedded stylesheet.
-- `GET /live.js`: embedded live-region polling script.
-- `GET /new-app.js`: embedded new app form script.
-- `GET /sidebar.js`: embedded sidebar collapse script.
+- Apps: `GET /`, `GET|POST /apps`, `POST /apps/fetch-compose`.
+- App pages: `GET /apps/<uid>` (+ `deployments`, `settings`, `environment`, `storage`).
+- App writes: `POST .../settings`, `.../environment` (+ `/upload`), `.../services`, `.../start|stop|restart`.
+- Service writes: `POST /apps/<uid>/services/<uid>/deploy|update`.
+- Deployments: `GET /deployments`.
+- Server: `GET /server`, `GET /server/live`, `POST /server/check-update|update`.
+- Server config: `POST /server/letsencrypt-email`, `POST /server/entrypoints` (+ `/delete`).
+- Metrics: `GET /metrics`, `/metrics/resources`, `/metrics/network`, `/metrics/disk`, each with `?range=` where applicable, plus `/live` fragments for overview, resources, and network.
+- Auth: `GET|POST /setup`, `GET|POST /login`, `POST /logout`, `GET /profile`.
+- Assets: `GET /style.css`, `/live.js`, `/new-app.js`, `/sidebar.js`.
+
+## Behavior
+
+- New app = name + optional description + Compose (paste or load from link).
+- Services are detected from Compose and created stopped, rolling off.
+- Creating an app starts nothing.
+- Settings edits name, description, Compose, and per-service image/routing.
+- Compose service names must match existing services on save.
+- Rolling routing comes from Settings fields, not Compose labels.
+- Environment values are masked in the list, visible only in the editor.
+- Writes redirect on success, re-render with errors on invalid input.
+- Invalid input never reaches the store.
+- Only usable lifecycle actions render, on one line.
+- Sidebars collapse to icons and remember the choice, including on narrow screens.
 
 ## Live regions
 
-Any element with `data-live-url` is refreshed by `/live.js`.
-`data-live-interval` sets the poll interval in milliseconds and defaults to 2000.
-The endpoint returns the element's replacement inner HTML, not a full page.
-Keep the live element itself in the page and put the changing content inside it.
-The script pauses while the tab is hidden and refreshes immediately when it becomes visible.
-Polling stops for elements that leave the document.
-Fragments should not contain nested live regions.
-The Server page uses this for metrics and update status so uptime and check results update without a reload.
-
-## New apps
-
-The new app form takes a name, an optional description, and Compose source.
-Compose source can be pasted into the editor or loaded from an http or https link.
-The Load from link button posts the link to `POST /apps/fetch-compose` and fills the editor with the response.
-The server detects the Compose services on submit and creates them stopped with rolling off.
-Configure rolling and routing for them afterwards on the app Settings page.
-Creating an app never queues a deployment, so nothing starts until a service is deployed from its app page.
-
-## App dashboard
-
-Every app page uses a second sidebar with Overview, Environment, Deployments, Flipper, Metrics, Storage, and Settings.
-Only Overview, Environment, and Settings are implemented.
-The other entries render disabled until their pages exist.
-Start, Stop, and Restart act on the whole app and queue per-service deployment actions.
-Only usable actions render, on one line.
-Button availability follows each service's desired state and the server checks it again on submit.
-Both sidebars collapse to icon-only mode and remember the choice.
-On narrow screens both sidebars stay as icon-only sidebars instead of becoming top bars.
-Settings edits the app name, description, and Compose source.
-The Compose service names must still match the existing services when saving.
-Settings also edits each service's image through the Compose source plus its rolling toggle, HTTPS toggle, and routing fields.
-HTTP routing is a host and a container port served on the `web` entrypoint.
-TCP and UDP routing are separate `entrypoint:port` line lists.
-Rolling routing comes from these stored fields, not from Compose labels.
-The Environment page takes a `.env` upload or manual `KEY=value` edits.
-Variable values are masked in the list and shown only in the editor.
-The updater reconciles entrypoints within seconds of a save, so no request waits on a Traefik restart.
-
-## Writes
-
-Forms submit POST requests and redirect on success so a refresh does not resubmit.
-Invalid input re-renders the form with a message and never reaches the store.
-Deploying a service inserts a `pending` deployment with the service image.
-The updater is responsible for advancing that row through `running`, `succeeded`, or `failed`.
-State-changing forms rely on the session cookie's `SameSite=Lax` setting for cross-site protection.
+- `data-live-url` elements poll via `/live.js`; `data-live-interval` is ms (default 2000).
+- Endpoints return inner HTML fragments, not full pages.
+- Polling pauses in hidden tabs and resumes on visibility.
+- No nested live regions inside fragments.
 
 ## Auth
 
-The web server always runs.
-When `flags.auth` is enabled, all pages except `/login`, `/setup`, and `/style.css` require a session.
-When the flag is disabled, the dashboard and write routes are public and login routes redirect to `/`.
-Server update actions remain disabled unless authentication is enabled.
-Only run without `auth` on a trusted network.
+- `flags.auth` on: everything except `/login`, `/setup`, and `/style.css` needs a session.
+- `flags.auth` off: dashboard and writes are public; login routes redirect to `/`.
+- Server updates stay disabled unless auth is enabled.
+- Without auth, run only on a trusted network.
 
-## Templates
+## Templates and config
 
-`assets.v` supports escaped `{{placeholders}}` and repeated sections using `{{#name}}...{{/name}}`.
-Every substituted value is HTML-escaped.
-Nav and account fragments are rendered from embedded templates.
-
-## Configuration
-
-Set `web_addr` in the config file or `CAIRN_WEB_ADDR` to change the listen address.
-The default is `:8080`.
-
-## Tests
-
-`web_test.v` drives the handler directly with synthetic requests and an in-memory store.
-It covers auth, the dashboard, writes, validation, escaping, empty states, and rendering.
+- `{{placeholders}}` are HTML-escaped; `{{#name}}...{{/name}}` repeats per item.
+- Listen address: `web_addr` or `CAIRN_WEB_ADDR` (default `:8080`).

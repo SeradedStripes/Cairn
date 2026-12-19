@@ -1,27 +1,18 @@
 # Auth
 
-Auth is disabled unless the `auth` feature flag is set.
-When enabled, the web server requires a session for application pages.
-
-## Setup
-
-The first visit to `/setup` creates the administrator account when no administrator exists.
-The password is hashed with bcrypt before it is stored.
-Later accounts can be created from inside the app once that page exists.
+- Disabled unless the `auth` feature flag is set.
+- First visit to `/setup` creates the administrator when none exists.
+- Passwords are bcrypt-hashed before storage.
+- Later accounts are created from inside the app.
 
 ## Sessions
 
-Login returns a random 26 character token in the `cairn_session` cookie.
-Only the SHA-256 hash of the token is stored in the `sessions` table.
-Sessions expire after `auth_session_ttl_hours`, which defaults to 168 hours.
-Logout deletes the session row and expires the cookie.
+- Login sets a random 26-character token in the `cairn_session` cookie.
+- Only the token's SHA-256 hash is stored.
+- Sessions expire after `auth_session_ttl_hours` (default 168).
+- Logout deletes the session row and expires the cookie.
 
-## Configuration
+## Config
 
-- Set `flags.auth` to `true` in the config file to enable auth.
-- Set `auth_session_ttl_hours` in the config file or `CAIRN_AUTH_SESSION_TTL_HOURS` to change the session lifetime.
-
-## Tests
-
-`auth_test.v` uses an in-memory store to cover setup, hashing, login, expiry, logout, and cookies.
-The rqlite-backed store is exercised end to end in CI.
+- `flags.auth: true` enables auth.
+- `auth_session_ttl_hours` or `CAIRN_AUTH_SESSION_TTL_HOURS` sets the lifetime.
