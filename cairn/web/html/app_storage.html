@@ -1,5 +1,8 @@
 <p class="crumbs"><a href="/">Apps</a> / <a href="/apps/{{app_uid}}">{{app_name}}</a> / Storage</p>
 <h1>Storage</h1>
+<nav class="network-ranges" aria-label="Time range">
+{{range_links}}
+</nav>
 {{storage_cards}}
 {{storage_table}}
 <p class="meta">Rootfs includes image layers, so a layer shared by several containers is counted once per container.</p>

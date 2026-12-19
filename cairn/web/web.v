@@ -132,10 +132,10 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 					return s.metrics_live()
 				}
 				'/metrics/resources' {
-					return s.metrics_resources_page(user)
+					return s.metrics_resources_page(req, user)
 				}
 				'/metrics/resources/live' {
-					return s.metrics_resources_live()
+					return s.metrics_resources_live(req)
 				}
 				'/metrics/network' {
 					return s.metrics_network_page(req, user)
@@ -144,7 +144,7 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 					return s.metrics_network_live(req)
 				}
 				'/metrics/disk' {
-					return s.metrics_disk_page(user)
+					return s.metrics_disk_page(req, user)
 				}
 				'/server/live' {
 					return s.server_live()
@@ -184,7 +184,7 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 							return s.app_deployments_page(parts[0], user)
 						}
 						if parts.len == 2 && parts[1] == 'storage' {
-							return s.app_storage_page(parts[0], user)
+							return s.app_storage_page(req, parts[0], user)
 						}
 						return not_found()
 					}

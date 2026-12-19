@@ -1,5 +1,8 @@
 <h1>Resource Usage</h1>
 <p class="meta">CPU and memory per app, plus system and unmanaged totals.</p>
-<section aria-label="Resource usage" data-live-url="/metrics/resources/live" data-live-interval="3000">
+<nav class="network-ranges" aria-label="Time range">
+{{range_links}}
+</nav>
+<section aria-label="Resource usage" data-live-url="/metrics/resources/live?range={{range_key}}" data-live-interval="3000">
 {{metrics_table}}
 </section>

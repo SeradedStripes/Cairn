@@ -15,18 +15,22 @@ pub:
 }
 
 pub struct MetricsRow {
-pub:
+pub mut:
+	scope    string
 	label    string
 	cpu      f64
 	mem      u64
 	services []ServiceMetricsRow
+	points   []db.ResourcePoint
 }
 
 pub struct ServiceMetricsRow {
-pub:
-	name string
-	cpu  f64
-	mem  u64
+pub mut:
+	scope  string
+	name   string
+	cpu    f64
+	mem    u64
+	points []db.ResourcePoint
 }
 
 // AggregateInput carries everything resource aggregation needs.
@@ -115,9 +119,10 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 			cairn_cpu += cpu
 			cairn_mem += mem
 			cairn_rows << ServiceMetricsRow{
-				name: name
-				cpu:  cpu
-				mem:  mem
+				scope: 'ctr:${name}'
+				name:  name
+				cpu:   cpu
+				mem:   mem
 			}
 			continue
 		}
@@ -135,9 +140,10 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 			unmanaged_cpu += cpu
 			unmanaged_mem += mem
 			unmanaged_rows << ServiceMetricsRow{
-				name: name
-				cpu:  cpu
-				mem:  mem
+				scope: 'ctr:${name}'
+				name:  name
+				cpu:   cpu
+				mem:   mem
 			}
 		}
 	}
@@ -161,6 +167,7 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 	}
 	mut rows := []MetricsRow{cap: input.apps.len + 2}
 	rows << MetricsRow{
+		scope: 'system'
 		label: 'System (host only)'
 		cpu:   residual_cpu
 		mem:   residual_mem
@@ -173,12 +180,14 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 				continue
 			}
 			service_rows << ServiceMetricsRow{
-				name: service.name
-				cpu:  cpu_by_service[key] or { 0.0 }
-				mem:  mem_by_service[key] or { u64(0) }
+				scope: 'svc:${service.uid}'
+				name:  service.name
+				cpu:   cpu_by_service[key] or { 0.0 }
+				mem:   mem_by_service[key] or { u64(0) }
 			}
 		}
 		rows << MetricsRow{
+			scope:    app.uid
 			label:    app.name
 			cpu:      cpu_by_app[app.uid] or { 0.0 }
 			mem:      mem_by_app[app.uid] or { u64(0) }
@@ -187,6 +196,7 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 	}
 	cairn_rows.sort(a.name < b.name)
 	rows << MetricsRow{
+		scope:    'cairn'
 		label:    'Cairn'
 		cpu:      cairn_cpu
 		mem:      cairn_mem
@@ -194,6 +204,7 @@ pub fn aggregate_resources(input AggregateInput, host HostMetrics) []MetricsRow 
 	}
 	unmanaged_rows.sort(a.name < b.name)
 	rows << MetricsRow{
+		scope:    'unmanaged'
 		label:    'Unmanaged'
 		cpu:      unmanaged_cpu
 		mem:      unmanaged_mem

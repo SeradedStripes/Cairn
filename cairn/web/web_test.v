@@ -16,6 +16,8 @@ mut:
 	settings_data   map[string]string
 	entrypoint_data map[string]string
 	network_data    []db.NetworkSample
+	resource_data   []db.ResourceSample
+	disk_data       []db.DiskSample
 	service_data    map[string][]db.Service
 	deployment_data map[string][]db.Deployment
 	recent_data     []db.DeploymentSummary
@@ -301,6 +303,88 @@ fn (s TestStore) network_first_ts(scope string) !i64 {
 	mut first := i64(0)
 	for sample in s.network_data {
 		if sample.scope == scope && (first == 0 || sample.ts < first) {
+			first = sample.ts
+		}
+	}
+	return first
+}
+
+fn (s TestStore) resource_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]db.ResourceSeriesPoint {
+	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
+	mut points := []db.ResourceSeriesPoint{}
+	for scope in scopes {
+		mut sums := map[i64][]f64{}
+		mut counts := map[i64]int{}
+		for sample in s.resource_data {
+			if sample.scope != scope || sample.ts < since {
+				continue
+			}
+			key := (sample.ts / bucket) * bucket
+			old := sums[key] or { [0.0, 0.0] }
+			sums[key] = [old[0] + f64(sample.cpu_milli), old[1] + f64(sample.mem_bytes)]
+			counts[key] = (counts[key] or { 0 }) + 1
+		}
+		mut keys := sums.keys()
+		keys.sort()
+		for key in keys {
+			count := f64(counts[key] or { 1 })
+			points << db.ResourceSeriesPoint{
+				scope:     scope
+				ts:        key
+				cpu_milli: i64(sums[key][0] / count)
+				mem_bytes: u64(sums[key][1] / count)
+			}
+		}
+	}
+	return points
+}
+
+fn (s TestStore) disk_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]db.DiskSeriesPoint {
+	bucket := if bucket_seconds < 1 { i64(60) } else { bucket_seconds }
+	mut points := []db.DiskSeriesPoint{}
+	for scope in scopes {
+		mut sums := map[i64][]f64{}
+		mut counts := map[i64]int{}
+		for sample in s.disk_data {
+			if sample.scope != scope || sample.ts < since {
+				continue
+			}
+			key := (sample.ts / bucket) * bucket
+			old := sums[key] or { [0.0, 0.0, 0.0] }
+			sums[key] = [old[0] + f64(sample.rootfs_bytes), old[1] + f64(sample.writable_bytes),
+				old[2] + f64(sample.mounts_bytes)]
+			counts[key] = (counts[key] or { 0 }) + 1
+		}
+		mut keys := sums.keys()
+		keys.sort()
+		for key in keys {
+			count := f64(counts[key] or { 1 })
+			points << db.DiskSeriesPoint{
+				scope:          scope
+				ts:             key
+				rootfs_bytes:   u64(sums[key][0] / count)
+				writable_bytes: u64(sums[key][1] / count)
+				mounts_bytes:   u64(sums[key][2] / count)
+			}
+		}
+	}
+	return points
+}
+
+fn (s TestStore) resource_first_ts() !i64 {
+	mut first := i64(0)
+	for sample in s.resource_data {
+		if first == 0 || sample.ts < first {
+			first = sample.ts
+		}
+	}
+	return first
+}
+
+fn (s TestStore) disk_first_ts() !i64 {
+	mut first := i64(0)
+	for sample in s.disk_data {
+		if first == 0 || sample.ts < first {
 			first = sample.ts
 		}
 	}
@@ -1395,6 +1479,15 @@ fn test_metrics_pages_and_live_fragments() {
 			desired_state: 'running'
 		},
 	]
+	hist_now := time.now().unix()
+	store.resource_data = [
+		db.ResourceSample{ scope: 'system', ts: hist_now - 120, cpu_milli: 25000, mem_bytes: 536870912, resolution: 'raw' },
+		db.ResourceSample{ scope: 'system', ts: hist_now - 60, cpu_milli: 50000, mem_bytes: 1073741824, resolution: 'raw' },
+		db.ResourceSample{ scope: app_uid, ts: hist_now - 60, cpu_milli: 15000, mem_bytes: 167772160, resolution: 'raw' },
+		db.ResourceSample{ scope: 'svc:${svc_uid}', ts: hist_now - 60, cpu_milli: 15000, mem_bytes: 167772160, resolution: 'raw' },
+		db.ResourceSample{ scope: 'ctr:cairn-traefik', ts: hist_now - 60, cpu_milli: 99000, mem_bytes: 536870912, resolution: 'raw' },
+		db.ResourceSample{ scope: 'ctr:portainer', ts: hist_now - 60, cpu_milli: 5000, mem_bytes: 67108864, resolution: 'raw' },
+	]
 	mut server := new(auth.new(store, 1), store, false)
 	server.set_container_stats_fn(fn () ![]containerd.ContainerStats {
 		return [
@@ -1445,12 +1538,17 @@ fn test_metrics_pages_and_live_fragments() {
 	assert resources.body.contains('<td>160.0 MiB</td>')
 	assert resources.body.contains('<td>Unmanaged</td>')
 	assert resources.body.contains('<td>Cairn</td>')
-	assert resources.body.contains('cairn-traefik - 99.0%')
+	assert resources.body.contains('<td>cairn-traefik</td>')
+	assert resources.body.contains('<td>99.0%</td>')
 	assert resources.body.contains('<td>5.0%</td>')
 	assert resources.body.contains('<td>64.0 MiB</td>')
-	assert resources.body.contains('resource-services')
-	assert resources.body.contains('web - 15.0%')
-	assert resources.body.contains('portainer - 5.0%')
+	assert resources.body.contains('network-services')
+	assert resources.body.contains('<td>web</td>')
+	assert resources.body.contains('<td>portainer</td>')
+	assert resources.body.contains('href="/metrics/resources?range=24h"')
+	assert resources.body.contains('>CPU</text>')
+	assert resources.body.contains('>Memory</text>')
+	assert resources.body.contains('>50%</text>')
 	assert !resources.body.contains('GPU')
 
 	resources_live := server.handle(get_request('/metrics/resources/live'))
@@ -1615,6 +1713,12 @@ fn test_metrics_resources_partial_cgroup_uses_container_values() {
 
 fn test_disk_pages_render_usage_and_storage() {
 	mut store := seeded_app_store('running')
+	disk_now := time.now().unix()
+	store.disk_data = [
+		db.DiskSample{ scope: 'app1', ts: disk_now - 3600, rootfs_bytes: 104857600, writable_bytes: 5242880, mounts_bytes: 52428800, resolution: 'raw' },
+		db.DiskSample{ scope: 'app1', ts: disk_now - 60, rootfs_bytes: 104857600, writable_bytes: 10485760, mounts_bytes: 52428800, resolution: 'raw' },
+		db.DiskSample{ scope: 'svc:svc1', ts: disk_now - 60, rootfs_bytes: 104857600, writable_bytes: 10485760, mounts_bytes: 52428800, resolution: 'raw' },
+	]
 	mut server := new(auth.new(store, 1), store, false)
 	server.set_disk_usage_fn(fn () !containerd.DiskUsage {
 		return containerd.DiskUsage{
@@ -1648,6 +1752,9 @@ fn test_disk_pages_render_usage_and_storage() {
 	assert disk.body.contains('<td>150.0 MiB</td>')
 	assert disk.body.contains('<td>Cairn</td>')
 	assert disk.body.contains('/data')
+	assert disk.body.contains('href="/metrics/disk?range=24h"')
+	assert disk.body.contains('>Total</text>')
+	assert disk.body.contains('>Writable</text>')
 
 	storage := server.handle(get_request('/apps/app1/storage'))
 	assert storage.status_code == 200
@@ -1655,6 +1762,7 @@ fn test_disk_pages_render_usage_and_storage() {
 	assert storage.body.contains('>Storage</span>')
 	assert storage.body.contains('<td>demo</td>')
 	assert storage.body.contains('/host/data')
+	assert storage.body.contains('href="/apps/app1/storage?range=24h"')
 }
 
 fn test_format_load_time_units() {

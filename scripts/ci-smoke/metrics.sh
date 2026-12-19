@@ -48,4 +48,16 @@ if ! printf '%s' "$metrics_disk" | grep -q 'Disk Usage' \
 	exit 1
 fi
 
+metrics_resources_week=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/metrics/resources?range=7d")
+if ! printf '%s' "$metrics_resources_week" | grep -q 'System (host only)'; then
+	echo 'cairn integration: ranged resource usage page did not render' >&2
+	exit 1
+fi
+
+metrics_disk_week=$(curl -fsS --max-time 15 -b "$cookie_file" "${web_addr}/metrics/disk?range=7d")
+if ! printf '%s' "$metrics_disk_week" | grep -q 'Disk Usage'; then
+	echo 'cairn integration: ranged disk usage page did not render' >&2
+	exit 1
+fi
+
 echo 'cairn integration: metrics pages and live fragments rendered'

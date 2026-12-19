@@ -18,14 +18,67 @@ fn (s Server) metrics_live() http.Response {
 		metrics.format_rate(up_rate)))
 }
 
-fn (s Server) metrics_resources_page(user db.User) http.Response {
-	_, rows, _, _, _ := s.metrics_data()
-	return html_response(.ok, render_metrics_resources(rows, user.username, s.auth_enabled))
+fn (s Server) metrics_resources_page(req http.Request, user db.User) http.Response {
+	range_key := network_range_key(req)
+	return html_response(.ok, render_metrics_resources(s.resource_rows(range_key), range_key,
+		user.username, s.auth_enabled))
 }
 
-fn (s Server) metrics_resources_live() http.Response {
-	_, rows, _, _, _ := s.metrics_data()
-	return html_response(.ok, render_metrics_table(rows))
+fn (s Server) metrics_resources_live(req http.Request) http.Response {
+	range_key := network_range_key(req)
+	return html_response(.ok, render_metrics_table(s.resource_rows(range_key),
+		metrics.is_short_range(range_key)))
+}
+
+// resource_rows attaches recorded CPU/memory history to the live resource rows.
+fn (s Server) resource_rows(range_key string) []metrics.MetricsRow {
+	_, mut rows, _, _, _ := s.metrics_data()
+	mut scopes := []string{}
+	for row in rows {
+		if row.scope != '' {
+			scopes << row.scope
+		}
+		for service in row.services {
+			if service.scope != '' {
+				scopes << service.scope
+			}
+		}
+	}
+	since, bucket := s.resource_range_bounds(range_key)
+	mut by_scope := map[string][]db.ResourcePoint{}
+	for point in s.store.resource_series_for_scopes(scopes, since, bucket) or { []db.ResourceSeriesPoint{} } {
+		by_scope[point.scope] << db.ResourcePoint{
+			ts:        point.ts
+			cpu_milli: point.cpu_milli
+			mem_bytes: point.mem_bytes
+		}
+	}
+	for i in 0 .. rows.len {
+		rows[i].points = by_scope[rows[i].scope] or { []db.ResourcePoint{} }
+		for j in 0 .. rows[i].services.len {
+			scope := rows[i].services[j].scope
+			rows[i].services[j].points = by_scope[scope] or { []db.ResourcePoint{} }
+		}
+	}
+	return rows
+}
+
+fn (s Server) resource_range_bounds(range_key string) (i64, i64) {
+	mut first := i64(0)
+	if range_key == 'all' {
+		first = s.store.resource_first_ts() or { i64(0) }
+	}
+	return metrics.range_bounds(range_key, time.now().unix(), first)
+}
+
+fn (s Server) disk_range_bounds(range_key string) (i64, i64) {
+	mut first := i64(0)
+	if range_key == 'all' {
+		first = s.store.disk_first_ts() or { i64(0) }
+	}
+	since, bucket := metrics.range_bounds(range_key, time.now().unix(), first)
+	// Disk samples arrive every 15 minutes, so finer buckets only add gaps.
+	return since, if bucket < 900 { i64(900) } else { bucket }
 }
 
 fn (s Server) metrics_network_page(req http.Request, user db.User) http.Response {
@@ -41,14 +94,17 @@ fn (s Server) metrics_network_live(req http.Request) http.Response {
 		metrics.is_short_range(range_key)))
 }
 
-fn (mut s Server) metrics_disk_page(user db.User) http.Response {
-	rows, totals := s.disk_data()
-	return html_response(.ok, render_metrics_disk(rows, totals, user.username, s.auth_enabled))
+fn (mut s Server) metrics_disk_page(req http.Request, user db.User) http.Response {
+	range_key := network_range_key(req)
+	rows, totals := s.disk_data(range_key)
+	return html_response(.ok, render_metrics_disk(rows, totals, range_key, user.username,
+		s.auth_enabled))
 }
 
-fn (mut s Server) app_storage_page(uid string, user db.User) http.Response {
+fn (mut s Server) app_storage_page(req http.Request, uid string, user db.User) http.Response {
 	app := s.store.app_by_uid(uid) or { return not_found() }
-	rows, _ := s.disk_data()
+	range_key := network_range_key(req)
+	rows, _ := s.disk_data(range_key)
 	mut app_row := metrics.DiskRow{ uid: app.uid, label: app.name }
 	for row in rows {
 		if row.uid == app.uid {
@@ -56,12 +112,13 @@ fn (mut s Server) app_storage_page(uid string, user db.User) http.Response {
 			break
 		}
 	}
-	return html_response(.ok, render_app_storage(app, app_row, user.username, s.auth_enabled))
+	return html_response(.ok, render_app_storage(app, app_row, range_key, user.username,
+		s.auth_enabled))
 }
 
 // disk_data aggregates measured container and image disk usage.
 // Raw measurements are cached for a minute because du walks can be slow.
-fn (mut s Server) disk_data() ([]metrics.DiskRow, metrics.DiskTotals) {
+fn (mut s Server) disk_data(range_key string) ([]metrics.DiskRow, metrics.DiskTotals) {
 	apps := s.store.app_summaries() or { []db.AppSummary{} }
 	mut svc_by_uid := map[string]db.Service{}
 	mut services_by_app := map[string][]db.Service{}
@@ -82,12 +139,33 @@ fn (mut s Server) disk_data() ([]metrics.DiskRow, metrics.DiskTotals) {
 			}
 		}
 	}
+	mut scopes := ['cairn', 'unmanaged']
+	for app in apps {
+		scopes << app.uid
+		for service in services_by_app[app.uid] or { []db.Service{} } {
+			scopes << 'svc:${service.uid}'
+		}
+	}
+	for container in usage.containers {
+		scopes << 'ctr:${container.name.trim_left('/')}'
+	}
+	since, bucket := s.disk_range_bounds(range_key)
+	mut points_by_scope := map[string][]db.DiskPoint{}
+	for point in s.store.disk_series_for_scopes(scopes, since, bucket) or { []db.DiskSeriesPoint{} } {
+		points_by_scope[point.scope] << db.DiskPoint{
+			ts:             point.ts
+			rootfs_bytes:   point.rootfs_bytes
+			writable_bytes: point.writable_bytes
+			mounts_bytes:   point.mounts_bytes
+		}
+	}
 	return metrics.aggregate_disk(metrics.DiskInput{
 		apps:            apps
 		services_by_app: services_by_app
 		svc_by_uid:      svc_by_uid
 		containers:      usage.containers
 		images:          usage.images
+		points_by_scope: points_by_scope
 	})
 }
 

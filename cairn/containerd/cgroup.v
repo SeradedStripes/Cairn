@@ -30,14 +30,47 @@ struct PidRef {
 	cgroup_path string
 }
 
+// ResourceCounter is one container's raw counters for interval sampling.
+pub struct ResourceCounter {
+pub:
+	name            string
+	cpu_usage_usec  u64
+	mem_working_set u64
+}
+
+// ResourceCounters is raw host-root and per-container counters, read once.
+pub struct ResourceCounters {
+pub:
+	containers     []ResourceCounter
+	root_cpu_usec  u64
+	root_mem       u64
+	root_cpu_known bool
+	root_mem_known bool
+	available      bool
+}
+
 // cgroup_usage samples the host cgroup root and each running container.
 // Cairn runs with pid host access, so /proc/1/root exposes the host tree.
 pub fn (c Client) cgroup_usage() !CgroupUsage {
 	started := time.now().unix_nano()
 	containers := c.containers()!
 	ps_ms := ms_since(started)
+	refs, scan_ms, inspect_ms := c.locate_container_refs(containers)
+	usage := sample_cgroup_usage(host_cgroup_root(), refs)
+	sample_ms := ms_since(started) - ps_ms - scan_ms - inspect_ms
+	total_ms := ms_since(started)
+	if total_ms > 400 {
+		eprintln('cairn containerd: cgroup_usage slow total=${total_ms}ms ps=${ps_ms}ms scan=${scan_ms}ms inspect=${inspect_ms}ms sample=${sample_ms}ms containers=${containers.len} located=${refs.len} available=${usage.available}')
+	}
+	return usage
+}
+
+// locate_container_refs maps containers to cgroup paths via /proc scan.
+// Containers the scan misses fall back to batched and per-container inspect.
+fn (c Client) locate_container_refs(containers []Container) ([]PidRef, i64, i64) {
+	scan_started := time.now().unix_nano()
 	path_by_name := scan_container_cgroup_paths(containers)
-	scan_ms := ms_since(started) - ps_ms
+	mut scan_ms := ms_since(scan_started)
 	mut refs := []PidRef{cap: containers.len}
 	mut missing := []string{cap: containers.len}
 	for container in containers {
@@ -68,13 +101,41 @@ pub fn (c Client) cgroup_usage() !CgroupUsage {
 		}
 		inspect_ms = ms_since(inspect_started)
 	}
-	usage := sample_cgroup_usage(host_cgroup_root(), refs)
-	sample_ms := ms_since(started) - ps_ms - scan_ms - inspect_ms
-	total_ms := ms_since(started)
-	if total_ms > 400 {
-		eprintln('cairn containerd: cgroup_usage slow total=${total_ms}ms ps=${ps_ms}ms scan=${scan_ms}ms inspect=${inspect_ms}ms sample=${sample_ms}ms containers=${containers.len} located=${refs.len} available=${usage.available}')
+	return refs, scan_ms, inspect_ms
+}
+
+// resource_counters reads raw cpu.stat and memory counters once, without sampling.
+pub fn (c Client) resource_counters() !ResourceCounters {
+	containers := c.containers()!
+	refs, _, _ := c.locate_container_refs(containers)
+	return read_resource_counters(host_cgroup_root(), refs)
+}
+
+fn read_resource_counters(root string, refs []PidRef) ResourceCounters {
+	mut containers := []ResourceCounter{cap: refs.len}
+	for container_ref in refs {
+		dir := root + container_ref.cgroup_path
+		mem, mem_ok := read_working_set(dir)
+		cpu, cpu_ok := read_cpu_usage_usec(dir)
+		if !mem_ok || !cpu_ok {
+			continue
+		}
+		containers << ResourceCounter{
+			name:            container_ref.name
+			cpu_usage_usec:  cpu
+			mem_working_set: mem
+		}
 	}
-	return usage
+	root_cpu, root_cpu_ok := read_cpu_usage_usec(root)
+	root_mem, root_mem_ok := read_working_set(root)
+	return ResourceCounters{
+		containers:     containers
+		root_cpu_usec:  root_cpu
+		root_mem:       root_mem
+		root_cpu_known: root_cpu_ok
+		root_mem_known: root_mem_ok
+		available:      containers.len > 0 || root_cpu_ok || root_mem_ok
+	}
 }
 
 fn host_cgroup_root() string {

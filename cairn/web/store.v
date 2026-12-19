@@ -17,6 +17,10 @@ pub interface Store {
 	network_recent_for_scopes(scopes []string, since i64) ![]db.NetworkSample
 	network_first_ts(scope string) !i64
 	network_scopes_with_prefix(prefix string) ![]string
+	resource_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]db.ResourceSeriesPoint
+	disk_series_for_scopes(scopes []string, since i64, bucket_seconds i64) ![]db.DiskSeriesPoint
+	resource_first_ts() !i64
+	disk_first_ts() !i64
 	traefik_entrypoints() ![]db.TraefikEntrypoint
 mut:
 	create_app_with_services(name string, description string, compose string, services []db.NewService) !string

@@ -19,6 +19,7 @@ Generate one with `new_uid()`.
 - `apps`: `uid`, unique `name`, optional `description`, the compose source, and the env content.
 - `services`: `uid`, `app_uid`, a `name` that is not unique, image, rolling flag, desired state, and optional HTTP/TCP/UDP routing fields.
 Services created with an app start with `desired_state` set to `stopped`.
+- `resource_samples` and `disk_samples`: gauge history for resource and disk charts, with raw/hour/day resolutions.
 - `deployments`: `uid`, `app_uid`, `service_uid`, image, action (`deploy`, `stop`, `restart`, or `update`), status, and timestamps.
 - `users`: `uid`, team group, unique `username`, bcrypt `password_hash`, and admin flag.
 - `sessions`: SHA-256 `token_hash`, `user_uid`, and expiry.

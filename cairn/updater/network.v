@@ -23,6 +23,10 @@ pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_s
 		interval = network_collector_interval
 	}
 	mut previous := map[string]NetworkCounters{}
+	mut resource_state := ResourceCollectorState{
+		previous_cpu: map[string]u64{}
+	}
+	mut last_disk := i64(0)
 	mut last_error := ''
 	mut last_rollup := i64(0)
 	for {
@@ -33,7 +37,24 @@ pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_s
 				last_error = message
 			}
 		}
+		collect_resource_once(store, nerdctl, mut resource_state) or {
+			message := normalize_sync_error('resource: ${err}')
+			if message != last_error {
+				eprintln('cairn resource collector: ${message}')
+				last_error = message
+			}
+		}
 		now := time.now().unix()
+		if now - last_disk >= disk_sample_interval_seconds {
+			last_disk = now
+			collect_disk_once(store, nerdctl) or {
+				message := normalize_sync_error('disk: ${err}')
+				if message != last_error {
+					eprintln('cairn disk collector: ${message}')
+					last_error = message
+				}
+			}
+		}
 		if now - last_rollup >= network_rollup_interval_seconds {
 			rollup_network(store, now) or {
 				message := normalize_sync_error('${err}')
@@ -135,4 +156,5 @@ fn counter_delta(mut previous map[string]NetworkCounters, key string, rx u64, tx
 fn rollup_network(store &db.Client, now i64) ! {
 	store.rollup_network_samples(now - network_raw_retention_seconds, i64(3600), 'raw', 'hour')!
 	store.rollup_network_samples(now - network_hourly_retention_seconds, i64(86400), 'hour', 'day')!
+	rollup_history(store, now)!
 }

@@ -18,11 +18,13 @@ fn test_migrations_create_schema() {
 	assert table_exists(conn, 'settings')!
 	assert table_exists(conn, 'traefik_entrypoints')!
 	assert table_exists(conn, 'network_samples')!
+	assert table_exists(conn, 'resource_samples')!
+	assert table_exists(conn, 'disk_samples')!
 }
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 8
+	assert list.len == 9
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -50,6 +52,10 @@ fn test_migration_files_are_embedded() {
 	assert list[7].version == 8
 	assert list[7].name == 'network_samples'
 	assert list[7].source.contains('CREATE TABLE IF NOT EXISTS network_samples')
+	assert list[8].version == 9
+	assert list[8].name == 'history_samples'
+	assert list[8].source.contains('CREATE TABLE IF NOT EXISTS resource_samples')
+	assert list[8].source.contains('CREATE TABLE IF NOT EXISTS disk_samples')
 }
 
 fn test_split_sql_statements() {

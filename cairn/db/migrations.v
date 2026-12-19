@@ -55,6 +55,11 @@ fn migrations() []Migration {
 			name:    'network_samples'
 			source:  $embed_file('migrations/0008_network_samples.sql').to_string()
 		},
+		Migration{
+			version: 9
+			name:    'history_samples'
+			source:  $embed_file('migrations/0009_history_samples.sql').to_string()
+		},
 	]
 }
 

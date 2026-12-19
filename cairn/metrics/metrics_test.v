@@ -85,6 +85,8 @@ fn test_aggregate_disk_attributes_containers() {
 		images:          [containerd.ImageUsage{ id: 'i1', name: 'nginx:alpine', size_bytes: 209715200 }]
 	})
 	assert rows[0].uid == 'app1' && rows[0].label == 'Demo'
+	assert rows[0].scope == 'app1'
+	assert rows[0].services[0].scope == 'svc:svc1'
 	assert rows[0].rootfs == 104857600 && rows[0].writable == 10485760
 	assert rows[0].mounts == 52428800 && rows[0].total == 157286400
 	assert rows[0].services[0].name == 'web'
@@ -151,12 +153,16 @@ fn test_aggregate_resources_residual_and_cairn_row() {
 		name_by_id:      map[string]string{}
 	}, host)
 	assert rows[0].label == 'System (host only)'
+	assert rows[0].scope == 'system'
 	assert rows[0].cpu == 83.0
 	assert rows[0].mem == 1073741824 - (175 * 1048576)
 	assert rows[1].label == 'Demo'
 	assert rows[1].cpu == 10.0
 	assert rows[1].mem == 100 * 1048576
 	assert rows[1].services[0].name == 'web'
+	assert rows[1].scope == 'app1'
+	assert rows[1].services[0].scope == 'svc:svc1'
+	assert rows[2].services[0].scope == 'ctr:cairn-traefik'
 	assert rows[2].label == 'Cairn'
 	assert rows[2].cpu == 5.0
 	assert rows[3].label == 'Unmanaged'

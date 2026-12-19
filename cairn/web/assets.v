@@ -377,14 +377,17 @@ fn render_metrics_cards(host metrics.HostMetrics, container_count int, network_d
 	})
 }
 
-fn render_metrics_resources(rows []metrics.MetricsRow, username string, auth_enabled bool) string {
-	content := metrics_resources_template.replace('{{metrics_table}}', render_metrics_table(rows))
+fn render_metrics_resources(rows []metrics.MetricsRow, range_key string, username string, auth_enabled bool) string {
+	content := metrics_resources_template.replace('{{range_links}}',
+		range_links(range_key, '/metrics/resources')).replace('{{range_key}}', range_key).replace('{{metrics_table}}',
+		render_metrics_table(rows, metrics.is_short_range(range_key)))
 	return render_metrics_dashboard('resources', content, username, auth_enabled)
 }
 
-fn render_metrics_disk(rows []metrics.DiskRow, totals metrics.DiskTotals, username string, auth_enabled bool) string {
-	content := metrics_disk_template.replace('{{disk_cards}}', render_disk_cards(totals)).replace('{{disk_table}}',
-		render_disk_table(rows))
+fn render_metrics_disk(rows []metrics.DiskRow, totals metrics.DiskTotals, range_key string, username string, auth_enabled bool) string {
+	content := metrics_disk_template.replace('{{range_links}}',
+		range_links(range_key, '/metrics/disk')).replace('{{disk_cards}}', render_disk_cards(totals)).replace('{{disk_table}}',
+		render_disk_table(rows, metrics.is_short_range(range_key)))
 	return render_metrics_dashboard('disk', content, username, auth_enabled)
 }
 
@@ -397,30 +400,42 @@ fn render_disk_cards(totals metrics.DiskTotals) string {
 		'</div>'
 }
 
-fn render_disk_table(rows []metrics.DiskRow) string {
-	mut html := '<div class="table-wrap"><table class="metrics resources-table"><thead><tr><th></th><th>Resource</th><th>Rootfs</th><th>Writable</th><th>Mounts</th><th>Total</th></tr></thead><tbody>'
+fn render_disk_table(rows []metrics.DiskRow, short_time bool) string {
+	mut html := '<div class="table-wrap"><table class="metrics resources-table"><thead><tr><th></th><th>Resource</th><th>Rootfs</th><th>Writable</th><th>Mounts</th><th>Total</th><th>Graph</th></tr></thead><tbody>'
 	for row in rows {
 		mut toggle := ''
-		mut subrow := ''
 		if row.services.len > 0 {
 			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
-			mut items := ''
-			for service in row.services {
-				mut lines := ''
-				for line in service.containers {
-					lines += '${escape_html(line).replace('\n', '<br>')}<br>'
-				}
-				items += '<li><strong>${escape_html(service.name)}</strong> - ${metrics.format_bytes(service.total)}<ul class="resource-services">${lines}</ul></li>'
-			}
-			subrow = '<tr class="deployment-error-row resource-subrow"><td colspan="6"><ul class="resource-services">${items}</ul></td></tr>'
 		}
-		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${metrics.format_bytes(row.rootfs)}</td><td>${metrics.format_bytes(row.writable)}</td><td>${metrics.format_bytes(row.mounts)}</td><td>${metrics.format_bytes(row.total)}</td></tr>${subrow}'
+		graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle graph">▥</summary></details>'
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${metrics.format_bytes(row.rootfs)}</td><td>${metrics.format_bytes(row.writable)}</td><td>${metrics.format_bytes(row.mounts)}</td><td>${metrics.format_bytes(row.total)}</td><td>${graph_toggle}</td></tr>'
+		html += disk_detail_row(row, short_time)
 	}
 	html += '</tbody></table></div>'
 	return html
 }
 
-fn render_app_storage(app db.App, row metrics.DiskRow, username string, auth_enabled bool) string {
+fn disk_detail_row(row metrics.DiskRow, short_time bool) string {
+	mut html := '<tr class="deployment-error-row network-detail-row"><td colspan="7">'
+	html += disk_chart(row.points, row.label, short_time)
+	if row.services.len > 0 {
+		html += '<div class="table-wrap"><table class="metrics network-services"><thead><tr><th></th><th>Service</th><th>Rootfs</th><th>Writable</th><th>Mounts</th><th>Total</th><th>Graph</th></tr></thead><tbody>'
+		for service in row.services {
+			service_graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle service graph">▥</summary></details>'
+			html += '<tr class="deployment-row network-service-row"><td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service graph details"><span aria-hidden="true">›</span></summary></details></td><td>${escape_html(service.name)}</td><td>${metrics.format_bytes(service.rootfs)}</td><td>${metrics.format_bytes(service.writable)}</td><td>${metrics.format_bytes(service.mounts)}</td><td>${metrics.format_bytes(service.total)}</td><td>${service_graph_toggle}</td></tr>'
+			mut lines := ''
+			for line in service.containers {
+				lines += '<li>${escape_html(line).replace('\n', '<br>')}</li>'
+			}
+			html += '<tr class="deployment-error-row service-graph-row"><td colspan="7"><ul class="resource-services">${lines}</ul>${disk_chart(service.points, service.name, short_time)}</td></tr>'
+		}
+		html += '</tbody></table></div>'
+	}
+	html += '</td></tr>'
+	return html
+}
+
+fn render_app_storage(app db.App, row metrics.DiskRow, range_key string, username string, auth_enabled bool) string {
 	mut content := render(app_storage_template, {
 		'app_uid':  app.uid
 		'app_name': app.name
@@ -431,34 +446,46 @@ fn render_app_storage(app db.App, row metrics.DiskRow, username string, auth_ena
 		'<article class="stat-card"><span class="stat-label">Mounts and volumes</span><strong class="stat-value">${metrics.format_bytes(row.mounts)}</strong></article>' +
 		'<article class="stat-card"><span class="stat-label">Total</span><strong class="stat-value">${metrics.format_bytes(row.total)}</strong><small class="stat-sub">rootfs plus mounts</small></article>' +
 		'</div>'
-	content = content.replace('{{storage_cards}}', cards).replace('{{storage_table}}',
-		render_disk_table([row]))
+	content = content.replace('{{range_links}}', range_links(range_key, '/apps/${app.uid}/storage')).replace('{{storage_cards}}', cards).replace('{{storage_table}}',
+		render_disk_table([row], metrics.is_short_range(range_key)))
 	content = render_app_dashboard(app, 'storage', content)
 	return render_layout('Storage', content, render_navigation('apps'), render_account(username,
 		auth_enabled))
 }
 
-fn render_metrics_table(rows []metrics.MetricsRow) string {
-	mut html := '<div class="table-wrap"><table class="metrics resources-table"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th></tr></thead><tbody>'
+fn render_metrics_table(rows []metrics.MetricsRow, short_time bool) string {
+	mut html := '<div class="table-wrap"><table class="metrics resources-table"><thead><tr><th></th><th>Resource</th><th>CPU</th><th>Memory</th><th>Graph</th></tr></thead><tbody>'
 	for row in rows {
 		mut toggle := ''
-		mut subrow := ''
 		if row.services.len > 0 {
 			toggle = '<details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service details"><span aria-hidden="true">›</span></summary></details>'
-			mut items := ''
-			for service in row.services {
-				items += '<li>${escape_html(service.name)} - ${service.cpu:.1f}% · ${metrics.format_bytes(service.mem)}</li>'
-			}
-			subrow = '<tr class="deployment-error-row resource-subrow"><td colspan="4"><ul class="resource-services">${items}</ul></td></tr>'
 		}
-		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${row.cpu:.1f}%</td><td>${metrics.format_bytes(row.mem)}</td></tr>${subrow}'
+		graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle graph">▥</summary></details>'
+		html += '<tr class="deployment-row resource-row"><td>${toggle}</td><td>${escape_html(row.label)}</td><td>${row.cpu:.1f}%</td><td>${metrics.format_bytes(row.mem)}</td><td>${graph_toggle}</td></tr>'
+		html += resource_detail_row(row, short_time)
 	}
 	html += '</tbody></table></div>'
 	return html
 }
 
+fn resource_detail_row(row metrics.MetricsRow, short_time bool) string {
+	mut html := '<tr class="deployment-error-row network-detail-row"><td colspan="5">'
+	html += resource_charts(row.points, row.label, short_time)
+	if row.services.len > 0 {
+		html += '<div class="table-wrap"><table class="metrics network-services"><thead><tr><th></th><th>Service</th><th>CPU</th><th>Memory</th><th>Graph</th></tr></thead><tbody>'
+		for service in row.services {
+			service_graph_toggle := '<details class="deployment-details graph-details"><summary class="deployment-toggle" aria-label="Toggle service graph">▥</summary></details>'
+			html += '<tr class="deployment-row network-service-row"><td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Toggle service graph details"><span aria-hidden="true">›</span></summary></details></td><td>${escape_html(service.name)}</td><td>${service.cpu:.1f}%</td><td>${metrics.format_bytes(service.mem)}</td><td>${service_graph_toggle}</td></tr>'
+			html += '<tr class="deployment-error-row service-graph-row"><td colspan="5">${resource_charts(service.points, service.name, short_time)}</td></tr>'
+		}
+		html += '</tbody></table></div>'
+	}
+	html += '</td></tr>'
+	return html
+}
+
 fn render_metrics_network(scopes []metrics.NetworkScopeData, range_key string, username string, auth_enabled bool) string {
-	mut content := metrics_network_template.replace('{{range_links}}', network_range_links(range_key))
+	mut content := metrics_network_template.replace('{{range_links}}', range_links(range_key, '/metrics/network'))
 	content = content.replace('{{network_fragment}}',
 		render_network_fragment(scopes, range_key == '24h' || range_key == '7d'))
 	content = content.replace('{{range_key}}', range_key)
@@ -509,45 +536,120 @@ fn network_detail_row(scope metrics.NetworkScopeData, short_time bool) string {
 	return html
 }
 
+struct ChartSeries {
+	label  string
+	color  string
+	values []f64
+}
+
 fn network_graph(points []db.NetworkPoint, label string, short_time bool) string {
 	if points.len == 0 {
 		return '<p class="meta">No network data recorded yet for this range.</p>'
 	}
-	mut max_value := 1.0
+	mut timestamps := []i64{cap: points.len}
+	mut down := []f64{cap: points.len}
+	mut up := []f64{cap: points.len}
 	for point in points {
-		if f64(point.rx) > max_value {
-			max_value = f64(point.rx)
-		}
-		if f64(point.tx) > max_value {
-			max_value = f64(point.tx)
+		timestamps << point.ts
+		down << f64(point.rx)
+		up << f64(point.tx)
+	}
+	series := [
+		ChartSeries{ label: 'Download', color: '#f472b6', values: down },
+		ChartSeries{ label: 'Upload', color: '#b3a0ae', values: up },
+	]
+	return line_graph(timestamps, series, 'bytes', short_time, '${label} network graph',
+		'No network data recorded yet for this range.')
+}
+
+fn resource_charts(points []db.ResourcePoint, label string, short_time bool) string {
+	if points.len == 0 {
+		return '<p class="meta">No CPU or memory history recorded yet for this range.</p>'
+	}
+	mut timestamps := []i64{cap: points.len}
+	mut cpu := []f64{cap: points.len}
+	mut mem := []f64{cap: points.len}
+	for point in points {
+		timestamps << point.ts
+		cpu << f64(point.cpu_milli) / 1000.0
+		mem << f64(point.mem_bytes)
+	}
+	cpu_series := [ChartSeries{ label: 'CPU', color: '#f472b6', values: cpu }]
+	mem_series := [ChartSeries{ label: 'Memory', color: '#b3a0ae', values: mem }]
+	return line_graph(timestamps, cpu_series, 'percent', short_time, '${label} CPU',
+		'No CPU or memory history recorded yet for this range.') +
+		line_graph(timestamps, mem_series, 'bytes', short_time, '${label} memory',
+			'No CPU or memory history recorded yet for this range.')
+}
+
+fn disk_chart(points []db.DiskPoint, label string, short_time bool) string {
+	if points.len == 0 {
+		return '<p class="meta">No disk history recorded yet for this range.</p>'
+	}
+	mut timestamps := []i64{cap: points.len}
+	mut total := []f64{cap: points.len}
+	mut rootfs := []f64{cap: points.len}
+	mut writable := []f64{cap: points.len}
+	mut mounts := []f64{cap: points.len}
+	for point in points {
+		timestamps << point.ts
+		total << f64(point.rootfs_bytes + point.mounts_bytes)
+		rootfs << f64(point.rootfs_bytes)
+		writable << f64(point.writable_bytes)
+		mounts << f64(point.mounts_bytes)
+	}
+	series := [
+		ChartSeries{ label: 'Total', color: '#f472b6', values: total },
+		ChartSeries{ label: 'Rootfs', color: '#b3a0ae', values: rootfs },
+		ChartSeries{ label: 'Writable', color: '#f9a8d4', values: writable },
+		ChartSeries{ label: 'Mounts', color: '#8a6d84', values: mounts },
+	]
+	return line_graph(timestamps, series, 'bytes', short_time, '${label} disk usage',
+		'No disk history recorded yet for this range.')
+}
+
+fn line_graph(timestamps []i64, series []ChartSeries, axis string, short_time bool, aria_label string, empty_message string) string {
+	if timestamps.len == 0 {
+		return '<p class="meta">${empty_message}</p>'
+	}
+	mut max_value := 1.0
+	for item in series {
+		for value in item.values {
+			if value > max_value {
+				max_value = value
+			}
 		}
 	}
-	down := graph_line(points, max_value, true)
-	up := graph_line(points, max_value, false)
-	mut svg := '<svg class="network-graph" viewBox="0 0 640 240" role="img" aria-label="${escape_html(label)} network graph">'
-	svg += '<rect x="60" y="6" width="12" height="5" fill="#f472b6"/><text x="76" y="14" font-size="11" fill="#f5eaf2">Download</text>'
-	svg += '<rect x="156" y="6" width="12" height="5" fill="#b3a0ae"/><text x="172" y="14" font-size="11" fill="#f5eaf2">Upload</text>'
+	if axis == 'percent' {
+		max_value = nice_percent_max(max_value)
+	}
+	mut svg := '<svg class="network-graph" viewBox="0 0 640 240" role="img" aria-label="${escape_html(aria_label)}">'
+	mut legend_x := 60
+	for item in series {
+		svg += '<rect x="${legend_x}" y="6" width="12" height="5" fill="${item.color}"/><text x="${legend_x + 16}" y="14" font-size="11" fill="#f5eaf2">${escape_html(item.label)}</text>'
+		legend_x += 24 + item.label.len * 7
+	}
 	for step in [0, 25, 50, 75, 100] {
 		y := 204 - int(f64(step) / 100.0 * 168.0)
-		value := u64(max_value * f64(step) / 100.0)
+		value := max_value * f64(step) / 100.0
 		svg += '<line x1="60" y1="${y}" x2="620" y2="${y}" stroke="#3d2c3a" stroke-width="1"/>'
-		svg += '<text x="56" y="${y + 3}" font-size="10" fill="#b3a0ae" text-anchor="end">${axis_format(value)}</text>'
+		svg += '<text x="56" y="${y + 3}" font-size="10" fill="#b3a0ae" text-anchor="end">${axis_label(value, axis)}</text>'
 	}
 	svg += '<line x1="60" y1="36" x2="60" y2="204" stroke="#3d2c3a" stroke-width="1"/>'
 	svg += '<line x1="60" y1="204" x2="620" y2="204" stroke="#3d2c3a" stroke-width="1"/>'
 	mut indexes := [0]
-	if points.len > 2 {
-		indexes << points.len / 2
+	if timestamps.len > 2 {
+		indexes << timestamps.len / 2
 	}
-	if points.len > 1 {
-		indexes << points.len - 1
+	if timestamps.len > 1 {
+		indexes << timestamps.len - 1
 	}
 	for pos, index in indexes {
-		x := graph_x(index, points.len)
-		t := time.unix(int(points[index].ts))
+		x := graph_x(index, timestamps.len)
+		t := time.unix(int(timestamps[index]))
 		text := if short_time { t.hhmm() } else { t.md() }
 		mut anchor := 'middle'
-		if points.len == 1 {
+		if timestamps.len == 1 {
 			anchor = 'middle'
 		} else if pos == 0 {
 			anchor = 'start'
@@ -556,8 +658,9 @@ fn network_graph(points []db.NetworkPoint, label string, short_time bool) string
 		}
 		svg += '<text x="${x}" y="222" font-size="10" fill="#b3a0ae" text-anchor="${anchor}">${text}</text>'
 	}
-	svg += '<polyline fill="none" stroke="#f472b6" stroke-width="2" points="${down}"/>'
-	svg += '<polyline fill="none" stroke="#b3a0ae" stroke-width="2" points="${up}"/>'
+	for item in series {
+		svg += '<polyline fill="none" stroke="${item.color}" stroke-width="2" points="${series_line(item.values, max_value)}"/>'
+	}
 	svg += '</svg>'
 	return svg
 }
@@ -569,15 +672,34 @@ fn graph_x(index int, count int) int {
 	return 60 + int(f64(index) * 560.0 / f64(count - 1))
 }
 
-fn graph_line(points []db.NetworkPoint, max_value f64, download bool) string {
+fn series_line(values []f64, max_value f64) string {
 	mut coords := ''
-	for i, point in points {
-		x := graph_x(i, points.len)
-		value := if download { f64(point.rx) } else { f64(point.tx) }
+	for i, value in values {
+		x := graph_x(i, values.len)
 		y := int(204.0 - (value / max_value) * 168.0)
 		coords += '${x},${y} '
 	}
 	return coords.trim_space()
+}
+
+// nice_percent_max rounds a percentage axis maximum up to a readable step.
+fn nice_percent_max(max_value f64) f64 {
+	for step in [1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1000.0] {
+		if max_value <= step {
+			return step
+		}
+	}
+	return f64(int(max_value / 500.0) + 1) * 500.0
+}
+
+fn axis_label(value f64, axis string) string {
+	if axis == 'percent' {
+		if value == f64(int(value)) {
+			return '${int(value)}%'
+		}
+		return '${value:.1f}%'
+	}
+	return axis_format(u64(value))
 }
 
 fn axis_format(bytes u64) string {
@@ -593,7 +715,7 @@ fn axis_format(bytes u64) string {
 	return '${bytes}B'
 }
 
-fn network_range_links(current string) string {
+fn range_links(current string, base string) string {
 	ranges := [
 		['24h', 'Last day'],
 		['7d', 'Last week'],
@@ -606,7 +728,7 @@ fn network_range_links(current string) string {
 	mut html := ''
 	for range in ranges {
 		active := if range[0] == current { ' aria-current="page"' } else { '' }
-		html += '<a href="/metrics/network?range=${range[0]}"${active}>${range[1]}</a>'
+		html += '<a href="${base}?range=${range[0]}"${active}>${range[1]}</a>'
 	}
 	return html
 }
