@@ -30,6 +30,8 @@ pub enum Script {
 	nerdctl_inspect
 	nerdctl_update_start
 	nerdctl_rm
+	nerdctl_compose_containers
+	nerdctl_logs
 }
 
 // run executes an embedded script with the given arguments.
@@ -80,6 +82,10 @@ fn source(script Script) string {
 		.nerdctl_inspect { $embed_file('scripts/nerdctl_inspect.sh').to_string() }
 		.nerdctl_update_start { $embed_file('scripts/nerdctl_update_start.sh').to_string() }
 		.nerdctl_rm { $embed_file('scripts/nerdctl_rm.sh').to_string() }
+		.nerdctl_compose_containers {
+			$embed_file('scripts/nerdctl_compose_containers.sh').to_string()
+		}
+		.nerdctl_logs { $embed_file('scripts/nerdctl_logs.sh').to_string() }
 	}
 }
 

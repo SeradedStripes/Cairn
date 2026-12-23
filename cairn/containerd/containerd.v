@@ -322,6 +322,9 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 		}
 		return error('nerdctl compose up failed: ${result.stderr.trim_space()}')
 	}
+	if !candidate_deploy {
+		c.verify_service_running(service, project_name)!
+	}
 	if candidate_deploy {
 		candidate := proxy.candidate_name(service, deployment)
 		backend := c.wait_ready(candidate) or {
@@ -612,6 +615,68 @@ fn is_transient_deploy_error(output string) bool {
 		|| lower.contains('i/o timeout') || lower.contains('tls handshake timeout')
 		|| lower.contains('failed to do request: get ')
 		|| (lower.contains('failed to copy') && lower.contains('httpreadseeker'))
+}
+
+// verify_service_running confirms the service container stays up after compose up.
+// compose up --detach exits 0 even when the container starts and immediately exits,
+// so without this check a crash-looping service is recorded as a successful deploy.
+// On failure, the last log lines are included in the error.
+fn (c Client) verify_service_running(service db.Service, project string) ! {
+	deadline := time.now().add(5 * time.second)
+	mut exited_id := ''
+	mut last_status := 'no container created'
+	for {
+		result := shell.run(.nerdctl_compose_containers, [c.nerdctl_bin, c.socket, project,
+			service.name])!
+		if result.exit_code != 0 {
+			return error('nerdctl ps failed after deploy: ${result.stderr.trim_space()}')
+		}
+		rows := parse_compose_ps(result.stdout)
+		for row in rows {
+			if row.status.starts_with('Up') {
+				return
+			}
+			exited_id = row.id
+			last_status = row.status
+		}
+		if rows.len == 0 {
+			last_status = 'no container created'
+		}
+		if time.now() >= deadline {
+			break
+		}
+		time.sleep(500 * time.millisecond)
+	}
+	mut detail := ''
+	if exited_id != '' {
+		logs := shell.run(.nerdctl_logs, [c.nerdctl_bin, c.socket, exited_id]) or {
+			shell.Result{}
+		}
+		lines := logs.stdout.trim_space()
+		if lines != '' {
+			detail = ': ${lines}'
+		}
+	}
+	return error('service ${service.name} is not running after deploy (${last_status})${detail}')
+}
+
+fn parse_compose_ps(output string) []Container {
+	mut rows := []Container{}
+	for line in output.split_into_lines() {
+		parts := line.trim_space().split('|')
+		if parts.len != 2 {
+			continue
+		}
+		id := parts[0].trim_space()
+		if id == '' {
+			continue
+		}
+		rows << Container{
+			id:     id
+			status: parts[1].trim_space()
+		}
+	}
+	return rows
 }
 
 fn yaml_string(value string) string {

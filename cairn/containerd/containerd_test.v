@@ -316,6 +316,10 @@ if [ "$1" = pull ]; then
 	printf "pull %s\n" "$2" >> "__LOG_PATH__"
 	exit __PULL_EXIT_CODE__
 fi
+if [ "$1" = ps ]; then
+	printf "abc123|Up 1 second\n"
+	exit 0
+fi
 [ "$1" = compose ]
 shift
 [ "$1" = --project-name ]
@@ -628,4 +632,63 @@ fn test_is_transient_deploy_error_matches_pull_resets_and_cni_races() {
 	assert !is_transient_deploy_error('env file /var/lib/cairn/apps/.env not found: no such file or directory')
 	assert !is_transient_deploy_error('nerdctl compose up failed: some other error')
 	assert !is_transient_deploy_error('')
+}
+
+fn test_deploy_fails_when_container_exits_immediately() {
+	log_path := os.join_path(os.temp_dir(), 'cairn-exit-test-${os.getpid()}-${time.now().unix_nano()}.log')
+	data_dir := os.join_path(os.temp_dir(), 'cairn-exit-data-${os.getpid()}-${time.now().unix_nano()}')
+	path := os.join_path(os.temp_dir(), 'cairn-fake-exit-${os.getpid()}-${time.now().unix_nano()}.sh')
+	mut script := r'#!/bin/sh
+set -eu
+shift 2
+if [ "$1" = network ]; then
+	exit 0
+fi
+if [ "$1" = compose ]; then
+	printf "compose ok\n" >> "__LOG_PATH__"
+	exit 0
+fi
+if [ "$1" = ps ]; then
+	printf "abc123|Exited (1) 3 seconds ago\n"
+	exit 0
+fi
+if [ "$1" = logs ]; then
+	printf "postgres: error: database files are incompatible\n"
+	exit 0
+fi
+exit 2
+'
+	script = script.replace('__LOG_PATH__', log_path)
+	os.write_file(path, script)!
+	os.chmod(path, 0o755)!
+	defer {
+		os.rm(path) or {}
+		os.rm(log_path) or {}
+		os.rmdir_all(data_dir) or {}
+	}
+	client := new(path, '/tmp/containerd.sock', data_dir, false, '/tmp/traefik', 'cairn-traefik')
+	client.deploy('services: {}\n', db.Service{
+		uid:     'svc1'
+		app_uid: 'app1'
+		name:    'db'
+	}, db.Deployment{
+		uid:   'dep1'
+		image: 'postgres:18'
+	}) or {
+		assert err.str().contains('is not running after deploy')
+		assert err.str().contains('Exited (1)')
+		assert err.str().contains('database files are incompatible')
+		return
+	}
+	assert false, 'expected deploy to fail when the container exits'
+}
+
+fn test_parse_compose_ps_rows() {
+	rows := parse_compose_ps('abc123|Up 5 seconds\ndef456|Exited (0) 1 minute ago\n')
+	assert rows.len == 2
+	assert rows[0].id == 'abc123'
+	assert rows[0].status.starts_with('Up')
+	assert rows[1].status.starts_with('Exited')
+	assert parse_compose_ps('').len == 0
+	assert parse_compose_ps('garbage line\n').len == 0
 }
