@@ -158,7 +158,25 @@ fn test_transform_injects_app_env_file() {
 	with_existing := manager.transform('services:\n  web:\n    image: nginx\n    env_file:\n      - .env\n',
 		app, service, db.Deployment{})!
 	doc2 := yaml.parse_text(with_existing)!
-	assert doc2.value('services.web.env_file').array().len == 1
+	entries2 := doc2.value('services.web.env_file').array()
+	assert entries2.len == 1
+	// Compose env_file is stripped; only Cairn's absolute entry remains.
+	assert entries2[0].string() == '/tmp/cairn-data/apps/app1/.env'
+
+	// Without Cairn env content, Compose env_file is stripped entirely
+	// so a missing or relative reference can never fail the deploy.
+	empty_app := db.App{
+		uid: 'app1'
+	}
+	no_env := manager.transform('services:\n  web:\n    image: nginx\n    env_file:\n      - .env\n',
+		empty_app, service, db.Deployment{})!
+	doc3 := yaml.parse_text(no_env)!
+	assert doc3.value('services.web.env_file') is yaml.Null
+
+	without_env := manager.transform('services:\n  web:\n    image: nginx\n', empty_app, service,
+		db.Deployment{})!
+	doc4 := yaml.parse_text(without_env)!
+	assert doc4.value('services.web.env_file') is yaml.Null
 }
 
 fn test_https_route_requires_acme_email_and_publishes_websecure() {

@@ -419,8 +419,11 @@ fn test_write_compose_files_writes_app_env() {
 	empty := db.Deployment{
 		uid: 'dep2'
 	}
+	// An empty env still leaves an (empty) .env file behind.
+	// Compose may reference it, and a missing file fails compose up.
 	client.write_compose_files('services: {}\n', service, empty)!
-	assert !os.exists(env_path)
+	assert os.exists(env_path)
+	assert os.read_file(env_path)! == ''
 }
 
 fn test_parse_container_inspect_disk_fields() {
@@ -617,4 +620,12 @@ fn test_is_cni_race_error_matches_firewall_chain_collision() {
 	assert is_cni_race_error('failed to call cni.Setup: plugin type="firewall" failed (add): running [iptables -N CNI-ADMIN]: CHAIN_USER_ADD failed (File exists)')
 	assert !is_cni_race_error('nerdctl compose up failed: some other error')
 	assert !is_cni_race_error('')
+}
+
+fn test_is_transient_deploy_error_matches_pull_resets_and_cni_races() {
+	assert is_transient_deploy_error('failed to call cni.Setup: plugin type="firewall" failed (add): CHAIN_USER_ADD failed (File exists)')
+	assert is_transient_deploy_error('failed to copy: httpReadSeeker: failed open: failed to do request: Get "https://production.cloudfront.docker.com/...": read: connection reset by peer')
+	assert !is_transient_deploy_error('env file /var/lib/cairn/apps/.env not found: no such file or directory')
+	assert !is_transient_deploy_error('nerdctl compose up failed: some other error')
+	assert !is_transient_deploy_error('')
 }

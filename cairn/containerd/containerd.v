@@ -310,9 +310,9 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 	}
 	mut result := shell.run(.nerdctl_compose_up, compose_args)!
 	mut attempt := 0
-	for result.exit_code != 0 && attempt < 3 && is_cni_race_error(result.stderr) {
+	for result.exit_code != 0 && attempt < 3 && is_transient_deploy_error(result.stderr) {
 		attempt++
-		time.sleep(time.second)
+		time.sleep(time.second * attempt)
 		result = shell.run(.nerdctl_compose_up, compose_args)!
 	}
 	if result.exit_code != 0 {
@@ -444,13 +444,12 @@ fn (c Client) write_compose_files(compose string, service db.Service, deployment
 	override := 'services:\n  ${yaml_string(service.name)}:\n    image: ${yaml_string(deployment.image)}\n'
 	os.write_file(override_path, override)!
 	os.chmod(override_path, 0o600)!
+	// Always write the app .env, even when empty.
+	// Compose may reference it directly or via the transform injection,
+	// and a missing file fails the whole compose up.
 	env_path := os.join_path(app_dir, '.env')
-	if deployment.env != '' {
-		os.write_file(env_path, deployment.env)!
-		os.chmod(env_path, 0o600)!
-	} else {
-		os.rm(env_path) or {}
-	}
+	os.write_file(env_path, deployment.env)!
+	os.chmod(env_path, 0o600)!
 	return compose_path, override_path
 }
 
@@ -600,6 +599,19 @@ fn (c Client) ensure_network(name string, create bool) !bool {
 // Concurrent network setup can collide when creating iptables chains.
 fn is_cni_race_error(output string) bool {
 	return output.contains('cni.Setup') && output.contains('CHAIN_USER_ADD failed')
+}
+
+// is_transient_deploy_error reports failures worth retrying during compose up.
+// That covers CNI chain races and mid-pull connection resets/timeouts.
+fn is_transient_deploy_error(output string) bool {
+	if is_cni_race_error(output) {
+		return true
+	}
+	lower := output.to_lower()
+	return lower.contains('connection reset by peer') || lower.contains('connection timed out')
+		|| lower.contains('i/o timeout') || lower.contains('tls handshake timeout')
+		|| lower.contains('failed to do request: get ')
+		|| (lower.contains('failed to copy') && lower.contains('httpreadseeker'))
 }
 
 fn yaml_string(value string) string {

@@ -202,7 +202,11 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 			config['labels'] = yaml.Any(labels)
 		}
 		config['networks'] = yaml.Any(service_networks)
-		if app.env.trim_space() != '' && m.data_dir != '' {
+		// Cairn owns env vars via the Environment editor.
+		// Strip any env_file from Compose so a missing or relative
+		// reference can never fail the deploy.
+		config.delete('env_file')
+		if app.env.trim_space() != '' && m.data_dir != '' && app.uid.trim_space() != '' {
 			config = with_env_file(config,
 				os.join_path(m.data_dir, 'apps', app.uid, '.env'))
 		}
@@ -377,13 +381,16 @@ fn with_env_file(config map[string]yaml.Any, path string) map[string]yaml.Any {
 		return result
 	}
 	entries = entries.clone()
+	mut found := false
 	for entry in entries {
-		entry_path := env_file_path(entry)
-		if entry_path == path || entry_path == '.env' || entry_path.ends_with('/.env') {
-			return result
+		if env_file_path(entry) == path {
+			found = true
+			break
 		}
 	}
-	entries << yaml.Any(path)
+	if !found {
+		entries << yaml.Any(path)
+	}
 	result['env_file'] = yaml.Any(entries)
 	return result
 }

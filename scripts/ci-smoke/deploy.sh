@@ -1,9 +1,13 @@
 # Deploy stage for the CI smoke test.
 # Creates the app, deploys its rolling service, and verifies the Traefik route.
 
+# env_file is included on purpose: Cairn strips it and owns env vars
+# through the Environment editor, so a stale reference must not fail deploys.
 app_compose='services:
   web:
     image: nginx:alpine
+    env_file:
+      - .env
     expose:
       - "80"
     labels:
