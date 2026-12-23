@@ -24,7 +24,7 @@
 - Service writes: `POST /apps/<uid>/services/<uid>/deploy|update`.
 - Deployments: `GET /deployments`.
 - Server: `GET /server`, `GET /server/live`, `POST /server/check-update|update`.
-- Server config: `POST /server/letsencrypt-email`, `POST /server/entrypoints` (+ `/delete`).
+- Server config: `POST /server/letsencrypt-email`, `POST /server/entrypoints` (+ `/delete`), `POST /server/traefik-expose`.
 - Metrics: `GET /metrics`, `/metrics/resources`, `/metrics/network`, `/metrics/disk`, each with `?range=` where applicable, plus `/live` fragments for overview, resources, and network.
 - Auth: `GET|POST /setup`, `GET|POST /login`, `POST /logout`, `GET /profile`.
 - API: `GET /api`, `POST /api/tokens`, `POST /api/tokens/<uid>/permissions|delete`, `POST /api/deploy` (bearer token).

@@ -331,6 +331,10 @@ pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 	}
 	content := yaml.Any(root).to_yaml()
 	path := os.join_path(m.dynamic_dir, '${router_id}.yaml')
+	// Skip identical rewrites: Traefik reloads on every file change.
+	if os.exists(path) && (os.read_file(path) or { '' }) == content {
+		return
+	}
 	tmp_path := '${path}.new-${os.getpid()}'
 	defer {
 		os.rm(tmp_path) or {}

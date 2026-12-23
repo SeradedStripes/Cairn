@@ -15,6 +15,8 @@ pub:
 	compose_env    string
 	nerdctl_bin    string
 	socket         string
+	dynamic_dir    string
+	web_port       string
 }
 
 // sync_traefik_entrypoints applies entrypoint changes and recreates Traefik only when needed.
@@ -86,6 +88,14 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 					last_error = message
 				}
 			}
+			sync_cairn_self_route(store, cfg, email) or {
+				sync_failed = true
+				message := normalize_sync_error('${err}')
+				if message != last_error {
+					eprintln('cairn traefik sync: ${message}')
+					last_error = message
+				}
+			}
 			if !sync_failed {
 				last_error = ''
 			}
@@ -101,4 +111,33 @@ fn normalize_sync_error(message string) string {
 		return message[idx + 4..].trim_space()
 	}
 	return message
+}
+
+// sync_cairn_self_route exposes Cairn itself through Traefik from stored settings.
+// The direct Cairn address stays available regardless, since this only adds a route.
+fn sync_cairn_self_route(store &db.Client, cfg TraefikSyncConfig, email string) ! {
+	if cfg.dynamic_dir == '' {
+		return
+	}
+	mut manager := proxy.new(cfg.dynamic_dir, '', true)
+	manager.acme_enabled = email.trim_space() != ''
+	enabled := (store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
+	host := store.get_setting('cairn_traefik_url') or { '' }
+	https := (store.get_setting('cairn_traefik_https') or { '' }) == '1'
+	apply_self_route(mut manager, enabled, host, https, cfg.web_port)!
+}
+
+// apply_self_route publishes or removes the cairn-self Traefik route.
+// Traefik forwards to Cairn's own listen port on the host network.
+fn apply_self_route(mut manager proxy.Manager, enabled bool, host string, https bool, web_port string) ! {
+	if !enabled || host.trim_space() == '' || web_port.int() <= 0 {
+		manager.unpublish('self')!
+		return
+	}
+	manager.publish(proxy.ServiceRoutes{
+		uid:       'self'
+		http_host: host.trim_space()
+		http_port: web_port.int()
+		https:     https
+	}, '127.0.0.1')!
 }

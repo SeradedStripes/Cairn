@@ -217,6 +217,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server/entrypoints/delete' {
 					return s.delete_entrypoint(req, user)
 				}
+				'/server/traefik-expose' {
+					return s.set_traefik_expose(req, user)
+				}
 				'/server/check-update' {
 					return s.check_server_update()
 				}
@@ -306,15 +309,65 @@ fn (mut s Server) deployments_page(user db.User) http.Response {
 
 fn (s Server) server_page(user db.User) http.Response {
 	email := s.store.get_setting('letsencrypt_email') or { '' }
-	return s.server_response(.ok, email, '', '', user)
+	return s.server_response(.ok, email, '', '', '', user)
 }
 
-fn (s Server) server_response(status http.Status, email string, error_message string, entrypoint_error string, user db.User) http.Response {
+fn (s Server) server_response(status http.Status, email string, error_message string, entrypoint_error string, expose_error string, user db.User) http.Response {
 	info := s.server_info()
 	update_status := s.update_manager.status()
 	entrypoints := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
+	expose := TraefikExpose{
+		enabled: (s.store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
+		url:     s.store.get_setting('cairn_traefik_url') or { '' }
+		https:   (s.store.get_setting('cairn_traefik_https') or { '' }) == '1'
+	}
 	return html_response(status, render_server(info, update_status, email, error_message,
-		entrypoints, entrypoint_error, user.username, s.auth_enabled))
+		entrypoints, entrypoint_error, expose, expose_error, user.username, s.auth_enabled))
+}
+
+// set_traefik_expose stores how Cairn itself is served through Traefik.
+// The direct listen address stays available either way.
+fn (mut s Server) set_traefik_expose(req http.Request, user db.User) http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'Traefik exposure requires authentication')
+	}
+	form := http.parse_form(req.data)
+	enabled := form['enabled'] != ''
+	serve_url := form['url'].trim_space()
+	https := form['https'] != ''
+	email := s.store.get_setting('letsencrypt_email') or { '' }
+	if enabled {
+		if !valid_expose_host(serve_url) {
+			return s.server_response(.bad_request, email, '', '',
+				'Traefik serve URL must be a host like cairn.example.org.', user)
+		}
+		if https && email.trim_space() == '' {
+			return s.server_response(.bad_request, email, '', '',
+				'HTTPS requires a LetsEncrypt email set on this page.', user)
+		}
+	}
+	s.store.set_setting('cairn_traefik_enabled', if enabled { '1' } else { '0' }) or {
+		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
+	}
+	s.store.set_setting('cairn_traefik_url', serve_url) or {
+		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
+	}
+	s.store.set_setting('cairn_traefik_https', if https { '1' } else { '0' }) or {
+		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
+	}
+	return redirect('/server')
+}
+
+fn valid_expose_host(value string) bool {
+	if value == '' || value.len > 253 {
+		return false
+	}
+	for ch in value {
+		if !(ch.is_alnum() || ch == `.` || ch == `-`) {
+			return false
+		}
+	}
+	return true
 }
 
 fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Response {
@@ -324,7 +377,7 @@ fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Res
 	form := http.parse_form(req.data)
 	email := form['email'].trim_space()
 	if email != '' && !valid_email(email) {
-		return s.server_response(.bad_request, email, 'Enter a valid email address.', '', user)
+		return s.server_response(.bad_request, email, 'Enter a valid email address.', '', '', user)
 	}
 	s.store.set_setting('letsencrypt_email', email) or {
 		eprintln('cairn server: LetsEncrypt email could not be saved: ${err}')
@@ -344,30 +397,30 @@ fn (mut s Server) add_entrypoint(req http.Request, user db.User) http.Response {
 	email := s.store.get_setting('letsencrypt_email') or { '' }
 	if !valid_entrypoint_name(name) {
 		return s.server_response(.bad_request, email, '',
-			'Entrypoint name must use letters, digits, dash, or underscore.', user)
+			'Entrypoint name must use letters, digits, dash, or underscore.', '', user)
 	}
 	if name == 'web' || name == 'websecure' {
 		return s.server_response(.bad_request, email, '',
-			'The web and websecure entrypoints are built in.', user)
+			'The web and websecure entrypoints are built in.', '', user)
 	}
 	port := port_text.int()
 	if port_text != port.str() || port < 1 || port > 65535 {
 		return s.server_response(.bad_request, email, '',
-			'Entrypoint port must be between 1 and 65535.', user)
+			'Entrypoint port must be between 1 and 65535.', '', user)
 	}
 	if protocol !in ['tcp', 'udp'] {
 		return s.server_response(.bad_request, email, '',
-			'Entrypoint protocol must be TCP or UDP.', user)
+			'Entrypoint protocol must be TCP or UDP.', '', user)
 	}
 	address := if protocol == 'udp' { ':${port}/udp' } else { ':${port}' }
 	if s.entrypoint_conflicts(name, protocol, port) {
 		return s.server_response(.bad_request, email, '',
-			'Another entrypoint already listens on ${protocol}:${port}.', user)
+			'Another entrypoint already listens on ${protocol}:${port}.', '', user)
 	}
 	s.store.upsert_traefik_entrypoint(name, address) or {
 		eprintln('cairn server: entrypoint could not be saved: ${err}')
 		return s.server_response(.internal_server_error, email, '',
-			'Entrypoint could not be saved.', user)
+			'Entrypoint could not be saved.', '', user)
 	}
 	return redirect('/server')
 }
@@ -381,7 +434,7 @@ fn (mut s Server) delete_entrypoint(req http.Request, user db.User) http.Respons
 	if name == 'web' || name == 'websecure' {
 		email := s.store.get_setting('letsencrypt_email') or { '' }
 		return s.server_response(.bad_request, email, '',
-			'The web and websecure entrypoints are built in.', user)
+			'The web and websecure entrypoints are built in.', '', user)
 	}
 	s.store.delete_traefik_entrypoint(name) or {
 		eprintln('cairn server: entrypoint could not be deleted: ${err}')

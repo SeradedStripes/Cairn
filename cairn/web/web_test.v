@@ -642,7 +642,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.8'
 		message:           'A newer Cairn image is available.'
 	}
-	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', 'admin', true)
+	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{}, '', 'admin', true)
 	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
 
 	newer_version := updater.ServerUpdateStatus{
@@ -651,7 +651,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.9'
 		message:           'A newer Cairn image is available.'
 	}
-	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', 'admin', true)
+	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{}, '', 'admin', true)
 	assert newer_body.contains('class="" method="post" action="/server/update"')
 }
 
@@ -1956,6 +1956,50 @@ fn test_api_page_requires_login() {
 	resp := server.handle(get_request('/api'))
 	assert resp.status_code == 303
 	assert required_header(resp, .location) == '/login'
+}
+
+fn test_traefik_expose_settings() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, true)
+	resp := server.handle(post_request('/server/traefik-expose', 'enabled=1&url=cairn.test'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/login'
+
+	// Auth is on, so drive the handler directly with a signed-in user.
+	user := db.User{
+		uid:      'user1'
+		username: 'admin'
+		is_admin: true
+	}
+	missing_host := server.set_traefik_expose(post_request('/server/traefik-expose',
+		'enabled=1&url=not a host'), user)
+	assert missing_host.status_code == 400
+	assert missing_host.body.contains('must be a host')
+
+	https_without_email := server.set_traefik_expose(post_request('/server/traefik-expose',
+		'enabled=1&url=cairn.test&https=1'), user)
+	assert https_without_email.status_code == 400
+	assert https_without_email.body.contains('HTTPS requires a LetsEncrypt email')
+
+	store.settings_data['letsencrypt_email'] = 'admin@example.org'
+	saved := server.set_traefik_expose(post_request('/server/traefik-expose',
+		'enabled=1&url=cairn.test&https=1'), user)
+	assert saved.status_code == 303
+	assert store.settings_data['cairn_traefik_enabled'] == '1'
+	assert store.settings_data['cairn_traefik_url'] == 'cairn.test'
+	assert store.settings_data['cairn_traefik_https'] == '1'
+
+	page := server.server_response(.ok, 'admin@example.org', '', '', '', user)
+	assert page.status_code == 200
+	assert page.body.contains('Serve through Traefik')
+	assert page.body.contains('action="/server/traefik-expose"')
+	assert page.body.contains('value="cairn.test"')
+	assert page.body.contains('name="https" value="1" checked')
+
+	disabled := server.set_traefik_expose(post_request('/server/traefik-expose', ''), user)
+	assert disabled.status_code == 303
+	assert store.settings_data['cairn_traefik_enabled'] == '0'
+	assert store.settings_data['cairn_traefik_https'] == '0'
 }
 
 fn test_write_routes_require_login() {

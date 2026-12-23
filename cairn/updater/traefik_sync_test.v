@@ -2,6 +2,7 @@ module updater
 
 import db
 import os
+import proxy
 import time
 
 fn test_sync_traefik_entrypoints_recreates_only_on_change() {
@@ -53,4 +54,43 @@ fn test_sync_traefik_entrypoints_recreates_only_on_change() {
 fn test_sync_traefik_entrypoints_skips_when_disabled() {
 	cfg := TraefikSyncConfig{}
 	assert sync_traefik_entrypoints(cfg, []db.Service{}, '', [])! == false
+}
+
+fn test_apply_self_route_publishes_and_removes() {
+	dir := os.join_path(os.temp_dir(), 'cairn-self-route-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	mut manager := proxy.new(dir, 'cairn-traefik', true)
+	manager.acme_enabled = true
+	apply_self_route(mut manager, true, 'cairn.test', true, '8080')!
+	route_path := os.join_path(dir, 'cairn-self.yaml')
+	content := os.read_file(route_path)!
+	assert content.contains('Host(`cairn.test`)')
+	assert content.contains('http://127.0.0.1:8080')
+	assert content.contains('websecure')
+	assert content.contains('redirectScheme')
+	assert content.contains('letsencrypt')
+
+	// Identical content is not rewritten, so Traefik does not reload.
+	before := os.stat(route_path)!.mtime
+	apply_self_route(mut manager, true, 'cairn.test', true, '8080')!
+	assert os.stat(route_path)!.mtime == before
+
+	apply_self_route(mut manager, false, 'cairn.test', true, '8080')!
+	assert !os.exists(route_path)
+}
+
+fn test_apply_self_route_skips_invalid_input() {
+	dir := os.join_path(os.temp_dir(), 'cairn-self-route-skip-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	mut manager := proxy.new(dir, 'cairn-traefik', true)
+	apply_self_route(mut manager, true, '', false, '8080')!
+	assert !os.exists(os.join_path(dir, 'cairn-self.yaml'))
+	apply_self_route(mut manager, true, 'cairn.test', false, 'not-a-port')!
+	assert !os.exists(os.join_path(dir, 'cairn-self.yaml'))
 }

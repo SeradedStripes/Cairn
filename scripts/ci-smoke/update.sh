@@ -37,4 +37,30 @@ if [ "$traefik_id_before" != "$traefik_id_after" ]; then
 fi
 wait_for_traefik_route
 
+echo 'cairn integration: exposing Cairn through Traefik'
+curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/server/traefik-expose" \
+	--data-urlencode 'enabled=1' --data-urlencode 'url=cairn-self.local'
+self_file="${RUNNER_TEMP:-/tmp}/cairn-ci-self.html"
+self_status=''
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+	self_status=$(curl -sS --max-time 5 -o "$self_file" -w '%{http_code}' \
+		-H 'Host: cairn-self.local' "${traefik_addr}/login" || true)
+	if [ "$self_status" = 200 ] && grep -q 'Sign in' "$self_file"; then
+		break
+	fi
+	attempt=$((attempt + 1))
+	sleep 1
+done
+if [ "$self_status" != 200 ] || ! grep -q 'Sign in' "$self_file"; then
+	echo "cairn integration: Cairn was not reachable through Traefik (HTTP ${self_status})" >&2
+	cat "$self_file" >&2 || true
+	exit 1
+fi
+# The direct address must stay available while exposed.
+if ! curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}/server" | grep -q 'Serve through Traefik'; then
+	echo 'cairn integration: direct Cairn address stopped working after Traefik exposure' >&2
+	exit 1
+fi
+
 echo 'Cairn server update, containerd, and Traefik integration passed.'

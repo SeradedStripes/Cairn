@@ -20,6 +20,27 @@
 	</form>
 </section>
 
+<section class="server-card" aria-label="Traefik exposure">
+	<div>
+		<p class="server-kicker">Access</p>
+		<h2>Serve through Traefik</h2>
+	</div>
+	<p class="meta">The direct address stays available either way. Enter only the host, for example cairn.example.org.</p>
+	<p class="error">{{traefik_expose_error}}</p>
+	<form method="post" action="/server/traefik-expose">
+		<label class="checkbox">
+			<input type="checkbox" name="enabled" value="1" {{traefik_expose_enabled_checked}}> Serve through Traefik
+		</label>
+		<label>Traefik serve URL
+			<input name="url" value="{{traefik_expose_url}}" maxlength="253" placeholder="cairn.example.org">
+		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="https" value="1" {{traefik_expose_https_checked}}> HTTPS
+		</label>
+		<button type="submit">Save</button>
+	</form>
+</section>
+
 <section class="server-card" aria-label="Entrypoints">
 	<div>
 		<p class="server-kicker">Routing</p>
