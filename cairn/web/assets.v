@@ -184,12 +184,13 @@ fn render_app_deployments(app db.App, services []db.Service, deployments []db.De
 fn render_app_settings(app db.App, services []db.Service, error_message string, username string, auth_enabled bool) string {
 	mut content := render_section(app_settings_template, 'services', service_setting_rows(services))
 	content = render(content, {
-		'app_uid':     app.uid
-		'app_name':    app.name
-		'name':        app.name
-		'description': app.description
-		'compose':     app.compose
-		'error':       error_message
+		'app_uid':        app.uid
+		'app_name':       app.name
+		'name':           app.name
+		'description':    app.description
+		'compose':        app.compose
+		'error':          error_message
+		'empty_services': if services.len == 0 { 'No services yet.' } else { '' }
 	})
 	content = render_app_dashboard(app, 'settings', content)
 	return render_layout('Settings', content, render_navigation('apps'), render_account(username,
@@ -252,8 +253,14 @@ fn service_setting_rows(services []db.Service) []map[string]string {
 	mut rows := []map[string]string{cap: services.len}
 	for service in services {
 		rows << {
+			'service_uid':             service.uid
 			'service_name':            service.name
 			'service_image':           display(service.image)
+			'service_rolling':         if service.rolling { 'yes' } else { 'no' }
+			'service_https':           if service.https { 'yes' } else { 'no' }
+			'service_http':            service_http_label(service)
+			'service_tcp':             route_label(service.tcp_routes)
+			'service_udp':             route_label(service.udp_routes)
 			'service_rolling_checked': if service.rolling { 'checked' } else { '' }
 			'service_https_checked':   if service.https { 'checked' } else { '' }
 			'service_http_host':       service.http_host
@@ -267,6 +274,24 @@ fn service_setting_rows(services []db.Service) []map[string]string {
 		}
 	}
 	return rows
+}
+
+fn service_http_label(service db.Service) string {
+	if service.http_host == '' && service.http_port == 0 {
+		return '-'
+	}
+	if service.http_port == 0 {
+		return service.http_host
+	}
+	return '${service.http_host}:${service.http_port}'
+}
+
+fn route_label(routes string) string {
+	lines := routes.split_into_lines().filter(it.trim_space() != '')
+	if lines.len == 0 {
+		return '-'
+	}
+	return lines.map(it.trim_space()).join(', ')
 }
 
 fn render_new_app(name string, description string, compose string, error_message string, username string, auth_enabled bool) string {
@@ -470,32 +495,36 @@ fn render_app_storage(app db.App, row metrics.DiskRow, range_key string, usernam
 }
 
 fn render_api(tokens []db.ApiToken, new_token string, error_message string, username string, auth_enabled bool) string {
-	mut rows := []map[string]string{cap: tokens.len}
-	for token in tokens {
-		rows << {
-			'token_uid':               token.uid
-			'token_name':              token.name
-			'token_created':           token.created_at
-			'resource_deploy_checked': if token.has_permission('resource-deploy') {
-				'checked'
-			} else {
-				''
-			}
-		}
-	}
-	mut content := render_section(api_template, 'tokens', rows)
-	content = render(content, {
-		'error':        error_message
-		'empty_tokens': if tokens.len == 0 { 'No tokens yet.' } else { '' }
+	mut content := render(api_template, {
+		'error': error_message
 	})
 	token_html := if new_token == '' {
 		''
 	} else {
-		'<p class="meta">New token, shown once: <code>${escape_html(new_token)}</code></p>'
+		'<details class="token-reveal"><summary>Show token</summary><p class="meta">Copy it now. Only its hash is stored, so it cannot be shown again.</p><code>${escape_html(new_token)}</code></details>'
 	}
-	content = content.replace('{{new_token}}', token_html)
+	content = content.replace('{{new_token}}', token_html).replace('{{tokens_section}}',
+		api_tokens_section(tokens))
 	return render_layout('API', content, render_navigation('api'), render_account(username,
 		auth_enabled))
+}
+
+fn api_tokens_section(tokens []db.ApiToken) string {
+	if tokens.len == 0 {
+		return '<p class="empty">No tokens yet.</p>'
+	}
+	mut html := '<div class="table-wrap"><table class="api-tokens"><thead><tr><th>Name</th><th>Permissions</th><th>Created</th><th></th></tr></thead><tbody>'
+	for token in tokens {
+		checked := if token.has_permission('resource-deploy') { 'checked' } else { '' }
+		html += '<tr><td>${escape_html(token.name)}</td>'
+		html += '<td><form class="token-perms" method="post" action="/api/tokens/${token.uid}/permissions">'
+		html += '<label class="checkbox"><input type="checkbox" name="resource-deploy" value="1" ${checked}> resource-deploy</label>'
+		html += '<button type="submit">Save</button></form></td>'
+		html += '<td>${escape_html(token.created_at)}</td>'
+		html += '<td><form method="post" action="/api/tokens/${token.uid}/delete"><button type="submit">Revoke</button></form></td></tr>'
+	}
+	html += '</tbody></table></div>'
+	return html
 }
 
 fn render_metrics_table(rows []metrics.MetricsRow, short_time bool) string {

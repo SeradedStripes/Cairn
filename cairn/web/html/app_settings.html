@@ -12,34 +12,57 @@
 	<label>Compose
 		<textarea name="compose" rows="16" spellcheck="false">{{compose}}</textarea>
 	</label>
-
-	<h2>Services</h2>
-{{#services}}
-	<section class="service-settings">
-		<h3>{{service_name}}</h3>
-		<p class="meta">{{service_image}}</p>
-		<label class="checkbox">
-			<input type="checkbox" name="rolling_{{service_name}}" value="1" {{service_rolling_checked}}> Rolling release
-		</label>
-		<label class="checkbox">
-			<input type="checkbox" name="https_{{service_name}}" value="1" {{service_https_checked}}> HTTPS (LetsEncrypt)
-		</label>
-		<label>HTTP host
-			<input name="http_host_{{service_name}}" value="{{service_http_host}}" placeholder="web-app.example.org">
-		</label>
-		<label>HTTP port
-			<input type="number" name="http_port_{{service_name}}" value="{{service_http_port}}" min="1" max="65535" placeholder="8080">
-		</label>
-		<label>TCP routes
-			<textarea name="tcp_routes_{{service_name}}" rows="3" placeholder="dns-tcp:53">{{service_tcp_routes}}</textarea>
-		</label>
-		<p class="meta">One per line as entrypoint:port. The entrypoint must exist in the Traefik static config.</p>
-		<label>UDP routes
-			<textarea name="udp_routes_{{service_name}}" rows="3" placeholder="dns-udp:53">{{service_udp_routes}}</textarea>
-		</label>
-		<p class="meta">One per line as entrypoint:port. The entrypoint must exist in the Traefik static config.</p>
-	</section>
-{{/services}}
-
-	<button type="submit">Save settings</button>
+	<button type="submit">Save app settings</button>
 </form>
+
+<h2>Services</h2>
+<p class="empty">{{empty_services}}</p>
+<div class="table-wrap">
+<table class="services">
+	<thead>
+		<tr><th></th><th>Service</th><th>Image</th><th>Rolling</th><th>HTTPS</th><th>HTTP</th><th>TCP</th><th>UDP</th></tr>
+	</thead>
+	<tbody>
+{{#services}}
+		<tr class="service-row">
+			<td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Edit service"><span aria-hidden="true">›</span></summary></details></td>
+			<td>{{service_name}}</td>
+			<td>{{service_image}}</td>
+			<td>{{service_rolling}}</td>
+			<td>{{service_https}}</td>
+			<td>{{service_http}}</td>
+			<td>{{service_tcp}}</td>
+			<td>{{service_udp}}</td>
+		</tr>
+		<tr class="service-edit-row">
+			<td colspan="8">
+				<form class="service-settings" method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/settings">
+					<h3>{{service_name}}</h3>
+					<div class="service-edit-grid">
+						<label class="checkbox"><input type="checkbox" name="rolling" value="1" {{service_rolling_checked}}> Rolling release</label>
+						<label class="checkbox"><input type="checkbox" name="https" value="1" {{service_https_checked}}> HTTPS (LetsEncrypt)</label>
+						<label>HTTP host
+							<input name="http_host" value="{{service_http_host}}" placeholder="web-app.example.org">
+						</label>
+						<label>HTTP port
+							<input type="number" name="http_port" value="{{service_http_port}}" min="1" max="65535" placeholder="8080">
+						</label>
+						<label>TCP routes
+							<textarea name="tcp_routes" rows="2" placeholder="dns-tcp:53">{{service_tcp_routes}}</textarea>
+						</label>
+						<label>UDP routes
+							<textarea name="udp_routes" rows="2" placeholder="dns-udp:53">{{service_udp_routes}}</textarea>
+						</label>
+					</div>
+					<p class="meta">Routes are entrypoint:port, one per line. Entrypoints must exist in the Traefik static config.</p>
+					<div class="service-edit-actions">
+						<button type="submit">Save</button>
+						<a class="button-link" href="/apps/{{app_uid}}/settings">Cancel</a>
+					</div>
+				</form>
+			</td>
+		</tr>
+{{/services}}
+	</tbody>
+</table>
+</div>

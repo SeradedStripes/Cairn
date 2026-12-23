@@ -1373,22 +1373,26 @@ fn test_app_stop_start_and_restart_queue_actions() {
 	assert store.services('app1')![0].desired_state == 'running'
 }
 
-fn test_app_settings_page_and_save_rolling_routing() {
+fn test_app_settings_page_table_and_service_editor() {
 	mut store := seeded_app_store('stopped')
 	mut server := new(auth.new(store, 1), store, false)
 	page := server.handle(get_request('/apps/app1/settings'))
 	assert page.status_code == 200
-	assert page.body.contains('name="http_host_web"')
-	assert page.body.contains('name="http_port_web"')
-	assert page.body.contains('name="tcp_routes_web"')
-	assert page.body.contains('name="udp_routes_web"')
-	assert page.body.contains('name="rolling_web"')
+	// General info is in the table, the editor is a per-row card.
+	assert page.body.contains('<td>web</td>')
+	assert page.body.contains('service-edit-row')
+	assert page.body.contains('action="/apps/app1/services/svc1/settings"')
+	assert page.body.contains('name="http_host"')
+	assert page.body.contains('name="http_port"')
+	assert page.body.contains('name="tcp_routes"')
+	assert page.body.contains('name="udp_routes"')
+	assert page.body.contains('name="rolling"')
+	assert page.body.contains('>Cancel</a>')
 
-	body := 'name=demo&description=Updated+desc&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D&rolling_web=1&https_web=1&http_host_web=example.test&http_port_web=8080&tcp_routes_web=dns-tcp%3A53&udp_routes_web=dns-udp%3A53'
-	saved := server.handle(post_request('/apps/app1/settings', body))
+	saved := server.handle(post_request('/apps/app1/services/svc1/settings',
+		'rolling=1&https=1&http_host=example.test&http_port=8080&tcp_routes=dns-tcp%3A53&udp_routes=dns-udp%3A53'))
 	assert saved.status_code == 303
 	assert required_header(saved, .location) == '/apps/app1/settings'
-	assert store.app_data[0].description == 'Updated desc'
 	service := store.services('app1')![0]
 	assert service.rolling
 	assert service.https
@@ -1396,16 +1400,49 @@ fn test_app_settings_page_and_save_rolling_routing() {
 	assert service.http_port == 8080
 	assert service.tcp_routes == 'dns-tcp:53'
 	assert service.udp_routes == 'dns-udp:53'
+
+	// Saving app fields must not clear the service routing.
+	app_saved := server.handle(post_request('/apps/app1/settings',
+		'name=demo&description=Updated+desc&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D'))
+	assert app_saved.status_code == 303
+	assert store.app_data[0].description == 'Updated desc'
+	after := store.services('app1')![0]
+	assert after.rolling && after.http_host == 'example.test' && after.tcp_routes == 'dns-tcp:53'
+
+	table := server.handle(get_request('/apps/app1/settings'))
+	assert table.body.contains('<td>example.test:8080</td>')
+	assert table.body.contains('<td>dns-tcp:53</td>')
+	assert table.body.contains('<td>dns-udp:53</td>')
 }
 
-fn test_app_settings_rejects_rolling_without_routing() {
+fn test_service_settings_rejects_rolling_without_routing() {
 	mut store := seeded_app_store('stopped')
 	mut server := new(auth.new(store, 1), store, false)
-	body := 'name=demo&compose=services%3A+%7Bweb%3A+%7Bimage%3A+nginx%7D%7D&rolling_web=1'
-	resp := server.handle(post_request('/apps/app1/settings', body))
+	resp := server.handle(post_request('/apps/app1/services/svc1/settings', 'rolling=1'))
 	assert resp.status_code == 400
 	assert resp.body.contains('no routing configured')
 	assert !store.services('app1')![0].rolling
+}
+
+fn test_service_settings_turns_rolling_off_and_clears_routing() {
+	mut store := seeded_app_store('stopped')
+	store.service_data['app1'][0] = db.Service{
+		...store.service_data['app1'][0]
+		rolling:    true
+		https:      true
+		http_host:  'example.test'
+		http_port:  8080
+		tcp_routes: 'dns-tcp:53'
+	}
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services/svc1/settings', ''))
+	assert resp.status_code == 303
+	service := store.services('app1')![0]
+	assert !service.rolling
+	assert !service.https
+	assert service.http_host == ''
+	assert service.http_port == 0
+	assert service.tcp_routes == ''
 }
 
 fn test_environment_page_manual_save_and_upload() {
@@ -1896,7 +1933,7 @@ fn test_api_token_management_and_deploy() {
 
 	created := server.handle(post_request('/api/tokens', 'name=ci&resource-deploy=1'))
 	assert created.status_code == 200
-	assert created.body.contains('New token, shown once')
+	assert created.body.contains('Show token')
 	idx := created.body.index('cairn_') or { -1 }
 	assert idx >= 0
 	token := created.body[idx..].all_before('<')

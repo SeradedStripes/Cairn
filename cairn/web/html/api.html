@@ -4,33 +4,7 @@
 {{new_token}}
 
 <h2>Tokens</h2>
-<p class="empty">{{empty_tokens}}</p>
-<div class="table-wrap">
-<table class="api-tokens">
-	<thead>
-		<tr><th>Name</th><th>Permissions</th><th>Created</th><th></th></tr>
-	</thead>
-	<tbody>
-{{#tokens}}
-		<tr>
-			<td>{{token_name}}</td>
-			<td>
-				<form class="token-perms" method="post" action="/api/tokens/{{token_uid}}/permissions">
-					<label class="checkbox"><input type="checkbox" name="resource-deploy" value="1" {{resource_deploy_checked}}> resource-deploy</label>
-					<button type="submit">Save</button>
-				</form>
-			</td>
-			<td>{{token_created}}</td>
-			<td>
-				<form method="post" action="/api/tokens/{{token_uid}}/delete">
-					<button type="submit">Revoke</button>
-				</form>
-			</td>
-		</tr>
-{{/tokens}}
-	</tbody>
-</table>
-</div>
+{{tokens_section}}
 
 <h2>Create token</h2>
 <form class="stack" method="post" action="/api/tokens">
