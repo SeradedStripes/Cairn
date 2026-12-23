@@ -644,6 +644,10 @@ fn test_update_button_hides_when_available_version_matches_current() {
 	}
 	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{}, '', 'admin', true)
 	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
+	// The current version is only in the info card, never repeated in the update card.
+	assert !same_body.contains('Current version')
+	// The available version row is hidden when it matches the current one.
+	assert same_body.contains('class="version-row update-action-hidden"')
 
 	newer_version := updater.ServerUpdateStatus{
 		status:            'available'
@@ -653,6 +657,8 @@ fn test_update_button_hides_when_available_version_matches_current() {
 	}
 	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{}, '', 'admin', true)
 	assert newer_body.contains('class="" method="post" action="/server/update"')
+	assert newer_body.contains('class="version-row"')
+	assert newer_body.contains('v0.0.9')
 }
 
 fn test_server_update_action_requires_authentication() {
@@ -1882,6 +1888,17 @@ fn test_metrics_cgroup_sample_is_cached_for_two_seconds() {
 	// Within the 2s cache window the first sample is reused.
 	assert second.body.contains('<td>20.0%</td>')
 	assert !second.body.contains('<td>33.0%</td>')
+}
+
+fn test_server_page_compact_forms() {
+	mut store := new_test_store()
+	store.entrypoint_data['dns-udp'] = ':53/udp'
+	mut server := new(auth.new(store, 1), store, false)
+	page := server.handle(get_request('/server'))
+	assert page.status_code == 200
+	assert page.body.contains('class="server-settings-grid"')
+	assert page.body.contains('class="entrypoint-form"')
+	assert page.body.contains('compact-button')
 }
 
 fn test_format_load_time_units() {

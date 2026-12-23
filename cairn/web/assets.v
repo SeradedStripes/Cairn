@@ -328,19 +328,21 @@ fn render_server_cards(info ServerInfo, status updater.ServerUpdateStatus, auth_
 	} else {
 		'update-action-hidden'
 	}
+	// The info card already shows the current version, so only list the available one when it is actually newer.
+	available_row_class := if update_available { '' } else { ' update-action-hidden' }
 	return render(server_cards_template, {
-		'server_name':       info.name
-		'version':           status.current_version
-		'uptime':            info.uptime
-		'cpu_percent':       info.cpu_percent
-		'memory_used':       info.memory_used
-		'memory_total':      info.memory_total
-		'memory_percent':    info.memory_percent
-		'current_version':   status.current_version
-		'available_version': available_version
-		'update_message':    status.message
-		'check_form_class':  check_form_class
-		'update_form_class': update_form_class
+		'server_name':         info.name
+		'version':             status.current_version
+		'uptime':              info.uptime
+		'cpu_percent':         info.cpu_percent
+		'memory_used':         info.memory_used
+		'memory_total':        info.memory_total
+		'memory_percent':      info.memory_percent
+		'available_version':   available_version
+		'available_row_class': available_row_class
+		'update_message':      status.message
+		'check_form_class':    check_form_class
+		'update_form_class':   update_form_class
 	})
 }
 
