@@ -20,7 +20,7 @@
 
 - Apps: `GET /`, `GET|POST /apps`, `POST /apps/fetch-compose`.
 - App pages: `GET /apps/<uid>` (+ `deployments`, `settings`, `environment`, `storage`).
-- App writes: `POST .../settings`, `.../environment` (+ `/upload`), `.../services`, `.../start|stop|restart`.
+- App writes: `POST .../settings`, `.../environment` (+ `/upload`, `/variable`), `.../services`, `.../start|stop|restart`.
 - Service writes: `POST /apps/<uid>/services/<uid>/deploy|update`.
 - Deployments: `GET /deployments`.
 - Server: `GET /server`, `GET /server/live`, `POST /server/check-update|update`.

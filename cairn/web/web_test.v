@@ -1426,7 +1426,8 @@ fn test_environment_page_manual_save_and_upload() {
 
 	shown := server.handle(get_request('/apps/app1/environment'))
 	assert shown.body.contains('<td>FOO</td>')
-	assert shown.body.contains('••••••••')
+	// Values are editable now, masked by the password input type.
+	assert shown.body.contains('type="password" name="value" value="bar"')
 	assert !shown.body.contains('<td>bar</td>')
 
 	boundary := '----cairntestboundary'
@@ -2000,6 +2001,56 @@ fn test_traefik_expose_settings() {
 	assert disabled.status_code == 303
 	assert store.settings_data['cairn_traefik_enabled'] == '0'
 	assert store.settings_data['cairn_traefik_https'] == '0'
+}
+
+fn test_env_set_and_delete() {
+	content := '# top\nA=1\nB=2\nA=3\n'
+	assert env_set(content, 'A', '9') == '# top\nA=9\nB=2\n'
+	assert env_set(content, 'C', '4') == '# top\nA=1\nB=2\nA=3\nC=4\n'
+	assert env_delete(content, 'A') == '# top\nB=2\n'
+	assert env_delete('A=1', 'A') == ''
+	assert env_set('', 'A', '1') == 'A=1\n'
+	assert env_entry_key('export FOO=bar') == 'FOO'
+	assert env_entry_key('# FOO=bar') == ''
+	assert env_entry_key('garbage') == ''
+}
+
+fn test_environment_variable_editing() {
+	mut store := seeded_app_store('stopped')
+	store.env_data['app1'] = '# top\nFOO=old\nDUP=1\nDUP=2\n'
+	mut server := new(auth.new(store, 1), store, false)
+
+	page := server.handle(get_request('/apps/app1/environment'))
+	assert page.status_code == 200
+	assert page.body.contains('action="/apps/app1/environment/variable"')
+	assert page.body.contains('type="password" name="value" value="old"')
+
+	saved := server.handle(post_request('/apps/app1/environment/variable',
+		'key=FOO&value=new&action=save'))
+	assert saved.status_code == 303
+	assert required_header(saved, .location) == '/apps/app1/environment'
+	assert store.app_by_uid('app1')!.env == '# top\nFOO=new\nDUP=1\nDUP=2\n'
+
+	added := server.handle(post_request('/apps/app1/environment/variable',
+		'key=NEW_VAR&value=v&action=save'))
+	assert added.status_code == 303
+	assert store.app_by_uid('app1')!.env.contains('NEW_VAR=v')
+
+	deleted := server.handle(post_request('/apps/app1/environment/variable',
+		'key=DUP&action=delete'))
+	assert deleted.status_code == 303
+	assert !store.app_by_uid('app1')!.env.contains('DUP')
+
+	invalid := server.handle(post_request('/apps/app1/environment/variable',
+		'key=1BAD&value=x&action=save'))
+	assert invalid.status_code == 400
+	assert invalid.body.contains('Variable name must use')
+
+	multiline := server.handle(post_request('/apps/app1/environment/variable',
+		'key=FOO&value=a%0Ab&action=save'))
+	assert multiline.status_code == 400
+	assert multiline.body.contains('single line')
+	assert store.app_by_uid('app1')!.env == '# top\nFOO=new\nNEW_VAR=v\n'
 }
 
 fn test_write_routes_require_login() {

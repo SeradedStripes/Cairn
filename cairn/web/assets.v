@@ -242,7 +242,7 @@ fn env_rows(entries []EnvEntry) []map[string]string {
 	for entry in entries {
 		rows << {
 			'env_key':   entry.key
-			'env_value': '••••••••'
+			'env_value': entry.value
 		}
 	}
 	return rows

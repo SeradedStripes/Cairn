@@ -20,11 +20,31 @@
 	</thead>
 	<tbody>
 {{#variables}}
-		<tr><td>{{env_key}}</td><td>{{env_value}}</td></tr>
+		<tr>
+			<td>{{env_key}}</td>
+			<td>
+				<form class="env-row" method="post" action="/apps/{{app_uid}}/environment/variable">
+					<input type="hidden" name="key" value="{{env_key}}">
+					<input type="password" name="value" value="{{env_value}}" autocomplete="off" aria-label="{{env_key}} value">
+					<button type="submit" name="action" value="save">Save</button>
+					<button type="submit" name="action" value="delete">Delete</button>
+				</form>
+			</td>
+		</tr>
 {{/variables}}
 	</tbody>
 </table>
 </div>
+
+<form class="env-row" method="post" action="/apps/{{app_uid}}/environment/variable">
+	<label>Name
+		<input name="key" required maxlength="255" placeholder="NEW_VAR">
+	</label>
+	<label>Value
+		<input name="value" autocomplete="off">
+	</label>
+	<button type="submit" name="action" value="save">Add variable</button>
+</form>
 
 <h2>Edit variables</h2>
 <form method="post" action="/apps/{{app_uid}}/environment">

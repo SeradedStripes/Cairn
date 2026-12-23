@@ -502,6 +502,19 @@ td form {
 	gap: 0.4rem;
 }
 
+.env-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 0.5rem;
+	margin: 0;
+}
+
+.env-row input[type="password"],
+.env-row input[name="value"] {
+	min-width: 12rem;
+}
+
 .service-actions button {
 	white-space: nowrap;
 }

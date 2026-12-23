@@ -355,6 +355,9 @@ fn (mut s Server) app_post(req http.Request, rest string, user db.User) http.Res
 	if parts.len == 3 && parts[0] != '' && parts[1] == 'environment' && parts[2] == 'upload' {
 		return s.upload_environment(req, parts[0], user)
 	}
+	if parts.len == 3 && parts[0] != '' && parts[1] == 'environment' && parts[2] == 'variable' {
+		return s.update_environment_variable(req, parts[0], user)
+	}
 	if parts.len == 2 && parts[0] != '' && parts[1] == 'start' {
 		return s.app_action(parts[0], .deploy, user)
 	}
