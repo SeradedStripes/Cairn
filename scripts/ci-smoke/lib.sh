@@ -113,20 +113,41 @@ wait_for_server_update() {
 wait_for_traefik_route() {
 	attempt=0
 	response_file="${RUNNER_TEMP:-/tmp}/cairn-ci-traefik-response.txt"
+	headers_out="${RUNNER_TEMP:-/tmp}/cairn-ci-traefik-headers.txt"
+	https_port=${TRAEFIK_HTTPS_PORT:-18443}
 	last_status=''
+	redirect_ok=0
+	# The smoke service has HTTPS enabled, so plain HTTP must redirect.
 	while [ "$attempt" -lt 30 ]; do
-		last_status=$(curl -sS --max-time 5 -o "$response_file" -w '%{http_code}' \
+		last_status=$(curl -sS --max-time 5 -o "$response_file" -D "$headers_out" -w '%{http_code}' \
 			-H 'Host: cairn-ci.local' "${traefik_addr}/" || true)
-		body=$(cat "$response_file" 2>/dev/null || true)
-		if printf '%s' "$body" | grep -q 'Welcome to nginx'; then
+		if [ "$last_status" = 301 ] && grep -qi '^location: https://cairn-ci.local' "$headers_out" 2>/dev/null; then
+			redirect_ok=1
+			break
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	if [ "$redirect_ok" -ne 1 ]; then
+		echo 'cairn integration: Traefik did not redirect HTTP to HTTPS' >&2
+		echo "cairn integration: Traefik returned HTTP ${last_status}" >&2
+		cat "$response_file" >&2 || true
+		cat "$headers_out" >&2 || true
+		echo 'cairn integration: published Traefik route:' >&2
+		cat "$route_file" >&2 || true
+		return 1
+	fi
+	attempt=0
+	while [ "$attempt" -lt 30 ]; do
+		tls_body=$(curl -ksS --max-time 5 --resolve "cairn-ci.local:${https_port}:127.0.0.1" \
+			"https://cairn-ci.local:${https_port}/" || true)
+		if printf '%s' "$tls_body" | grep -q 'Welcome to nginx'; then
 			return 0
 		fi
 		attempt=$((attempt + 1))
 		sleep 1
 	done
-	echo 'cairn integration: Traefik did not route to the candidate' >&2
-	echo "cairn integration: Traefik returned HTTP ${last_status}" >&2
-	cat "$response_file" >&2 || true
+	echo 'cairn integration: HTTPS request did not reach the candidate' >&2
 	echo 'cairn integration: published Traefik route:' >&2
 	cat "$route_file" >&2 || true
 	backend_url=$(sed -n 's/.*"url": "\([^"]*\)".*/\1/p' "$route_file" 2>/dev/null || true)
