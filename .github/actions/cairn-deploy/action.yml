@@ -1,0 +1,77 @@
+name: Cairn deploy
+description: Queue a deploy, or a repull and redeploy, for a Cairn service through the API.
+inputs:
+  url:
+    description: Base URL of the Cairn server, for example http://cairn.example.test:8080
+    required: true
+  token:
+    description: API token with the resource-deploy permission
+    required: true
+  app:
+    description: Cairn app name. Used with service.
+    required: false
+    default: ''
+  service:
+    description: Service name inside the app. Used with app.
+    required: false
+    default: ''
+  service_uid:
+    description: Service UID, used instead of app and service names
+    required: false
+    default: ''
+  repull:
+    description: Pull the latest image before redeploying
+    required: false
+    default: 'false'
+outputs:
+  deployment_uid:
+    description: UID of the queued deployment
+    value: ${{ steps.deploy.outputs.deployment_uid }}
+  action:
+    description: Queued action, deploy or update
+    value: ${{ steps.deploy.outputs.action }}
+runs:
+  using: composite
+  steps:
+    - id: deploy
+      shell: bash
+      env:
+        CAIRN_URL: ${{ inputs.url }}
+        CAIRN_TOKEN: ${{ inputs.token }}
+        CAIRN_APP: ${{ inputs.app }}
+        CAIRN_SERVICE: ${{ inputs.service }}
+        CAIRN_SERVICE_UID: ${{ inputs.service_uid }}
+        CAIRN_REPULL: ${{ inputs.repull }}
+      run: |
+        set -euo pipefail
+        if [ -z "${CAIRN_URL}" ] || [ -z "${CAIRN_TOKEN}" ]; then
+          echo 'cairn-deploy: url and token are required' >&2
+          exit 1
+        fi
+        args=()
+        if [ -n "${CAIRN_SERVICE_UID}" ]; then
+          args+=(-d "service_uid=${CAIRN_SERVICE_UID}")
+        else
+          if [ -z "${CAIRN_APP}" ] || [ -z "${CAIRN_SERVICE}" ]; then
+            echo 'cairn-deploy: provide service_uid, or app and service' >&2
+            exit 1
+          fi
+          args+=(-d "app=${CAIRN_APP}" -d "service=${CAIRN_SERVICE}")
+        fi
+        if [ "${CAIRN_REPULL}" = 'true' ]; then
+          args+=(-d 'repull=true')
+        fi
+        response_file="${RUNNER_TEMP:-/tmp}/cairn-deploy-response.json"
+        status=$(curl -sS --max-time 30 -o "${response_file}" -w '%{http_code}' \
+          -H "Authorization: Bearer ${CAIRN_TOKEN}" \
+          "${args[@]}" "${CAIRN_URL%/}/api/deploy" || true)
+        response=$(cat "${response_file}" 2>/dev/null || true)
+        echo "${response}"
+        if [ "${status}" != '202' ]; then
+          echo "cairn-deploy: Cairn returned HTTP ${status}" >&2
+          exit 1
+        fi
+        deployment_uid=$(printf '%s' "${response}" | sed -n 's/.*"deployment_uid":"\([^"]*\)".*/\1/p')
+        action=$(printf '%s' "${response}" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
+        echo "deployment_uid=${deployment_uid}" >> "${GITHUB_OUTPUT}"
+        echo "action=${action}" >> "${GITHUB_OUTPUT}"
