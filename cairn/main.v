@@ -31,7 +31,7 @@ fn run() ! {
 		nerdctl_bin:    cfg.nerdctl_bin
 		socket:         cfg.containerd_socket
 		dynamic_dir:    cfg.proxy_dynamic_dir
-		web_port:       cfg.web_addr.all_after_last(':')
+		web_addr:       cfg.web_addr
 	}
 	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket, cfg.data_dir, proxy_enabled,
 		cfg.proxy_dynamic_dir, cfg.proxy_network)

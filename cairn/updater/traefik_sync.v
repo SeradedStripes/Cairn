@@ -16,7 +16,7 @@ pub:
 	nerdctl_bin    string
 	socket         string
 	dynamic_dir    string
-	web_port       string
+	web_addr       string
 }
 
 // sync_traefik_entrypoints applies entrypoint changes and recreates Traefik only when needed.
@@ -124,20 +124,51 @@ fn sync_cairn_self_route(store &db.Client, cfg TraefikSyncConfig, email string) 
 	enabled := (store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
 	host := store.get_setting('cairn_traefik_url') or { '' }
 	https := (store.get_setting('cairn_traefik_https') or { '' }) == '1'
-	apply_self_route(mut manager, enabled, host, https, cfg.web_port)!
+	apply_self_route(mut manager, enabled, host, https, cfg.web_addr)!
 }
 
 // apply_self_route publishes or removes the cairn-self Traefik route.
-// Traefik forwards to Cairn's own listen port on the host network.
-fn apply_self_route(mut manager proxy.Manager, enabled bool, host string, https bool, web_port string) ! {
-	if !enabled || host.trim_space() == '' || web_port.int() <= 0 {
+// Traefik forwards to Cairn's own listen address on the host network.
+fn apply_self_route(mut manager proxy.Manager, enabled bool, host string, https bool, web_addr string) ! {
+	target_host, target_port := self_route_target(web_addr)
+	if !enabled || host.trim_space() == '' || target_port <= 0 {
 		manager.unpublish('self')!
 		return
 	}
 	manager.publish(proxy.ServiceRoutes{
 		uid:       'self'
 		http_host: host.trim_space()
-		http_port: web_port.int()
+		http_port: target_port
 		https:     https
-	}, '127.0.0.1')!
+	}, target_host)!
+}
+
+// self_route_target turns a listen address into a dialable host and port.
+// Wildcard binds become loopback, since Traefik shares the host network.
+fn self_route_target(web_addr string) (string, int) {
+	trimmed := web_addr.trim_space()
+	if trimmed == '' {
+		return '127.0.0.1', 0
+	}
+	if !trimmed.contains(':') {
+		port := trimmed.int()
+		if port.str() != trimmed {
+			return '127.0.0.1', 0
+		}
+		return '127.0.0.1', port
+	}
+	port_text := trimmed.all_after_last(':')
+	port := port_text.int()
+	if port_text != port.str() {
+		return '127.0.0.1', 0
+	}
+	host := trimmed.all_before_last(':').trim_space()
+	if host == '' || host == '0.0.0.0' || host == '::' || host == '[::]' {
+		return '127.0.0.1', port
+	}
+	unbracketed := host.trim('[]')
+	if unbracketed.contains(':') {
+		return '[' + unbracketed + ']', port
+	}
+	return unbracketed, port
 }

@@ -64,7 +64,7 @@ fn test_apply_self_route_publishes_and_removes() {
 	}
 	mut manager := proxy.new(dir, 'cairn-traefik', true)
 	manager.acme_enabled = true
-	apply_self_route(mut manager, true, 'cairn.test', true, '8080')!
+	apply_self_route(mut manager, true, 'cairn.test', true, ':8080')!
 	route_path := os.join_path(dir, 'cairn-self.yaml')
 	content := os.read_file(route_path)!
 	assert content.contains('Host(`cairn.test`)')
@@ -75,10 +75,10 @@ fn test_apply_self_route_publishes_and_removes() {
 
 	// Identical content is not rewritten, so Traefik does not reload.
 	before := os.stat(route_path)!.mtime
-	apply_self_route(mut manager, true, 'cairn.test', true, '8080')!
+	apply_self_route(mut manager, true, 'cairn.test', true, ':8080')!
 	assert os.stat(route_path)!.mtime == before
 
-	apply_self_route(mut manager, false, 'cairn.test', true, '8080')!
+	apply_self_route(mut manager, false, 'cairn.test', true, ':8080')!
 	assert !os.exists(route_path)
 }
 
@@ -89,8 +89,31 @@ fn test_apply_self_route_skips_invalid_input() {
 		os.rmdir_all(dir) or {}
 	}
 	mut manager := proxy.new(dir, 'cairn-traefik', true)
-	apply_self_route(mut manager, true, '', false, '8080')!
+	apply_self_route(mut manager, true, '', false, ':8080')!
 	assert !os.exists(os.join_path(dir, 'cairn-self.yaml'))
-	apply_self_route(mut manager, true, 'cairn.test', false, 'not-a-port')!
+	apply_self_route(mut manager, true, 'cairn.test', false, ':not-a-port')!
 	assert !os.exists(os.join_path(dir, 'cairn-self.yaml'))
+}
+
+struct TargetCase {
+	addr string
+	host string
+	port int
+}
+
+fn test_self_route_target_parsing() {
+	cases := [
+		TargetCase{ addr: ':8080', host: '127.0.0.1', port: 8080 },
+		TargetCase{ addr: '0.0.0.0:9000', host: '127.0.0.1', port: 9000 },
+		TargetCase{ addr: '192.168.1.10:8080', host: '192.168.1.10', port: 8080 },
+		TargetCase{ addr: '[::1]:8080', host: '[::1]', port: 8080 },
+		TargetCase{ addr: '8080', host: '127.0.0.1', port: 8080 },
+		TargetCase{ addr: '', host: '127.0.0.1', port: 0 },
+		TargetCase{ addr: ':junk', host: '127.0.0.1', port: 0 },
+	]
+	for case in cases {
+		host, port := self_route_target(case.addr)
+		assert host == case.host, 'host for ${case.addr}'
+		assert port == case.port, 'port for ${case.addr}'
+	}
 }
