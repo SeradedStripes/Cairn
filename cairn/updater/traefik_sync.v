@@ -5,6 +5,7 @@ import os
 import proxy
 import shell
 import time
+import x.json2
 
 pub struct TraefikSyncConfig {
 pub:
@@ -65,6 +66,7 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 		interval = traefik_sync_interval
 	}
 	mut last_error := ''
+	mut last_network_check := i64(0)
 	for {
 		mut list_failed := false
 		services := store.all_services() or {
@@ -98,6 +100,18 @@ pub fn run_traefik_sync(store &db.Client, cfg TraefikSyncConfig, poll_seconds in
 			}
 			if !sync_failed {
 				last_error = ''
+			}
+		}
+		// Heal a Traefik left in bridge networking, since that breaks host-loopback routes.
+		// The recreate script's own check only runs when it is invoked.
+		now := time.now().unix()
+		if now - last_network_check >= traefik_network_check_interval_seconds {
+			last_network_check = now
+			if traefik_network_mode(cfg) in ['bridge', 'default'] {
+				eprintln('cairn traefik sync: Traefik is not using host networking, recreating')
+				recreate_traefik(cfg) or {
+					eprintln('cairn traefik sync: ${normalize_sync_error('${err}')}')
+				}
 			}
 		}
 		time.sleep(interval)
@@ -171,4 +185,30 @@ fn self_route_target(web_addr string) (string, int) {
 		return '[' + unbracketed + ']', port
 	}
 	return unbracketed, port
+}
+
+const traefik_network_check_interval_seconds = i64(60)
+
+// traefik_network_mode returns Traefik's network mode, or '' when unknown.
+fn traefik_network_mode(cfg TraefikSyncConfig) string {
+	if cfg.nerdctl_bin == '' || cfg.socket == '' {
+		return ''
+	}
+	result := shell.run(.nerdctl_inspect, [cfg.nerdctl_bin, cfg.socket, 'cairn-traefik']) or {
+		return ''
+	}
+	if result.exit_code != 0 {
+		return ''
+	}
+	return parse_traefik_network_mode(result.stdout)
+}
+
+// parse_traefik_network_mode reads HostConfig.NetworkMode from inspect JSON.
+fn parse_traefik_network_mode(output string) string {
+	containers := json2.decode[[]json2.Any](output, json2.DecoderOptions{}) or { return '' }
+	if containers.len == 0 {
+		return ''
+	}
+	host_config := (containers[0].as_map()['HostConfig'] or { json2.null }).as_map()
+	return (host_config['NetworkMode'] or { json2.Any('') }).str()
 }

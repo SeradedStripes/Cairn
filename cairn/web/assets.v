@@ -379,7 +379,7 @@ fn render_metrics_cards(host metrics.HostMetrics, container_count int, network_d
 	memory_percent := if host.mem_total > 0 {
 		'${f64(host.mem_used) * 100.0 / f64(host.mem_total):.1f}%'
 	} else {
-		'—'
+		'-'
 	}
 	return render(metrics_cards_template, {
 		'system_cpu':            '${host.cpu_percent:.1f}%'

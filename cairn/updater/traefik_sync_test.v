@@ -117,3 +117,11 @@ fn test_self_route_target_parsing() {
 		assert port == case.port, 'port for ${case.addr}'
 	}
 }
+
+fn test_parse_traefik_network_mode() {
+	assert parse_traefik_network_mode('[{"HostConfig":{"NetworkMode":"host"}}]') == 'host'
+	assert parse_traefik_network_mode('[{"HostConfig":{"NetworkMode":"bridge"}}]') == 'bridge'
+	assert parse_traefik_network_mode('[{"HostConfig":{}}]') == ''
+	assert parse_traefik_network_mode('[]') == ''
+	assert parse_traefik_network_mode('not json') == ''
+}
