@@ -6,7 +6,7 @@ import os
 import time
 import x.json2
 
-pub const cairn_version = '0.1.13'
+pub const cairn_version = '0.2.0'
 
 const default_self_poll_seconds = 21600
 const max_release_size = 268435456
