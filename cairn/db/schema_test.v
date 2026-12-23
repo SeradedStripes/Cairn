@@ -20,11 +20,12 @@ fn test_migrations_create_schema() {
 	assert table_exists(conn, 'network_samples')!
 	assert table_exists(conn, 'resource_samples')!
 	assert table_exists(conn, 'disk_samples')!
+	assert table_exists(conn, 'api_tokens')!
 }
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 9
+	assert list.len == 10
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -56,6 +57,9 @@ fn test_migration_files_are_embedded() {
 	assert list[8].name == 'history_samples'
 	assert list[8].source.contains('CREATE TABLE IF NOT EXISTS resource_samples')
 	assert list[8].source.contains('CREATE TABLE IF NOT EXISTS disk_samples')
+	assert list[9].version == 10
+	assert list[9].name == 'api_tokens'
+	assert list[9].source.contains('CREATE TABLE IF NOT EXISTS api_tokens')
 }
 
 fn test_split_sql_statements() {

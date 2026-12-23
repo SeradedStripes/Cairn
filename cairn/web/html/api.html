@@ -1,0 +1,51 @@
+<h1>API</h1>
+<p class="meta">Bearer tokens for automation. Send <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+<p class="error">{{error}}</p>
+{{new_token}}
+
+<h2>Tokens</h2>
+<p class="empty">{{empty_tokens}}</p>
+<div class="table-wrap">
+<table class="api-tokens">
+	<thead>
+		<tr><th>Name</th><th>Permissions</th><th>Created</th><th></th></tr>
+	</thead>
+	<tbody>
+{{#tokens}}
+		<tr>
+			<td>{{token_name}}</td>
+			<td>
+				<form class="token-perms" method="post" action="/api/tokens/{{token_uid}}/permissions">
+					<label class="checkbox"><input type="checkbox" name="resource-deploy" value="1" {{resource_deploy_checked}}> resource-deploy</label>
+					<button type="submit">Save</button>
+				</form>
+			</td>
+			<td>{{token_created}}</td>
+			<td>
+				<form method="post" action="/api/tokens/{{token_uid}}/delete">
+					<button type="submit">Revoke</button>
+				</form>
+			</td>
+		</tr>
+{{/tokens}}
+	</tbody>
+</table>
+</div>
+
+<h2>Create token</h2>
+<form class="stack" method="post" action="/api/tokens">
+	<label>Name
+		<input name="name" required maxlength="64">
+	</label>
+	<label class="checkbox">
+		<input type="checkbox" name="resource-deploy" value="1"> resource-deploy
+	</label>
+	<button type="submit">Create token</button>
+</form>
+
+<h2>Deploy endpoint</h2>
+<p class="meta">Queues a deploy for one service. Add <code>repull=true</code> to pull the latest image first.</p>
+<pre>curl -X POST http://&lt;cairn&gt;:8080/api/deploy \
+  -H 'Authorization: Bearer &lt;token&gt;' \
+  -d 'app=my-app' -d 'service=web' -d 'repull=true'</pre>
+<p class="meta">JSON bodies work too: <code>{"app": "my-app", "service": "web", "repull": true}</code>. Use <code>service_uid</code> instead of names if you prefer.</p>

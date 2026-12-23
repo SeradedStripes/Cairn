@@ -62,5 +62,26 @@ wait_for_traefik_route
 echo 'cairn integration: pulling the latest service image and redeploying'
 curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}/apps/${app_uid}/services/${service_uid}/update"
 wait_for_service_update "/apps/${app_uid}"
+
+echo 'cairn integration: exercising the API deploy endpoint'
+token_page=$(curl -fsS --max-time 10 -b "$cookie_file" -X POST "${web_addr}/api/tokens" \
+	--data-urlencode 'name=ci' --data-urlencode 'resource-deploy=1')
+api_token=$(printf '%s' "$token_page" | grep -oE 'cairn_[a-z0-9]+' | head -n 1)
+if [ -z "$api_token" ]; then
+	echo 'cairn integration: API token was not created' >&2
+	exit 1
+fi
+api_response=$(curl -fsS --max-time 10 -H "Authorization: Bearer ${api_token}" \
+	-d "service_uid=${service_uid}" -d 'repull=true' "${web_addr}/api/deploy")
+if ! printf '%s' "$api_response" | grep -q '"action":"update"'; then
+	echo "cairn integration: API deploy did not queue an update: ${api_response}" >&2
+	exit 1
+fi
+api_denied=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+	-d "service_uid=${service_uid}" "${web_addr}/api/deploy")
+if [ "$api_denied" != 401 ]; then
+	echo "cairn integration: API deploy without a token returned ${api_denied}, expected 401" >&2
+	exit 1
+fi
 wait_for_traefik_route
 

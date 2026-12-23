@@ -24,6 +24,7 @@ const metrics_network_template = $embed_file('html/metrics_network.html').to_str
 const metrics_network_fragment_template = $embed_file('html/metrics_network_fragment.html').to_string()
 const metrics_disk_template = $embed_file('html/metrics_disk.html').to_string()
 const app_storage_template = $embed_file('html/app_storage.html').to_string()
+const api_template = $embed_file('html/api.html').to_string()
 const profile_template = $embed_file('html/profile.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
@@ -107,8 +108,10 @@ fn render_navigation(current string) string {
 		''
 	}
 	server_active := if current == 'server' { 'aria-current="page"' } else { '' }
+	api_active := if current == 'api' { 'aria-current="page"' } else { '' }
 	return nav_template.replace('{{apps_active}}', apps_active).replace('{{metrics_active}}',
-		metrics_active).replace('{{deployments_active}}', deployments_active).replace('{{server_active}}', server_active)
+		metrics_active).replace('{{deployments_active}}', deployments_active).replace('{{server_active}}',
+		server_active).replace('{{api_active}}', api_active)
 }
 
 fn render_account(username string, auth_enabled bool) string {
@@ -450,6 +453,35 @@ fn render_app_storage(app db.App, row metrics.DiskRow, range_key string, usernam
 		render_disk_table([row], metrics.is_short_range(range_key)))
 	content = render_app_dashboard(app, 'storage', content)
 	return render_layout('Storage', content, render_navigation('apps'), render_account(username,
+		auth_enabled))
+}
+
+fn render_api(tokens []db.ApiToken, new_token string, error_message string, username string, auth_enabled bool) string {
+	mut rows := []map[string]string{cap: tokens.len}
+	for token in tokens {
+		rows << {
+			'token_uid':               token.uid
+			'token_name':              token.name
+			'token_created':           token.created_at
+			'resource_deploy_checked': if token.has_permission('resource-deploy') {
+				'checked'
+			} else {
+				''
+			}
+		}
+	}
+	mut content := render_section(api_template, 'tokens', rows)
+	content = render(content, {
+		'error':        error_message
+		'empty_tokens': if tokens.len == 0 { 'No tokens yet.' } else { '' }
+	})
+	token_html := if new_token == '' {
+		''
+	} else {
+		'<p class="meta">New token, shown once: <code>${escape_html(new_token)}</code></p>'
+	}
+	content = content.replace('{{new_token}}', token_html)
+	return render_layout('API', content, render_navigation('api'), render_account(username,
 		auth_enabled))
 }
 

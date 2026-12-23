@@ -9,18 +9,20 @@ import updater
 
 struct TestStore {
 mut:
-	users           map[string]db.User
-	sessions        map[string]db.Session
-	app_data        []db.AppSummary
-	env_data        map[string]string
-	settings_data   map[string]string
-	entrypoint_data map[string]string
-	network_data    []db.NetworkSample
-	resource_data   []db.ResourceSample
-	disk_data       []db.DiskSample
-	service_data    map[string][]db.Service
-	deployment_data map[string][]db.Deployment
-	recent_data     []db.DeploymentSummary
+	users            map[string]db.User
+	sessions         map[string]db.Session
+	app_data         []db.AppSummary
+	env_data         map[string]string
+	settings_data    map[string]string
+	entrypoint_data  map[string]string
+	network_data     []db.NetworkSample
+	resource_data    []db.ResourceSample
+	disk_data        []db.DiskSample
+	service_data     map[string][]db.Service
+	deployment_data  map[string][]db.Deployment
+	recent_data      []db.DeploymentSummary
+	api_token_data   map[string]db.ApiToken
+	api_token_hashes map[string]string
 }
 
 fn new_test_store() TestStore {
@@ -389,6 +391,56 @@ fn (s TestStore) disk_first_ts() !i64 {
 		}
 	}
 	return first
+}
+
+fn (s TestStore) app_by_name(name string) !db.App {
+	for app in s.app_data {
+		if app.name == name {
+			return db.App{
+				uid:  app.uid
+				name: app.name
+			}
+		}
+	}
+	return error('app not found: ${name}')
+}
+
+fn (s TestStore) api_tokens() ![]db.ApiToken {
+	mut tokens := []db.ApiToken{}
+	for _, token in s.api_token_data {
+		tokens << token
+	}
+	tokens.sort(a.name < b.name)
+	return tokens
+}
+
+fn (s TestStore) api_token_by_hash(token_hash string) !db.ApiToken {
+	uid := s.api_token_hashes[token_hash] or { return error('api token not found') }
+	return s.api_token_data[uid] or { error('api token not found') }
+}
+
+fn (mut s TestStore) create_api_token(name string, token_hash string, permissions string) !string {
+	uid := 'tok${s.api_token_data.len + 1}'
+	s.api_token_data[uid] = db.ApiToken{
+		uid:         uid
+		name:        name
+		permissions: permissions
+		created_at:  '2026'
+	}
+	s.api_token_hashes[token_hash] = uid
+	return uid
+}
+
+fn (mut s TestStore) update_api_token_permissions(uid string, permissions string) ! {
+	token := s.api_token_data[uid] or { return error('api token not found') }
+	s.api_token_data[uid] = db.ApiToken{
+		...token
+		permissions: permissions
+	}
+}
+
+fn (mut s TestStore) delete_api_token(uid string) ! {
+	s.api_token_data.delete(uid)
 }
 
 fn (mut s TestStore) upsert_traefik_entrypoint(name string, address string) ! {
@@ -1814,6 +1866,96 @@ fn test_footer_shows_brand_load_time_and_version_on_pages() {
 	assert !page.body.contains('{{load_time}}')
 	assert page.body.contains('v${updater.cairn_version}')
 	assert (page.header.get(.content_length) or { '' }) == page.body.len.str()
+}
+
+fn test_api_token_management_and_deploy() {
+	mut store := new_test_store()
+	store.app_data = [
+		db.AppSummary{
+			uid:        'app1'
+			name:       'demo'
+			created_at: '2026'
+			updated_at: '2026'
+		},
+	]
+	store.service_data['app1'] = [
+		db.Service{
+			uid:           'svc1'
+			app_uid:       'app1'
+			name:          'web'
+			image:         'nginx'
+			desired_state: 'stopped'
+		},
+	]
+	mut server := new(auth.new(store, 1), store, false)
+	page := server.handle(get_request('/api'))
+	assert page.status_code == 200
+	assert page.body.contains('href="/api" aria-current="page"')
+	assert page.body.contains('No tokens yet.')
+
+	created := server.handle(post_request('/api/tokens', 'name=ci&resource-deploy=1'))
+	assert created.status_code == 200
+	assert created.body.contains('New token, shown once')
+	idx := created.body.index('cairn_') or { -1 }
+	assert idx >= 0
+	token := created.body[idx..].all_before('<')
+	assert token.len > 6
+	tokens := store.api_tokens()!
+	assert tokens.len == 1
+	assert tokens[0].has_permission('resource-deploy')
+	token_uid := tokens[0].uid
+
+	unauthorized := server.handle(post_request('/api/deploy', 'service_uid=svc1'))
+	assert unauthorized.status_code == 401
+	assert unauthorized.body.contains('missing bearer token')
+
+	mut req := post_request('/api/deploy', 'app=demo&service=web')
+	req.header.add(.authorization, 'Bearer ${token}')
+	resp := server.handle(req)
+	assert resp.status_code == 202
+	assert resp.body.contains('"status":"queued"')
+	deployments := store.deployments('app1')!
+	assert deployments.len == 1
+	assert deployments[0].action == .deploy
+	assert store.services('app1')![0].desired_state == 'running'
+
+	mut repull_req := post_request('/api/deploy', 'service_uid=svc1&repull=true')
+	repull_req.header.add(.authorization, 'Bearer ${token}')
+	repull := server.handle(repull_req)
+	assert repull.status_code == 202
+	assert repull.body.contains('"action":"update"')
+	assert repull.body.contains('"repull":true')
+
+	mut json_req := post_request('/api/deploy', '{"service_uid":"svc1","repull":true}')
+	json_req.header.add(.content_type, 'application/json')
+	json_req.header.add(.authorization, 'Bearer ${token}')
+	json_resp := server.handle(json_req)
+	assert json_resp.status_code == 202
+	assert json_resp.body.contains('"action":"update"')
+
+	server.handle(post_request('/api/tokens/${token_uid}/permissions', ''))
+	assert store.api_tokens()![0].permission_list().len == 0
+	mut denied_req := post_request('/api/deploy', 'service_uid=svc1')
+	denied_req.header.add(.authorization, 'Bearer ${token}')
+	denied := server.handle(denied_req)
+	assert denied.status_code == 403
+
+	mut bad_req := post_request('/api/deploy', 'service_uid=svc1')
+	bad_req.header.add(.authorization, 'Bearer cairn_nope')
+	assert server.handle(bad_req).status_code == 401
+
+	unknown := server.handle(post_request('/api/deploy', 'app=demo&service=missing'))
+	assert unknown.status_code == 401
+
+	server.handle(post_request('/api/tokens/${token_uid}/delete', ''))
+	assert store.api_tokens()!.len == 0
+}
+
+fn test_api_page_requires_login() {
+	mut server := new(auth.new(new_test_store(), 1), new_test_store(), true)
+	resp := server.handle(get_request('/api'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/login'
 }
 
 fn test_write_routes_require_login() {

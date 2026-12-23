@@ -60,6 +60,11 @@ fn migrations() []Migration {
 			name:    'history_samples'
 			source:  $embed_file('migrations/0009_history_samples.sql').to_string()
 		},
+		Migration{
+			version: 10
+			name:    'api_tokens'
+			source:  $embed_file('migrations/0010_api_tokens.sql').to_string()
+		},
 	]
 }
 

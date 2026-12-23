@@ -127,6 +127,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server' {
 					return s.server_page(user)
 				}
+				'/api' {
+					return s.api_page(user, '', '')
+				}
 				'/metrics' {
 					return s.metrics_page(user)
 				}
@@ -226,7 +229,24 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/apps/fetch-compose' {
 					return s.fetch_compose_file(req)
 				}
+				'/api/deploy' {
+					return s.api_deploy(req)
+				}
+				'/api/tokens' {
+					return s.create_api_token(req, user)
+				}
 				else {
+					if path.starts_with('/api/tokens/') {
+						rest := path.all_after('/api/tokens/')
+						parts := rest.split('/')
+						if parts.len == 2 && parts[0] != '' && parts[1] == 'permissions' {
+							return s.update_api_token_permissions(req, parts[0], user)
+						}
+						if parts.len == 2 && parts[0] != '' && parts[1] == 'delete' {
+							return s.delete_api_token(parts[0])
+						}
+						return not_found()
+					}
 					if path.starts_with('/apps/') {
 						return s.app_post(req, path.all_after('/apps/'), user)
 					}
@@ -493,7 +513,7 @@ fn (s Server) update_server() http.Response {
 
 fn is_public_path(path string) bool {
 	return path == '/login' || path == '/setup' || path == '/style.css' || path == '/live.js'
-		|| path == '/new-app.js' || path == '/sidebar.js'
+		|| path == '/new-app.js' || path == '/sidebar.js' || path == '/api/deploy'
 }
 
 fn stylesheet_response() http.Response {

@@ -21,6 +21,7 @@
 - `network_samples` - traffic deltas per scope, raw/hour/day resolutions.
 - `resource_samples`, `disk_samples` - CPU/memory and disk gauges per scope, raw/hour/day resolutions.
 - `users` - `uid`, team, unique `username`, bcrypt hash, admin flag.
+- `api_tokens` - `uid`, `name`, unique `token_hash`, comma-separated `permissions`.
 - `sessions` - SHA-256 `token_hash`, `user_uid`, expiry.
 - `schema_migrations` - applied versions.
 
