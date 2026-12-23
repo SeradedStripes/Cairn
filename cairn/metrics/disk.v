@@ -151,5 +151,8 @@ fn disk_container_line(usage containerd.ContainerDiskUsage, mounts_bytes u64) st
 	for mount in usage.mounts {
 		line += '\n${mount.destination} ← ${mount.source} (${format_bytes(mount.size_bytes)})'
 	}
+	for measurement_error in usage.errors {
+		line += '\n${measurement_error}'
+	}
 	return line
 }

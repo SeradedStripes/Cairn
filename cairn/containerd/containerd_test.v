@@ -436,12 +436,18 @@ fn test_parse_container_inspect_disk_fields() {
 	assert inspects.len == 2
 	assert inspects[0].name == 'cairn-app1-web-1'
 	assert inspects[0].image == 'nginx:alpine'
-	assert inspects[0].upper_dir == '/var/lib/containerd/snapshots/9'
-	assert inspects[0].merged_dir == '/var/lib/containerd/snapshots/9/fs'
 	assert inspects[0].mounts.len == 2
 	assert inspects[0].mounts[0].destination == '/data' && inspects[0].mounts[0].typ == 'bind'
-	assert inspects[1].name == 'cairn-traefik' && inspects[1].upper_dir == ''
+	assert inspects[1].name == 'cairn-traefik'
 	assert parse_container_inspect('not json').len == 0
+}
+
+fn test_parse_overlay_upperdir() {
+	content := '36 35 98:0 / /mnt rw,noatime - ext3 /dev/root rw,errors=continue\n' +
+		'40 35 0:52 / / rw,relatime - overlay overlay rw,lowerdir=/snap/1/fs:/snap/2/fs,upperdir=/snap/3/fs,workdir=/snap/3/work\n'
+	assert parse_overlay_upperdir(content) == '/snap/3/fs'
+	assert parse_overlay_upperdir('') == ''
+	assert parse_overlay_upperdir('1 2 3:4 / / rw - ext4 /dev/sda1 rw\n') == ''
 }
 
 fn test_parse_image_sizes_and_du() {

@@ -24,6 +24,7 @@ pub mut:
 	writable_bytes u64
 	writable_known bool
 	mounts         []MountUsage
+	errors         []string
 }
 
 // ImageUsage is one local image's reported size.
@@ -49,15 +50,15 @@ struct MountInspect {
 }
 
 struct ContainerInspect {
-	name       string
-	id         string
-	image      string
-	upper_dir  string
-	merged_dir string
-	mounts     []MountInspect
+	name   string
+	id     string
+	image  string
+	mounts []MountInspect
 }
 
 // disk_usage measures rootfs, writable-layer, and mount sizes per container.
+// Rootfs and writable come from /proc, because nerdctl's dockercompat inspect
+// does not fill GraphDriver.
 pub fn (c Client) disk_usage() !DiskUsage {
 	started := time.now().unix_nano()
 	containers := c.containers()!
@@ -65,6 +66,7 @@ pub fn (c Client) disk_usage() !DiskUsage {
 	for container in containers {
 		names << container.name.trim_left('/')
 	}
+	pid_by_name := c.container_pids(names)
 	inspect_started := time.now().unix_nano()
 	inspects := c.inspect_all(names)
 	inspect_ms := ms_since(inspect_started)
@@ -79,16 +81,26 @@ pub fn (c Client) disk_usage() !DiskUsage {
 			image:  insp.image
 			mounts: []MountUsage{}
 		}
-		if insp.merged_dir != '' {
-			usage.rootfs_bytes, _ = du_bytes(insp.merged_dir)
-		}
-		if insp.upper_dir != '' {
-			dir := writable_dir(insp.upper_dir)
-			if dir != '' {
-				size, ok := du_bytes(dir)
-				usage.writable_bytes = size
-				usage.writable_known = ok
+		pid := pid_by_name[name] or { 0 }
+		if pid > 0 {
+			// The trailing slash makes du follow the /proc symlink.
+			root_path := '/proc/${pid}/root/'
+			size, ok := du_bytes(root_path)
+			usage.rootfs_bytes = size
+			if !ok {
+				usage.errors << 'rootfs could not be measured at ${root_path}'
 			}
+			upperdir := overlay_upperdir(pid)
+			if upperdir != '' {
+				writable, writable_ok := du_bytes(upperdir)
+				usage.writable_bytes = writable
+				usage.writable_known = writable_ok
+				if !writable_ok {
+					usage.errors << 'writable layer could not be measured at ${upperdir}'
+				}
+			}
+		} else {
+			usage.errors << 'container PID not found'
 		}
 		for mount in insp.mounts {
 			mut mount_usage := MountUsage{
@@ -97,7 +109,11 @@ pub fn (c Client) disk_usage() !DiskUsage {
 				typ:         mount.typ
 			}
 			if mount.typ != 'tmpfs' && mount.source != '' {
-				mount_usage.size_bytes, _ = du_bytes(mount.source)
+				size, ok := du_bytes(mount.source)
+				mount_usage.size_bytes = size
+				if !ok {
+					usage.errors << 'mount ${mount.destination} could not be measured at ${mount.source}'
+				}
 			}
 			usage.mounts << mount_usage
 		}
@@ -109,13 +125,42 @@ pub fn (c Client) disk_usage() !DiskUsage {
 	images_ms := ms_since(images_started)
 	total_ms := ms_since(started)
 	if total_ms > 800 {
-		eprintln('cairn containerd: disk_usage slow total=${total_ms}ms inspect=${inspect_ms}ms du=${du_ms}ms images=${images_ms}ms containers=${containers.len} matched=${inspects.len}')
+		eprintln('cairn containerd: disk_usage slow total=${total_ms}ms inspect=${inspect_ms}ms du=${du_ms}ms images=${images_ms}ms containers=${containers.len}')
 	}
 	return DiskUsage{
 		containers: result
 		images:     images
 		available:  true
 	}
+}
+
+// overlay_upperdir reads a container's overlay upper layer from mountinfo.
+fn overlay_upperdir(pid int) string {
+	content := os.read_file('/proc/${pid}/mountinfo') or { return '' }
+	return parse_overlay_upperdir(content)
+}
+
+// parse_overlay_upperdir finds upperdir= on the overlay root mount.
+fn parse_overlay_upperdir(content string) string {
+	for line in content.split_into_lines() {
+		fields := line.split(' ').filter(it != '')
+		if fields.len < 7 || fields[4] != '/' {
+			continue
+		}
+		dash := fields.index('-')
+		if dash < 0 || dash + 3 >= fields.len {
+			continue
+		}
+		if fields[dash + 1] != 'overlay' {
+			continue
+		}
+		for option in fields[dash + 3].split(',') {
+			if option.starts_with('upperdir=') {
+				return option.all_after('upperdir=')
+			}
+		}
+	}
+	return ''
 }
 
 fn (c Client) inspect_all(names []string) []ContainerInspect {
@@ -180,8 +225,6 @@ fn parse_container_inspect(output string) []ContainerInspect {
 	mut inspects := []ContainerInspect{cap: items.len}
 	for item in items {
 		obj := item.as_map()
-		graph := (obj['GraphDriver'] or { json2.null }).as_map()
-		data := (graph['Data'] or { json2.null }).as_map()
 		config := (obj['Config'] or { json2.null }).as_map()
 		mut mounts := []MountInspect{}
 		mounts_value := obj['Mounts'] or { json2.null }
@@ -197,12 +240,10 @@ fn parse_container_inspect(output string) []ContainerInspect {
 		}
 		image := any_str(config, 'Image')
 		inspects << ContainerInspect{
-			name:       any_str(obj, 'Name').trim_left('/')
-			id:         any_str(obj, 'Id')
-			image:      if image != '' { image } else { any_str(obj, 'Image') }
-			upper_dir:  any_str(data, 'UpperDir')
-			merged_dir: any_str(data, 'MergedDir')
-			mounts:     mounts
+			name:   any_str(obj, 'Name').trim_left('/')
+			id:     any_str(obj, 'Id')
+			image:  if image != '' { image } else { any_str(obj, 'Image') }
+			mounts: mounts
 		}
 	}
 	return inspects
@@ -269,10 +310,11 @@ fn parse_du_kb(output string) (u64, bool) {
 	return u64(0), false
 }
 
-// du_bytes measures a directory tree with du -sk.
+// du_bytes measures a path with du -skx, staying on one filesystem.
 fn du_bytes(path string) (u64, bool) {
 	resolved := host_path(path)
-	process := os.exec(['/bin/du', '-sk', resolved])
+	du := os.find_abs_path_of_executable('du') or { '/bin/du' }
+	process := os.exec([du, '-skx', resolved])
 	return parse_du_kb(process.output)
 }
 
@@ -286,16 +328,4 @@ fn host_path(path string) string {
 		return host
 	}
 	return path
-}
-
-// writable_dir picks the upper layer contents directory when present.
-fn writable_dir(upper_dir string) string {
-	fs_dir := upper_dir + '/fs'
-	if os.exists(host_path(fs_dir)) {
-		return fs_dir
-	}
-	if os.exists(host_path(upper_dir)) {
-		return upper_dir
-	}
-	return ''
 }

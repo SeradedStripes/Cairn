@@ -47,6 +47,10 @@ if ! printf '%s' "$metrics_disk" | grep -q 'Disk Usage' \
 	echo 'cairn integration: disk usage page did not list the smoke app' >&2
 	exit 1
 fi
+if printf '%s' "$metrics_disk" | grep -q '<td>Cairn</td><td>0 B</td>'; then
+	echo 'cairn integration: disk usage measured nothing for Cairn' >&2
+	exit 1
+fi
 
 metrics_resources_week=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/metrics/resources?range=7d")
 if ! printf '%s' "$metrics_resources_week" | grep -q 'System (host only)'; then
