@@ -253,8 +253,17 @@ pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 		mut backend_config := map[string]yaml.Any{}
 		backend_config['loadBalancer'] = yaml.Any(load_balancer)
 		mut routers := map[string]yaml.Any{}
-		routers[router_id] = yaml.Any(router)
+		mut middlewares := map[string]yaml.Any{}
 		if routes.https && m.acme_enabled {
+			// HTTPS is enabled, so plain HTTP redirects instead of serving.
+			redirect_id := '${router_id}-redirect'
+			router['middlewares'] = yaml.Any([yaml.Any(redirect_id)])
+			middlewares[redirect_id] = yaml.Any({
+				'redirectScheme': yaml.Any({
+					'scheme':    yaml.Any('https')
+					'permanent': yaml.Any(true)
+				})
+			})
 			mut secure_router := map[string]yaml.Any{}
 			secure_router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
 			secure_router['service'] = yaml.Any(router_id)
@@ -264,11 +273,15 @@ pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 			})
 			routers['${router_id}-secure'] = yaml.Any(secure_router)
 		}
+		routers[router_id] = yaml.Any(router)
 		mut services := map[string]yaml.Any{}
 		services[router_id] = yaml.Any(backend_config)
 		mut http_config := map[string]yaml.Any{}
 		http_config['routers'] = yaml.Any(routers)
 		http_config['services'] = yaml.Any(services)
+		if middlewares.len > 0 {
+			http_config['middlewares'] = yaml.Any(middlewares)
+		}
 		root['http'] = yaml.Any(http_config)
 	}
 	if routes.tcp.len > 0 {

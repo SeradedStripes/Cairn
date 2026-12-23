@@ -216,6 +216,29 @@ fn test_publish_https_route_uses_websecure_with_cert_resolver() {
 	assert content.contains('websecure')
 	assert content.contains('letsencrypt')
 	assert content.contains('http://10.0.0.9:8080')
+	// Plain HTTP must redirect to HTTPS once the secure router exists.
+	assert content.contains('redirectScheme')
+	assert content.contains('"scheme": "https"')
+	assert content.contains('"permanent": true')
+	assert content.contains('middlewares')
+}
+
+fn test_publish_http_route_has_no_redirect() {
+	dynamic_dir := os.join_path(os.temp_dir(), 'cairn-http-test-${os.getpid()}-${time.now().unix_nano()}')
+	defer {
+		os.rmdir_all(dynamic_dir) or {}
+	}
+	mut manager := new(dynamic_dir, 'cairn-traefik', true)
+	manager.acme_enabled = true
+	routes := ServiceRoutes{
+		uid:       'svc2'
+		http_host: 'plain.test'
+		http_port: 8080
+	}
+	manager.publish(routes, '10.0.0.10')!
+	content := os.read_file(os.join_path(dynamic_dir, 'cairn-svc2.yaml'))!
+	assert !content.contains('redirectScheme')
+	assert !content.contains('websecure')
 }
 
 fn test_parse_port_routes_rejects_bad_lines() {
