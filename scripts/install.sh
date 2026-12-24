@@ -6,13 +6,53 @@ if [ "$(id -u)" -ne 0 ]; then
 	exit 1
 fi
 
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || echo '')
+project_dir=''
+if [ -n "${script_dir}" ] && [ -f "${script_dir}/../deploy/compose.yaml" ]; then
+	project_dir=$(CDPATH= cd -- "${script_dir}/.." && pwd)
+elif [ -f ./deploy/compose.yaml ]; then
+	project_dir=$(pwd)
+fi
+
+download_file() {
+	url=$1
+	output=$2
+	if curl -fsSL "${url}" -o "${output}" && [ -s "${output}" ]; then
+		return 0
+	fi
+	rm -f "${output}"
+	return 1
+}
+
+cairn_ref=${CAIRN_REF:-latest}
+cairn_repo=${CAIRN_REPO:-https://github.com/SeradedStripes/Cairn}
+temp_dir=''
+compose_source=''
+traefik_source=''
+if [ -n "${project_dir}" ]; then
+	compose_source="${project_dir}/deploy/compose.yaml"
+	traefik_source="${project_dir}/docker/traefik/traefik.yml"
+else
+	temp_dir=$(mktemp -d)
+	trap 'rm -rf "${temp_dir}"' EXIT
+	if ! download_file "${cairn_repo}/releases/download/${cairn_ref}/compose.yaml" "${temp_dir}/compose.yaml" \
+		&& ! download_file "${cairn_repo}/raw/${cairn_ref}/deploy/compose.yaml" "${temp_dir}/compose.yaml"; then
+		echo 'cairn installer: could not download deploy/compose.yaml' >&2
+		exit 1
+	fi
+	if ! download_file "${cairn_repo}/releases/download/${cairn_ref}/traefik.yml" "${temp_dir}/traefik.yml" \
+		&& ! download_file "${cairn_repo}/raw/${cairn_ref}/docker/traefik/traefik.yml" "${temp_dir}/traefik.yml"; then
+		echo 'cairn installer: could not download docker/traefik/traefik.yml' >&2
+		exit 1
+	fi
+	compose_source="${temp_dir}/compose.yaml"
+	traefik_source="${temp_dir}/traefik.yml"
+fi
+
 command -v nerdctl >/dev/null 2>&1 || {
 	echo 'cairn installer: nerdctl is required' >&2
 	exit 1
 }
-
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-project_dir=$(CDPATH= cd -- "${script_dir}/.." && pwd)
 containerd_socket=${CAIRN_HOST_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
 nerdctl_bin=$(readlink -f "$(command -v nerdctl)")
 cni_bin_dir=${CNI_BIN_DIR:-}
@@ -81,7 +121,7 @@ mkdir -p "$(dirname -- "$cairn_config")" "$(dirname -- "$cairn_compose_file")" \
 mkdir -p "$nerdctl_data_dir" "$cni_data_dir" "${cairn_data_dir}/traefik/dynamic"
 chmod 0755 "${cairn_data_dir}/traefik" "${cairn_data_dir}/traefik/dynamic"
 
-cp "${project_dir}/deploy/compose.yaml" "$cairn_compose_file"
+cp "${compose_source}" "$cairn_compose_file"
 cat > "$cairn_compose_env" <<EOF
 CONTAINERD_SOCKET=${containerd_socket}
 CAIRN_DATA_DIR=${cairn_data_dir}
@@ -134,7 +174,7 @@ EOF
 fi
 
 if [ ! -f "$traefik_config" ]; then
-	cp "${project_dir}/docker/traefik/traefik.yml" "$traefik_config"
+	cp "${traefik_source}" "$traefik_config"
 	chmod 0644 "$traefik_config"
 	if [ "$cairn_traefik_http_port" != 80 ]; then
 		sed -i "s/address: \":80\"/address: \":${cairn_traefik_http_port}\"/" "$traefik_config"
