@@ -24,8 +24,8 @@ download_file() {
 	return 1
 }
 
-cairn_ref=${CAIRN_REF:-latest}
 cairn_repo=${CAIRN_REPO:-https://github.com/SeradedStripes/Cairn}
+cairn_ref=${CAIRN_REF:-}
 temp_dir=''
 compose_source=''
 traefik_source=''
@@ -35,6 +35,17 @@ if [ -n "${project_dir}" ]; then
 else
 	temp_dir=$(mktemp -d)
 	trap 'rm -rf "${temp_dir}"' EXIT
+	if [ -z "${cairn_ref}" ]; then
+		release_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "${cairn_repo}/releases/latest" 2>/dev/null || true)"
+		cairn_ref=${release_url##*/releases/tag/}
+		case "${cairn_ref}" in
+			v[0-9]*) ;;
+			*)
+				echo 'cairn installer: could not resolve the latest Cairn release' >&2
+				exit 1
+				;;
+		esac
+	fi
 	if ! download_file "${cairn_repo}/releases/download/${cairn_ref}/compose.yaml" "${temp_dir}/compose.yaml" \
 		&& ! download_file "${cairn_repo}/raw/${cairn_ref}/deploy/compose.yaml" "${temp_dir}/compose.yaml"; then
 		echo 'cairn installer: could not download deploy/compose.yaml' >&2
@@ -47,6 +58,7 @@ else
 	fi
 	compose_source="${temp_dir}/compose.yaml"
 	traefik_source="${temp_dir}/traefik.yml"
+	export CAIRN_REF="${cairn_ref}"
 fi
 
 command -v nerdctl >/dev/null 2>&1 || {
@@ -74,7 +86,7 @@ cairn_config=${CAIRN_HOST_CONFIG:-/etc/cairn/config.json}
 cairn_compose_file=${CAIRN_COMPOSE_FILE:-/etc/cairn/compose.yaml}
 cairn_compose_env=${CAIRN_COMPOSE_ENV:-/etc/cairn/compose.env}
 traefik_config=${TRAEFIK_CONFIG:-/etc/cairn/traefik.yml}
-cairn_version=${CAIRN_VERSION:-latest}
+cairn_version=${CAIRN_VERSION:-${cairn_ref:-latest}}
 cairn_web_port=${CAIRN_WEB_PORT:-8080}
 cairn_pull_policy=${CAIRN_PULL_POLICY:-always}
 cairn_update_image=${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
