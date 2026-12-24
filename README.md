@@ -19,10 +19,8 @@ Early development, production usable for single-server deployments.
 Requirements: Linux amd64, containerd, nerdctl with Compose support, CNI plugins.
 The installer does not install containerd or nerdctl.
 
-Clone the repository, then on the host:
-
 ```sh
-sudo ./scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/SeradedStripes/Cairn/main/scripts/install.sh | sudo sh
 ```
 
 - The web panel listens on port `8080` by default.

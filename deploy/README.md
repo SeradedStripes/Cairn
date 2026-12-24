@@ -20,10 +20,8 @@
 
 ## Install
 
-Clone the repository, then on the host:
-
 ```sh
-sudo ./scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/SeradedStripes/Cairn/main/scripts/install.sh | sudo sh
 ```
 
 - Creates `/etc/cairn/config.json`, `/var/lib/cairn`, and the `cairn-traefik` network if missing.
