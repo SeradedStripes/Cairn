@@ -152,6 +152,45 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: images
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Download Cairn binary
+        uses: actions/download-artifact@v8
+        with:
+          name: cairn-linux-amd64
+          path: dist
+      - name: Stage release assets
+        run: |
+          mkdir -p release-assets
+          install -m 0755 dist/cairn release-assets/cairn
+          install -m 0644 scripts/install.sh release-assets/install.sh
+          install -m 0644 deploy/compose.yaml release-assets/compose.yaml
+          install -m 0644 docker/traefik/traefik.yml release-assets/traefik.yml
+          (
+            cd release-assets
+            sha256sum cairn install.sh compose.yaml traefik.yml > checksums.txt
+          )
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Cairn ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/cairn
+            release-assets/install.sh
+            release-assets/compose.yaml
+            release-assets/traefik.yml
+            release-assets/checksums.txt
+          fail_on_unmatched_files: true
+
   containerd-integration:
     needs: build
     runs-on: ubuntu-24.04
