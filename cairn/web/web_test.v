@@ -845,6 +845,10 @@ fn test_login_rejects_bad_password() {
 	resp := server.handle(post_request('/login', 'username=admin&password=wrongpassword'))
 	assert resp.status_code == 401
 	assert resp.body.contains('Invalid username or password.')
+	assert resp.body.contains('<body class="login-page">')
+	assert resp.body.contains('class="login-card"')
+	assert resp.body.contains('class="site-footer"')
+	assert resp.body.contains('data-load-time')
 }
 
 fn test_login_sets_session_cookie() {

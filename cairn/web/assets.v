@@ -66,9 +66,14 @@ fn render_section(template string, section string, items []map[string]string) st
 }
 
 fn render_layout(title string, content string, nav string, account string) string {
-	return layout_template.replace('{{title}}', escape_html(title)).replace('{{nav}}',
-		nav).replace('{{account}}', account).replace('{{version}}',
-		escape_html(cairn_version_label())).replace('{{content}}', content)
+	return render_layout_class(title, content, nav, account, '')
+}
+
+fn render_layout_class(title string, content string, nav string, account string, body_class string) string {
+	return layout_template.replace('{{title}}', escape_html(title)).replace('{{body_class}}',
+		escape_html(body_class)).replace('{{nav}}', nav).replace('{{account}}',
+		account).replace('{{version}}', escape_html(cairn_version_label())).replace('{{content}}',
+		content)
 }
 
 fn cairn_version_label() string {
@@ -822,7 +827,7 @@ fn render_login(username string, error_message string) string {
 		'username': username
 		'error':    error_message
 	})
-	return render_layout('Sign in', content, '', '')
+	return render_layout_class('Sign in', content, '', '', 'login-page')
 }
 
 fn render_profile(user db.User, username string, auth_enabled bool) string {
