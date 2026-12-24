@@ -1947,6 +1947,7 @@ fn test_api_token_management_and_deploy() {
 	assert page.status_code == 200
 	assert page.body.contains('href="/api" aria-current="page"')
 	assert page.body.contains('No tokens yet.')
+	assert page.body.contains('name="resource-deploy"')
 
 	created := server.handle(post_request('/api/tokens', 'name=ci&resource-deploy=1'))
 	assert created.status_code == 200
@@ -1958,6 +1959,11 @@ fn test_api_token_management_and_deploy() {
 	tokens := store.api_tokens()!
 	assert tokens.len == 1
 	assert tokens[0].has_permission('resource-deploy')
+	// Permission chips summarize the row; editing happens in the expanded row.
+	list := server.handle(get_request('/api'))
+	assert list.body.contains('permission-chip')
+	assert list.body.contains('service-edit-row')
+	assert list.body.contains('<td colspan="5">')
 	token_uid := tokens[0].uid
 
 	unauthorized := server.handle(post_request('/api/deploy', 'service_uid=svc1'))

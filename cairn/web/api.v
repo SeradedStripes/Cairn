@@ -7,6 +7,9 @@ import x.json2
 
 const api_permission_resource_deploy = 'resource-deploy'
 const max_api_token_name_length = 64
+// api_permissions is the catalog offered on the API page.
+// Add new permissions here and they appear in every token form.
+const api_permissions = ['resource-deploy']
 
 fn (mut s Server) api_page(user db.User, new_token string, error_message string) http.Response {
 	tokens := s.store.api_tokens() or { return internal_error() }
@@ -62,10 +65,22 @@ fn (s Server) api_token_exists(uid string) bool {
 
 fn api_permissions_from_form(form map[string]string) string {
 	mut permissions := []string{}
-	if form[api_permission_resource_deploy] != '' {
-		permissions << api_permission_resource_deploy
+	for permission in api_permissions {
+		if form[permission] != '' {
+			permissions << permission
+		}
 	}
 	return permissions.join(',')
+}
+
+// api_permission_options renders the permission checkboxes for one form.
+fn api_permission_options(selected []string) string {
+	mut html := ''
+	for permission in api_permissions {
+		checked := if permission in selected { 'checked' } else { '' }
+		html += '<label class="checkbox"><input type="checkbox" name="${permission}" value="1" ${checked}> ${permission}</label>'
+	}
+	return html
 }
 
 // api_deploy queues a deploy or update for one service, authenticated by bearer token.

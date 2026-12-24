@@ -505,7 +505,8 @@ fn render_api(tokens []db.ApiToken, new_token string, error_message string, user
 	} else {
 		'<details class="token-reveal"><summary>Show token</summary><p class="meta">Copy it now. Only its hash is stored, so it cannot be shown again.</p><code>${escape_html(new_token)}</code></details>'
 	}
-	content = content.replace('{{new_token}}', token_html).replace('{{tokens_section}}',
+	content = content.replace('{{permission_options}}',
+		api_permission_options([])).replace('{{new_token}}', token_html).replace('{{tokens_section}}',
 		api_tokens_section(tokens))
 	return render_layout('API', content, render_navigation('api'), render_account(username,
 		auth_enabled))
@@ -515,15 +516,22 @@ fn api_tokens_section(tokens []db.ApiToken) string {
 	if tokens.len == 0 {
 		return '<p class="empty">No tokens yet.</p>'
 	}
-	mut html := '<div class="table-wrap"><table class="api-tokens"><thead><tr><th>Name</th><th>Permissions</th><th>Created</th><th></th></tr></thead><tbody>'
+	mut html := '<div class="table-wrap"><table class="api-tokens"><thead><tr><th></th><th>Name</th><th>Permissions</th><th>Created</th><th></th></tr></thead><tbody>'
 	for token in tokens {
-		checked := if token.has_permission('resource-deploy') { 'checked' } else { '' }
-		html += '<tr><td>${escape_html(token.name)}</td>'
-		html += '<td><form class="token-perms" method="post" action="/api/tokens/${token.uid}/permissions">'
-		html += '<label class="checkbox"><input type="checkbox" name="resource-deploy" value="1" ${checked}> resource-deploy</label>'
-		html += '<button type="submit">Save</button></form></td>'
-		html += '<td>${escape_html(token.created_at)}</td>'
-		html += '<td><form method="post" action="/api/tokens/${token.uid}/delete"><button type="submit">Revoke</button></form></td></tr>'
+		mut chips := ''
+		for permission in token.permission_list() {
+			chips += '<span class="permission-chip">${escape_html(permission)}</span>'
+		}
+		if chips == '' {
+			chips = '<span class="meta">-</span>'
+		}
+		html += '<tr class="service-row"><td><details class="deployment-details"><summary class="deployment-toggle" aria-label="Edit permissions"><span aria-hidden="true">›</span></summary></details></td>'
+		html += '<td>${escape_html(token.name)}</td><td>${chips}</td><td>${escape_html(token.created_at)}</td>'
+		html += '<td><form method="post" action="/api/tokens/${token.uid}/delete"><button class="compact-button" type="submit">Revoke</button></form></td></tr>'
+		html += '<tr class="service-edit-row"><td colspan="5"><form class="token-perms" method="post" action="/api/tokens/${token.uid}/permissions">'
+		html += '<div class="token-perm-grid">${api_permission_options(token.permission_list())}</div>'
+		html += '<div class="service-edit-actions"><button type="submit">Save</button><a class="button-link" href="/api">Cancel</a></div>'
+		html += '</form></td></tr>'
 	}
 	html += '</tbody></table></div>'
 	return html

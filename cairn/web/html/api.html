@@ -11,9 +11,9 @@
 	<label>Name
 		<input name="name" required maxlength="64">
 	</label>
-	<label class="checkbox">
-		<input type="checkbox" name="resource-deploy" value="1"> resource-deploy
-	</label>
+	<div class="token-perm-grid">
+		{{permission_options}}
+	</div>
 	<button type="submit">Create token</button>
 </form>
 
