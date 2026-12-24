@@ -508,6 +508,16 @@ exit 2
 	assert counters[0].name == 'demo'
 }
 
+fn test_parse_hostshared_marks_host_and_container_networks() {
+	output := '[{"Name":"/cairn","HostConfig":{"NetworkMode":"host"}},{"Name":"/cairn-traefik","HostConfig":{"NetworkMode":"host"}},{"Name":"/app","HostConfig":{"NetworkMode":"cairn-app-abc"}},{"Name":"/sidecar","HostConfig":{"NetworkMode":"container:abc123"}}]'
+	shared := parse_hostshared(output)
+	assert shared['cairn']
+	assert shared['cairn-traefik']
+	assert !shared['app']
+	assert shared['sidecar']
+	assert parse_hostshared('not json').len == 0
+}
+
 fn test_parse_container_stats() {
 	stats := parse_container_stats('abc123|cairn-app1-web-1|12.5%|128MiB / 1GiB|12.5%\n\ndef456|portainer|0.10%|64MiB / 2GiB|3.13%\n')
 	assert stats.len == 2
@@ -589,6 +599,29 @@ fn test_sample_cgroup_usage_reads_fake_root() {
 		cgroup_path: path
 	}])
 	assert !missing.available && !missing.mem_available && !missing.cpu_available
+}
+
+fn test_read_resource_counters_keeps_cpu_when_memory_current_missing() {
+	pid := os.getpid()
+	path := parse_cgroup_path(os.read_file('/proc/${pid}/cgroup')!)
+	root := os.join_path(os.vtmp_dir(), 'cairn-resource-counters-stat-${pid}')
+	os.rmdir_all(root) or {}
+	defer { os.rmdir_all(root) or {} }
+	container_dir := root + path
+	os.mkdir_all(container_dir)!
+	os.write_file(root + '/memory.stat', 'anon 1073741824\nfile 536870912\ninactive_file 268435456\n')!
+	os.write_file(root + '/cpu.stat', 'usage_usec 2000000\n')!
+	os.write_file(container_dir + '/memory.stat', 'anon 104857600\nfile 52428800\ninactive_file 10485760\n')!
+	os.write_file(container_dir + '/cpu.stat', 'usage_usec 500000\n')!
+	counters := read_resource_counters(root, [PidRef{
+		name:        'demo-web'
+		cgroup_path: path
+	}])
+	assert counters.available && counters.root_cpu_known && counters.root_mem_known
+	assert counters.containers.len == 1
+	assert counters.containers[0].cpu_known && counters.containers[0].cpu_usage_usec == 500000
+	assert counters.containers[0].mem_known && counters.containers[0].mem_working_set == 146800640
+	assert counters.root_mem == 1342177280
 }
 
 fn test_read_resource_counters_reads_fake_root() {

@@ -16,7 +16,7 @@ struct NetworkCounters {
 
 // run_network_collector records per-scope network deltas on an interval.
 // Containers first seen in an interval only set their baseline.
-// Counter resets after a restart count the current value as new traffic.
+// Decreasing counters are treated as resets and rebaselined without traffic.
 pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_seconds int) {
 	mut interval := time.second * poll_seconds
 	if interval < network_collector_interval {
@@ -102,6 +102,11 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 	}
 	for container in nerdctl.container_network_counters()! {
 		name := container.name.trim_left('/')
+		// Host-shared containers all expose the host NIC counters.
+		// Their traffic is already recorded at system scope.
+		if container.hostshared {
+			continue
+		}
 		drx, dtx := counter_delta(mut previous, 'ctr:${name}', container.rx_bytes, container.tx_bytes)
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
 			rx_by_scope['cairn'] = (rx_by_scope['cairn'] or { u64(0) }) + drx
@@ -150,8 +155,8 @@ fn counter_delta(mut previous map[string]NetworkCounters, key string, rx u64, tx
 		return u64(0), u64(0)
 	}
 	previous[key] = NetworkCounters{ rx: rx, tx: tx }
-	drx := if rx >= old.rx { rx - old.rx } else { rx }
-	dtx := if tx >= old.tx { tx - old.tx } else { tx }
+	drx := if rx >= old.rx { rx - old.rx } else { u64(0) }
+	dtx := if tx >= old.tx { tx - old.tx } else { u64(0) }
 	return drx, dtx
 }
 

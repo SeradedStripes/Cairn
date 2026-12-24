@@ -9,7 +9,9 @@ const disk_sample_interval_seconds = i64(900)
 struct ResourceTotals {
 mut:
 	cpu_milli i64
+	cpu_known bool
 	mem       u64
+	mem_known bool
 }
 
 struct DiskTotals {
@@ -57,7 +59,9 @@ fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state 
 	now := time.now().unix()
 	if previous_ts <= 0 {
 		for container in counters.containers {
-			previous_cpu['ctr:${container.name}'] = container.cpu_usage_usec
+			if container.cpu_known {
+				previous_cpu['ctr:${container.name}'] = container.cpu_usage_usec
+			}
 		}
 		if counters.root_cpu_known {
 			previous_cpu['root'] = counters.root_cpu_usec
@@ -87,23 +91,40 @@ fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state 
 		name := container.name.trim_left('/')
 		key := 'ctr:${name}'
 		seen[key] = true
-		cpu_milli := cpu_milli_between(previous_cpu[key] or { container.cpu_usage_usec }, container.cpu_usage_usec, elapsed_us)
-		previous_cpu[key] = container.cpu_usage_usec
-		container_cpu_milli += cpu_milli
-		container_mem += container.mem_working_set
+		mut cpu_milli := i64(0)
+		if container.cpu_known {
+			previous := previous_cpu[key] or { container.cpu_usage_usec }
+			if key in previous_cpu {
+				cpu_milli = cpu_milli_between(previous, container.cpu_usage_usec, elapsed_us)
+			}
+			previous_cpu[key] = container.cpu_usage_usec
+		}
+		mem := if container.mem_known { container.mem_working_set } else { u64(0) }
+		if container.cpu_known {
+			container_cpu_milli += cpu_milli
+		}
+		if container.mem_known {
+			container_mem += mem
+		}
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
-			add_resource_total(mut totals_by_scope, 'cairn', cpu_milli, container.mem_working_set)
-			add_resource_total(mut totals_by_scope, key, cpu_milli, container.mem_working_set)
+			add_resource_total(mut totals_by_scope, 'cairn', cpu_milli, container.cpu_known, mem,
+				container.mem_known)
+			add_resource_total(mut totals_by_scope, key, cpu_milli, container.cpu_known, mem,
+				container.mem_known)
 			continue
 		}
 		app_uid, svc_uid, _ := db.attribute_service(name, svc_by_uid, services_by_app, app_uids)
 		if app_uid == '' {
-			add_resource_total(mut totals_by_scope, 'unmanaged', cpu_milli, container.mem_working_set)
-			add_resource_total(mut totals_by_scope, key, cpu_milli, container.mem_working_set)
+			add_resource_total(mut totals_by_scope, 'unmanaged', cpu_milli, container.cpu_known,
+				mem, container.mem_known)
+			add_resource_total(mut totals_by_scope, key, cpu_milli, container.cpu_known, mem,
+				container.mem_known)
 		} else {
-			add_resource_total(mut totals_by_scope, app_uid, cpu_milli, container.mem_working_set)
+			add_resource_total(mut totals_by_scope, app_uid, cpu_milli, container.cpu_known, mem,
+				container.mem_known)
 			if svc_uid != '' {
-				add_resource_total(mut totals_by_scope, 'svc:${svc_uid}', cpu_milli, container.mem_working_set)
+				add_resource_total(mut totals_by_scope, 'svc:${svc_uid}', cpu_milli,
+					container.cpu_known, mem, container.mem_known)
 			}
 		}
 	}
@@ -112,22 +133,29 @@ fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state 
 			previous_cpu.delete(key)
 		}
 	}
-	if counters.root_cpu_known && counters.root_mem_known {
-		root_cpu_milli := cpu_milli_between(previous_cpu['root'] or { counters.root_cpu_usec }, counters.root_cpu_usec, elapsed_us)
-		residual_cpu := if root_cpu_milli > container_cpu_milli {
-			root_cpu_milli - container_cpu_milli
-		} else {
-			i64(0)
+	if counters.root_cpu_known || counters.root_mem_known {
+		mut system := ResourceTotals{}
+		if counters.root_cpu_known {
+			previous_root := previous_cpu['root'] or { counters.root_cpu_usec }
+			if previous_root != counters.root_cpu_usec || 'root' in previous_cpu {
+				root_cpu_milli := cpu_milli_between(previous_root, counters.root_cpu_usec, elapsed_us)
+				system.cpu_milli = if root_cpu_milli > container_cpu_milli {
+					root_cpu_milli - container_cpu_milli
+				} else {
+					i64(0)
+				}
+				system.cpu_known = true
+			}
 		}
-		residual_mem := if counters.root_mem > container_mem {
-			counters.root_mem - container_mem
-		} else {
-			u64(0)
+		if counters.root_mem_known {
+			system.mem = if counters.root_mem > container_mem {
+				counters.root_mem - container_mem
+			} else {
+				u64(0)
+			}
+			system.mem_known = true
 		}
-		totals_by_scope['system'] = ResourceTotals{
-			cpu_milli: residual_cpu
-			mem:       residual_mem
-		}
+		totals_by_scope['system'] = system
 	}
 	if counters.root_cpu_known {
 		previous_cpu['root'] = counters.root_cpu_usec
@@ -201,10 +229,16 @@ fn collect_disk_once(store &db.Client, nerdctl containerd.Client, apps []db.AppS
 	store.record_disk_samples(samples)!
 }
 
-fn add_resource_total(mut totals map[string]ResourceTotals, scope string, cpu_milli i64, mem u64) {
+fn add_resource_total(mut totals map[string]ResourceTotals, scope string, cpu_milli i64, cpu_known bool, mem u64, mem_known bool) {
 	mut total := totals[scope] or { ResourceTotals{} }
-	total.cpu_milli += cpu_milli
-	total.mem += mem
+	if cpu_known {
+		total.cpu_milli += cpu_milli
+		total.cpu_known = true
+	}
+	if mem_known {
+		total.mem += mem
+		total.mem_known = true
+	}
 	totals[scope] = total
 }
 

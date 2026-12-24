@@ -41,9 +41,10 @@ pub:
 
 pub struct ContainerNetwork {
 pub:
-	name     string
-	rx_bytes u64
-	tx_bytes u64
+	name       string
+	rx_bytes   u64
+	tx_bytes   u64
+	hostshared bool
 }
 
 pub struct InterfaceCounters {
@@ -117,6 +118,7 @@ pub fn (c Client) container_network_counters() ![]ContainerNetwork {
 		names << container.name.trim_left('/')
 	}
 	mut pid_by_name := c.container_pids(names)
+	hostshared_by_name := c.hostshared_by_name(names)
 	mut result := []ContainerNetwork{cap: containers.len}
 	for container in containers {
 		name := container.name.trim_left('/')
@@ -135,9 +137,10 @@ pub fn (c Client) container_network_counters() ![]ContainerNetwork {
 			tx += iface.tx_bytes
 		}
 		result << ContainerNetwork{
-			name:     name
-			rx_bytes: rx
-			tx_bytes: tx
+			name:       name
+			rx_bytes:   rx
+			tx_bytes:   tx
+			hostshared: hostshared_by_name[name] or { false }
 		}
 	}
 	return result
@@ -175,6 +178,46 @@ fn parse_pid_lines(output string) map[string]int {
 		pids[name] = pid
 	}
 	return pids
+}
+
+// hostshared_by_name reports whether each container shares the host network namespace.
+// Host-networked containers all expose the same /proc net counters.
+fn (c Client) hostshared_by_name(names []string) map[string]bool {
+	if names.len == 0 {
+		return map[string]bool{}
+	}
+	mut args := [c.nerdctl_bin, c.socket]
+	args << names
+	result := shell.run(.nerdctl_inspect_all, args) or { return map[string]bool{} }
+	if result.exit_code != 0 {
+		return map[string]bool{}
+	}
+	return parse_hostshared(result.stdout)
+}
+
+// parse_hostshared reads HostConfig.NetworkMode values from inspect JSON.
+fn parse_hostshared(output string) map[string]bool {
+	document := json2.decode[json2.Any](output, json2.DecoderOptions{}) or { return map[string]bool{} }
+	mut items := []json2.Any{}
+	if document is []json2.Any {
+		for item in document {
+			items << item
+		}
+	} else {
+		items = [document]
+	}
+	mut shared := map[string]bool{}
+	for item in items {
+		obj := item.as_map()
+		name := (obj['Name'] or { json2.Any('') }).str().trim_left('/')
+		if name == '' {
+			continue
+		}
+		host_config := (obj['HostConfig'] or { json2.null }).as_map()
+		mode := (host_config['NetworkMode'] or { json2.Any('') }).str()
+		shared[name] = mode == 'host' || mode.starts_with('container:')
+	}
+	return shared
 }
 
 fn (c Client) container_pid(name string) !int {

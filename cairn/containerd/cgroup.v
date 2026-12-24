@@ -35,7 +35,9 @@ pub struct ResourceCounter {
 pub:
 	name            string
 	cpu_usage_usec  u64
+	cpu_known       bool
 	mem_working_set u64
+	mem_known       bool
 }
 
 // ResourceCounters is raw host-root and per-container counters, read once.
@@ -124,13 +126,15 @@ fn read_resource_counters(root string, refs []PidRef) ResourceCounters {
 		dir := root + container_ref.cgroup_path
 		mem, mem_ok := read_working_set(dir)
 		cpu, cpu_ok := read_cpu_usage_usec(dir)
-		if !mem_ok || !cpu_ok {
+		if !mem_ok && !cpu_ok {
 			continue
 		}
 		containers << ResourceCounter{
 			name:            container_ref.name
 			cpu_usage_usec:  cpu
+			cpu_known:       cpu_ok
 			mem_working_set: mem
+			mem_known:       mem_ok
 		}
 	}
 	root_cpu, root_cpu_ok := read_cpu_usage_usec(root)
@@ -265,15 +269,39 @@ fn sample_cgroup_usage(root string, refs []PidRef) CgroupUsage {
 
 // read_working_set returns memory.current minus inactive_file.
 fn read_working_set(dir string) (u64, bool) {
-	current_content := os.read_file(dir + '/memory.current') or { return u64(0), false }
-	current_text := current_content.trim_space()
-	current := current_text.u64()
-	if current_text != current.str() {
+	current, current_ok := read_memory_current(dir)
+	if current_ok {
+		stat_content := os.read_file(dir + '/memory.stat') or { return working_set(current, 0), true }
+		inactive := parse_stat_value(stat_content, 'inactive_file')
+		return working_set(current, inactive), true
+	}
+	return read_memory_stat_working_set(dir)
+}
+
+// read_memory_current parses the memory.current gauge when it is exposed.
+fn read_memory_current(dir string) (u64, bool) {
+	content := os.read_file(dir + '/memory.current') or { return u64(0), false }
+	text := content.trim_space()
+	value := text.u64()
+	if text != value.str() {
 		return u64(0), false
 	}
-	stat_content := os.read_file(dir + '/memory.stat') or { return working_set(current, 0), true }
-	inactive := parse_stat_value(stat_content, 'inactive_file')
-	return working_set(current, inactive), true
+	return value, true
+}
+
+// read_memory_stat_working_set estimates memory from memory.stat fields.
+// It sums anon, file, kernel, and other resident categories, then subtracts inactive_file.
+fn read_memory_stat_working_set(dir string) (u64, bool) {
+	content := os.read_file(dir + '/memory.stat') or { return u64(0), false }
+	mut total := u64(0)
+	for key in ['anon', 'file', 'kernel', 'sock', 'vmalloc', 'shmem', 'slab_reclaimable',
+		'slab_unreclaimable', 'pagetables', 'percpu', 'unevictable'] {
+		total += parse_stat_value(content, key)
+	}
+	if total == 0 {
+		return u64(0), false
+	}
+	return working_set(total, parse_stat_value(content, 'inactive_file')), true
 }
 
 fn read_cpu_usage_usec(dir string) (u64, bool) {
