@@ -25,10 +25,10 @@ curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
 	--data-urlencode 'name=ci-udp' \
 	--data-urlencode 'port=5353' \
 	--data-urlencode 'protocol=udp'
-server_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/server")
+server_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/server/routing")
 if ! printf '%s' "$server_page" | grep -q 'ci-udp' \
 	|| ! printf '%s' "$server_page" | grep -q ':5353/udp'; then
-	echo 'cairn integration: custom entrypoint was not listed on the server page' >&2
+	echo 'cairn integration: custom entrypoint was not listed on the server routing page' >&2
 	exit 1
 fi
 
