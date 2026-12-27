@@ -58,7 +58,7 @@ if [ "$self_status" != 200 ] || ! grep -q 'Sign in' "$self_file"; then
 	exit 1
 fi
 # The direct address must stay available while exposed.
-if ! curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}/server" | grep -q 'Serve through Traefik'; then
+if ! curl -fsS --max-time 5 -b "$cookie_file" "${web_addr}/server/access" | grep -q 'Serve through Traefik'; then
 	echo 'cairn integration: direct Cairn address stopped working after Traefik exposure' >&2
 	exit 1
 fi
