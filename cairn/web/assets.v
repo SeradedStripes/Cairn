@@ -48,7 +48,7 @@ fn render(template string, values map[string]string) string {
 	for key, value in values {
 		output = output.replace('{{${key}}}', escape_html(value))
 	}
-	return output
+	return render_icons(output)
 }
 
 // render_section repeats a template block once per item.
@@ -74,10 +74,11 @@ fn render_layout(title string, content string, nav string, account string) strin
 }
 
 fn render_layout_class(title string, content string, nav string, account string, body_class string) string {
-	return layout_template.replace('{{title}}', escape_html(title)).replace('{{body_class}}',
+	output := layout_template.replace('{{title}}', escape_html(title)).replace('{{body_class}}',
 		escape_html(body_class)).replace('{{nav}}', nav).replace('{{account}}',
 		account).replace('{{version}}', escape_html(cairn_version_label())).replace('{{content}}',
 		content)
+	return render_icons(output)
 }
 
 fn cairn_version_label() string {

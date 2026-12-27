@@ -4,19 +4,19 @@
 		<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle metrics sidebar" aria-expanded="true">‹</button>
 	</div>
 	<a href="/metrics" {{overview_active}} aria-label="Overview">
-		<span class="app-nav-icon" aria-hidden="true">◉</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_overview}}</span>
 		<span class="app-nav-label">Overview</span>
 	</a>
 	<a href="/metrics/resources" {{resources_active}} aria-label="Resource Usage">
-		<span class="app-nav-icon" aria-hidden="true">▥</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_resources}}</span>
 		<span class="app-nav-label">Resource Usage</span>
 	</a>
 	<a href="/metrics/network" {{network_active}} aria-label="Network Usage">
-		<span class="app-nav-icon" aria-hidden="true">↕</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_network}}</span>
 		<span class="app-nav-label">Network Usage</span>
 	</a>
 	<a href="/metrics/disk" {{disk_active}} aria-label="Disk Usage">
-		<span class="app-nav-icon" aria-hidden="true">▤</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_storage}}</span>
 		<span class="app-nav-label">Disk Usage</span>
 	</a>
 </nav>

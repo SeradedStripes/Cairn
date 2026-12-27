@@ -181,6 +181,13 @@ html.main-sidebar-collapsed .profile-button {
 	font-size: 1.15rem;
 }
 
+.nav-icon svg,
+.app-nav-icon svg {
+	width: 1.1rem;
+	height: 1.1rem;
+	display: block;
+}
+
 .sidebar-footer {
 	position: relative;
 	margin-top: auto;

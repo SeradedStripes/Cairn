@@ -4,19 +4,19 @@
 		<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle server sidebar" aria-expanded="true">‹</button>
 	</div>
 	<a href="/server" {{overview_active}} aria-label="Overview">
-		<span class="app-nav-icon" aria-hidden="true">◉</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_overview}}</span>
 		<span class="app-nav-label">Overview</span>
 	</a>
 	<a href="/server/access" {{access_active}} aria-label="Access">
-		<span class="app-nav-icon" aria-hidden="true">⎋</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_access}}</span>
 		<span class="app-nav-label">Access</span>
 	</a>
 	<a href="/server/registry" {{registry_active}} aria-label="Registry">
-		<span class="app-nav-icon" aria-hidden="true">▣</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_registry}}</span>
 		<span class="app-nav-label">Registry</span>
 	</a>
 	<a href="/server/routing" {{routing_active}} aria-label="Routing">
-		<span class="app-nav-icon" aria-hidden="true">⇄</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_routing}}</span>
 		<span class="app-nav-label">Routing</span>
 	</a>
 </nav>

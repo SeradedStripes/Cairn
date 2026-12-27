@@ -4,31 +4,31 @@
 		<button type="button" class="sidebar-toggle app-sidebar-toggle" data-app-sidebar-toggle aria-label="Toggle app sidebar" aria-expanded="true">‹</button>
 	</div>
 	<a href="/apps/{{app_uid}}" {{overview_active}} aria-label="Overview">
-		<span class="app-nav-icon" aria-hidden="true">◉</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_overview}}</span>
 		<span class="app-nav-label">Overview</span>
 	</a>
 	<a href="/apps/{{app_uid}}/environment" {{environment_active}} aria-label="Environment">
-		<span class="app-nav-icon" aria-hidden="true">≡</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_environment}}</span>
 		<span class="app-nav-label">Environment</span>
 	</a>
 	<a href="/apps/{{app_uid}}/deployments" {{deployments_active}} aria-label="Deployments">
-		<span class="app-nav-icon" aria-hidden="true">◷</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_deployments}}</span>
 		<span class="app-nav-label">Deployments</span>
 	</a>
 	<span class="app-nav-disabled" aria-disabled="true" aria-label="Flipper">
-		<span class="app-nav-icon" aria-hidden="true">⇄</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_flipper}}</span>
 		<span class="app-nav-label">Flipper</span>
 	</span>
 	<span class="app-nav-disabled" aria-disabled="true" aria-label="Metrics">
-		<span class="app-nav-icon" aria-hidden="true">▥</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_metrics}}</span>
 		<span class="app-nav-label">Metrics</span>
 	</span>
 	<a href="/apps/{{app_uid}}/storage" {{storage_active}} aria-label="Storage">
-		<span class="app-nav-icon" aria-hidden="true">▤</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_storage}}</span>
 		<span class="app-nav-label">Storage</span>
 	</a>
 	<a href="/apps/{{app_uid}}/settings" {{settings_active}} aria-label="Settings">
-		<span class="app-nav-icon" aria-hidden="true">⚙︎</span>
+		<span class="app-nav-icon" aria-hidden="true">{{icon_settings}}</span>
 		<span class="app-nav-label">Settings</span>
 	</a>
 </nav>
