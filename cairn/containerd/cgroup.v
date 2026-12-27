@@ -6,7 +6,7 @@ import time
 // ContainerUsage is one container's cgroup usage.
 // CPU is core-normalized percent, so 100% means one whole core.
 pub struct ContainerUsage {
-pub:
+pub mut:
 	name            string
 	cpu_percent     f64
 	mem_working_set u64
@@ -16,7 +16,7 @@ pub:
 // Available means at least the container readings are usable.
 // MemAvailable and CpuAvailable report the host-root signals separately.
 pub struct CgroupUsage {
-pub:
+pub mut:
 	cpu_percent     f64
 	mem_working_set u64
 	containers      []ContainerUsage
@@ -32,17 +32,21 @@ struct PidRef {
 
 // ResourceCounter is one container's raw counters for interval sampling.
 pub struct ResourceCounter {
-pub:
-	name            string
-	cpu_usage_usec  u64
-	cpu_known       bool
+pub mut:
+	name           string
+	cpu_usage_usec u64
+	cpu_known      bool
+	// cpu_rate_milli is a sampled CPU rate in milli-percent, from stats.
+	// It is used only when raw cpu counters cannot be read for this container.
+	cpu_rate_milli  i64
+	cpu_rate_known  bool
 	mem_working_set u64
 	mem_known       bool
 }
 
 // ResourceCounters is raw host-root and per-container counters, read once.
 pub struct ResourceCounters {
-pub:
+pub mut:
 	containers     []ResourceCounter
 	root_cpu_usec  u64
 	root_mem       u64
@@ -58,7 +62,8 @@ pub fn (c Client) cgroup_usage() !CgroupUsage {
 	containers := c.containers()!
 	ps_ms := ms_since(started)
 	refs, scan_ms, inspect_ms := c.locate_container_refs(containers)
-	usage := sample_cgroup_usage(host_cgroup_root(), refs)
+	mut usage := sample_cgroup_usage(host_cgroup_root(), refs)
+	usage = c.merge_stats_into_usage(containers, usage)
 	sample_ms := ms_since(started) - ps_ms - scan_ms - inspect_ms
 	total_ms := ms_since(started)
 	if total_ms > 400 {
@@ -88,14 +93,15 @@ fn (c Client) locate_container_refs(containers []Container) ([]PidRef, i64, i64)
 	if missing.len > 0 {
 		inspect_started := time.now().unix_nano()
 		mut pid_by_name := c.container_pids(missing)
-		// Per-container inspect only when the batch yielded nothing at all.
-		// Partial batch results are used as-is; misses retry next sample.
-		if pid_by_name.len == 0 {
-			for name in missing {
-				pid := c.container_pid(name) or { 0 }
-				if pid > 0 {
-					pid_by_name[name] = pid
-				}
+		// Resolve any names the batch missed with one inspect each.
+		// Partial batch results must not strand the remaining containers.
+		for name in missing {
+			if (pid_by_name[name] or { 0 }) > 0 {
+				continue
+			}
+			pid := c.container_pid(name) or { 0 }
+			if pid > 0 {
+				pid_by_name[name] = pid
 			}
 		}
 		for name in missing {
@@ -117,7 +123,9 @@ fn (c Client) locate_container_refs(containers []Container) ([]PidRef, i64, i64)
 pub fn (c Client) resource_counters() !ResourceCounters {
 	containers := c.containers()!
 	refs, _, _ := c.locate_container_refs(containers)
-	return read_resource_counters(host_cgroup_root(), refs)
+	mut counters := read_resource_counters(host_cgroup_root(), refs)
+	counters = c.merge_stats_into_counters(containers, counters)
+	return counters
 }
 
 fn read_resource_counters(root string, refs []PidRef) ResourceCounters {
@@ -147,6 +155,164 @@ fn read_resource_counters(root string, refs []PidRef) ResourceCounters {
 		root_mem_known: root_mem_ok
 		available:      containers.len > 0 || root_cpu_ok || root_mem_ok
 	}
+}
+
+// stats_by_name indexes stats rows by full container name.
+// Stats names can be truncated, so rows resolve through container IDs first.
+fn stats_by_name(containers []Container, stats []ContainerStats) map[string]ContainerStats {
+	mut by_name := map[string]ContainerStats{}
+	for stat in stats {
+		name := resolve_stats_name(stat, containers)
+		if name != '' {
+			by_name[name] = stat
+		}
+	}
+	return by_name
+}
+
+fn resolve_stats_name(stat ContainerStats, containers []Container) string {
+	if stat.id != '' {
+		for container in containers {
+			if container.id.starts_with(stat.id) {
+				return container.name.trim_left('/')
+			}
+		}
+	}
+	return stat.name.trim_left('/')
+}
+
+// parse_stats_percent converts a stats CPU value such as 12.5% to milli-percent.
+fn parse_stats_percent(value string) i64 {
+	percent := value.trim_space().trim_right('%').f64()
+	return i64(percent * 1000.0)
+}
+
+// parse_stats_mem returns the used side of a stats memory value in bytes.
+fn parse_stats_mem(value string) u64 {
+	return parse_size_human(value.all_before('/').trim_space())
+}
+
+fn usage_needs_stats(containers []Container, sampled []ContainerUsage) bool {
+	mut sampled_names := map[string]bool{}
+	for usage in sampled {
+		sampled_names[usage.name.trim_left('/')] = true
+	}
+	for container in containers {
+		if !sampled_names[container.name.trim_left('/')] {
+			return true
+		}
+	}
+	return false
+}
+
+// merge_stats_into_usage fills containers missing from a cgroup sample with stats values.
+// Sampled values always win; stats only fill gaps and zero-memory entries.
+fn merge_stats_into_usage(by_name map[string]ContainerStats, sampled []ContainerUsage) []ContainerUsage {
+	mut result := sampled.clone()
+	mut index_by_name := map[string]int{}
+	for i, usage in result {
+		index_by_name[usage.name.trim_left('/')] = i
+	}
+	for name, stat in by_name {
+		mem := parse_stats_mem(stat.mem_usage)
+		cpu_milli := parse_stats_percent(stat.cpu_percent)
+		if idx := index_by_name[name] {
+			mut usage := result[idx]
+			if usage.mem_working_set == 0 && mem > 0 {
+				usage.mem_working_set = mem
+			}
+			if usage.cpu_percent == 0.0 && cpu_milli > 0 {
+				usage.cpu_percent = f64(cpu_milli) / 1000.0
+			}
+			result[idx] = usage
+		} else {
+			index_by_name[name] = result.len
+			result << ContainerUsage{
+				name:            name
+				cpu_percent:     f64(cpu_milli) / 1000.0
+				mem_working_set: mem
+			}
+		}
+	}
+	return result
+}
+
+fn (c Client) merge_stats_into_usage(containers []Container, usage CgroupUsage) CgroupUsage {
+	if !usage_needs_stats(containers, usage.containers) {
+		return usage
+	}
+	stats := c.container_stats() or { return usage }
+	mut merged := usage
+	merged.containers = merge_stats_into_usage(stats_by_name(containers, stats), usage.containers)
+	if merged.containers.len > 0 {
+		merged.available = true
+	}
+	return merged
+}
+
+fn counters_need_stats(containers []Container, counters []ResourceCounter) bool {
+	mut by_name := map[string]ResourceCounter{}
+	for counter in counters {
+		by_name[counter.name.trim_left('/')] = counter
+	}
+	for container in containers {
+		name := container.name.trim_left('/')
+		counter := by_name[name] or { return true }
+		if !counter.mem_known || (!counter.cpu_known && !counter.cpu_rate_known) {
+			return true
+		}
+	}
+	return false
+}
+
+// merge_stats_into_counters fills missing counters with stats values.
+// Cgroup readings always win.
+// Stats fill gaps so one unreadable signal does not zero out a container in history.
+fn merge_stats_into_counters(by_name map[string]ContainerStats, counters []ResourceCounter) []ResourceCounter {
+	mut result := counters.clone()
+	mut index_by_name := map[string]int{}
+	for i, counter in result {
+		index_by_name[counter.name.trim_left('/')] = i
+	}
+	for name, stat in by_name {
+		mem := parse_stats_mem(stat.mem_usage)
+		cpu_milli := parse_stats_percent(stat.cpu_percent)
+		if idx := index_by_name[name] {
+			mut counter := result[idx]
+			if !counter.mem_known {
+				counter.mem_working_set = mem
+				counter.mem_known = true
+			}
+			if !counter.cpu_known && !counter.cpu_rate_known {
+				counter.cpu_rate_milli = cpu_milli
+				counter.cpu_rate_known = true
+			}
+			result[idx] = counter
+		} else {
+			index_by_name[name] = result.len
+			result << ResourceCounter{
+				name:            name
+				cpu_rate_milli:  cpu_milli
+				cpu_rate_known:  true
+				mem_working_set: mem
+				mem_known:       true
+			}
+		}
+	}
+	return result
+}
+
+fn (c Client) merge_stats_into_counters(containers []Container, counters ResourceCounters) ResourceCounters {
+	if !counters_need_stats(containers, counters.containers) {
+		return counters
+	}
+	stats := c.container_stats() or { return counters }
+	mut merged := counters
+	merged.containers = merge_stats_into_counters(stats_by_name(containers, stats), counters.containers)
+	if merged.containers.len > 0 {
+		merged.available = true
+	}
+	return merged
 }
 
 fn host_cgroup_root() string {

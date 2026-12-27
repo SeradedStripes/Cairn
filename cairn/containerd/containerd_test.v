@@ -436,6 +436,9 @@ fn test_parse_container_inspect_disk_fields() {
 	assert inspects.len == 2
 	assert inspects[0].name == 'cairn-app1-web-1'
 	assert inspects[0].image == 'nginx:alpine'
+	assert inspects[0].merged_dir == '/var/lib/containerd/snapshots/9/fs'
+	assert inspects[0].upper_dir == '/var/lib/containerd/snapshots/9'
+	assert inspects[1].merged_dir == '' && inspects[1].upper_dir == ''
 	assert inspects[0].mounts.len == 2
 	assert inspects[0].mounts[0].destination == '/data' && inspects[0].mounts[0].typ == 'bind'
 	assert inspects[1].name == 'cairn-traefik'
@@ -448,6 +451,146 @@ fn test_parse_overlay_upperdir() {
 	assert parse_overlay_upperdir(content) == '/snap/3/fs'
 	assert parse_overlay_upperdir('') == ''
 	assert parse_overlay_upperdir('1 2 3:4 / / rw - ext4 /dev/sda1 rw\n') == ''
+}
+
+fn test_parse_overlay_upperdir_at_mountpoint() {
+	content := '40 35 0:52 / /run/mnt/abc rw,relatime - overlay overlay rw,lowerdir=/snap/1/fs,upperdir=/snap/9/fs,workdir=/snap/9/work\n' +
+		'41 35 0:52 / / rw,relatime - overlay overlay rw,lowerdir=/snap/2/fs,upperdir=/snap/3/fs,workdir=/snap/3/work\n'
+	assert parse_overlay_upperdir_at(content, '/run/mnt/abc') == '/snap/9/fs'
+	assert parse_overlay_upperdir_at(content, '/') == '/snap/3/fs'
+	assert parse_overlay_upperdir_at(content, '/missing') == ''
+}
+
+fn test_containers_all_includes_stopped() {
+	path := os.join_path(os.temp_dir(), 'cairn-fake-psall-${os.getpid()}-${time.now().unix_nano()}.sh')
+	script := r'#!/bin/sh
+set -eu
+shift 2
+if [ "$1" = ps ]; then
+	printf "abc123|demo-up|img|Up 2 hours\n"
+	printf "def456|demo-down|img|Exited (0) 3 days ago\n"
+	exit 0
+fi
+printf "unexpected nerdctl command: %s\n" "$*" >&2
+exit 2
+'
+	os.write_file(path, script)!
+	os.chmod(path, 0o755)!
+	defer { os.rm(path) or {} }
+	client := new(path, '/tmp/containerd.sock', '/tmp/cairn-psall-data', false, '/tmp/traefik',
+		'cairn-traefik')
+	containers := client.containers_all()!
+	assert containers.len == 2
+	assert containers[0].name == 'demo-up' && containers[0].status.starts_with('Up')
+	assert containers[1].name == 'demo-down' && containers[1].status.starts_with('Exited')
+}
+
+fn test_locate_refs_falls_back_to_per_container_inspect() {
+	path := os.join_path(os.temp_dir(), 'cairn-fake-locate-${os.getpid()}-${time.now().unix_nano()}.sh')
+	script := r'#!/bin/sh
+set -eu
+shift 2
+if [ "$1" = inspect ]; then
+	if [ "$#" -gt 5 ]; then
+		printf "demo1|%s\n" "$PPID"
+		exit 0
+	fi
+	printf "%s\n" "$PPID"
+	exit 0
+fi
+printf "unexpected nerdctl command: %s\n" "$*" >&2
+exit 2
+'
+	os.write_file(path, script)!
+	os.chmod(path, 0o755)!
+	defer { os.rm(path) or {} }
+	client := new(path, '/tmp/containerd.sock', '/tmp/cairn-locate-data', false, '/tmp/traefik',
+		'cairn-traefik')
+	refs, _, _ := client.locate_container_refs([
+		Container{ id: 'zzzz1111aaaa2222', name: 'demo1' },
+		Container{ id: 'zzzz3333bbbb4444', name: 'demo2' },
+	])
+	assert refs.len == 2
+	assert refs[0].name == 'demo1' && refs[0].cgroup_path != ''
+	assert refs[1].name == 'demo2' && refs[1].cgroup_path != ''
+}
+
+fn test_stats_merge_fills_missing_usage_and_counters() {
+	containers := [
+		Container{ id: 'abc123def4567890', name: 'cairn-app1-web-1' },
+		Container{ id: 'def456abc1237890', name: 'cairn-traefik' },
+	]
+	stats := [
+		ContainerStats{
+			id:          'abc123'
+			name:        'cairn-app1'
+			cpu_percent: '10.0%'
+			mem_usage:   '100MiB / 1GiB'
+		},
+		ContainerStats{
+			id:          'def456'
+			name:        'cairn-traefi'
+			cpu_percent: '50.0%'
+			mem_usage:   '900MiB / 1GiB'
+		},
+	]
+	by_name := stats_by_name(containers, stats)
+	assert by_name['cairn-app1-web-1'].mem_usage == '100MiB / 1GiB'
+	assert by_name['cairn-traefik'].cpu_percent == '50.0%'
+	assert parse_stats_percent('10.0%') == 10000
+	assert parse_stats_percent(' 0.0% ') == 0
+	assert parse_stats_mem('100MiB / 1GiB') == 100 * 1048576
+
+	sampled_usage := [
+		ContainerUsage{
+			name:            'cairn-traefik'
+			cpu_percent:     5.0
+			mem_working_set: 52428800
+		},
+	]
+	assert usage_needs_stats(containers, sampled_usage)
+	usage := merge_stats_into_usage(by_name, sampled_usage)
+	assert usage.len == 2
+	assert usage[0].name == 'cairn-traefik' && usage[0].cpu_percent == 5.0
+	assert usage[0].mem_working_set == 52428800
+	assert usage[1].name == 'cairn-app1-web-1'
+	assert usage[1].cpu_percent == 10.0 && usage[1].mem_working_set == 100 * 1048576
+
+	sampled_counters := [
+		ResourceCounter{
+			name:           'cairn-traefik'
+			cpu_usage_usec: 1000
+			cpu_known:      true
+		},
+	]
+	assert counters_need_stats(containers, sampled_counters)
+	counters := merge_stats_into_counters(by_name, sampled_counters)
+	assert counters.len == 2
+	assert counters[0].cpu_known && !counters[0].cpu_rate_known
+	assert counters[0].mem_known && counters[0].mem_working_set == 900 * 1048576
+	assert counters[1].name == 'cairn-app1-web-1'
+	assert !counters[1].cpu_known && counters[1].cpu_rate_known
+	assert counters[1].cpu_rate_milli == 10000
+	assert counters[1].mem_known && counters[1].mem_working_set == 100 * 1048576
+	assert !usage_needs_stats(containers, usage)
+	assert !counters_need_stats(containers, counters)
+}
+
+fn test_image_size_for_matches_suffix_names() {
+	images := [
+		ImageUsage{ name: 'docker.io/library/nginx:alpine', size_bytes: 1000 },
+		ImageUsage{ name: 'ghcr.io/x/y:latest', size_bytes: 2000 },
+	]
+	mut size, mut found := image_size_for(images, 'nginx:alpine')
+	assert found && size == 1000
+	size, found = image_size_for(images, 'docker.io/library/nginx:alpine')
+	assert found && size == 1000
+	size, found = image_size_for(images, 'ghcr.io/x/y:latest')
+	assert found && size == 2000
+	_, found = image_size_for(images, 'missing:tag')
+	assert !found
+	_, found = image_size_for(images, '')
+	assert !found
 }
 
 fn test_parse_image_sizes_and_du() {

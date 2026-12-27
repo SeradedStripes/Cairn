@@ -92,39 +92,44 @@ fn collect_resource_once(store &db.Client, nerdctl containerd.Client, mut state 
 		key := 'ctr:${name}'
 		seen[key] = true
 		mut cpu_milli := i64(0)
+		mut cpu_counted := false
 		if container.cpu_known {
 			previous := previous_cpu[key] or { container.cpu_usage_usec }
 			if key in previous_cpu {
 				cpu_milli = cpu_milli_between(previous, container.cpu_usage_usec, elapsed_us)
 			}
 			previous_cpu[key] = container.cpu_usage_usec
+			cpu_counted = true
+		} else if container.cpu_rate_known {
+			cpu_milli = container.cpu_rate_milli
+			cpu_counted = true
 		}
 		mem := if container.mem_known { container.mem_working_set } else { u64(0) }
-		if container.cpu_known {
+		if cpu_counted {
 			container_cpu_milli += cpu_milli
 		}
 		if container.mem_known {
 			container_mem += mem
 		}
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
-			add_resource_total(mut totals_by_scope, 'cairn', cpu_milli, container.cpu_known, mem,
+			add_resource_total(mut totals_by_scope, 'cairn', cpu_milli, cpu_counted, mem,
 				container.mem_known)
-			add_resource_total(mut totals_by_scope, key, cpu_milli, container.cpu_known, mem,
+			add_resource_total(mut totals_by_scope, key, cpu_milli, cpu_counted, mem,
 				container.mem_known)
 			continue
 		}
 		app_uid, svc_uid, _ := db.attribute_service(name, svc_by_uid, services_by_app, app_uids)
 		if app_uid == '' {
-			add_resource_total(mut totals_by_scope, 'unmanaged', cpu_milli, container.cpu_known,
+			add_resource_total(mut totals_by_scope, 'unmanaged', cpu_milli, cpu_counted,
 				mem, container.mem_known)
-			add_resource_total(mut totals_by_scope, key, cpu_milli, container.cpu_known, mem,
+			add_resource_total(mut totals_by_scope, key, cpu_milli, cpu_counted, mem,
 				container.mem_known)
 		} else {
-			add_resource_total(mut totals_by_scope, app_uid, cpu_milli, container.cpu_known, mem,
+			add_resource_total(mut totals_by_scope, app_uid, cpu_milli, cpu_counted, mem,
 				container.mem_known)
 			if svc_uid != '' {
 				add_resource_total(mut totals_by_scope, 'svc:${svc_uid}', cpu_milli,
-					container.cpu_known, mem, container.mem_known)
+					cpu_counted, mem, container.mem_known)
 			}
 		}
 	}

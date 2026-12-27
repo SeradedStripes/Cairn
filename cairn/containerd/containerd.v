@@ -80,8 +80,21 @@ pub fn (c Client) containers() ![]Container {
 	if result.exit_code != 0 {
 		return error('nerdctl ps failed: ${result.stderr.trim_space()}')
 	}
+	return parse_ps_output(result.stdout)
+}
+
+// containers_all returns every container, including stopped ones.
+pub fn (c Client) containers_all() ![]Container {
+	result := shell.run(.nerdctl_ps_all, [c.nerdctl_bin, c.socket])!
+	if result.exit_code != 0 {
+		return error('nerdctl ps -a failed: ${result.stderr.trim_space()}')
+	}
+	return parse_ps_output(result.stdout)
+}
+
+fn parse_ps_output(output string) ![]Container {
 	mut containers := []Container{}
-	for line in result.stdout.split_into_lines() {
+	for line in output.split_into_lines() {
 		if line.trim_space() == '' {
 			continue
 		}

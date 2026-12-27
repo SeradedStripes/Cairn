@@ -14,6 +14,9 @@ pub:
 pub enum Script {
 	nerdctl_version
 	nerdctl_ps
+	nerdctl_ps_all
+	nerdctl_mount
+	nerdctl_umount
 	nerdctl_compose_up
 	nerdctl_compose_stop
 	nerdctl_compose_restart
@@ -65,6 +68,9 @@ fn source(script Script) string {
 	return match script {
 		.nerdctl_version { $embed_file('scripts/nerdctl_version.sh').to_string() }
 		.nerdctl_ps { $embed_file('scripts/nerdctl_ps.sh').to_string() }
+		.nerdctl_ps_all { $embed_file('scripts/nerdctl_ps_all.sh').to_string() }
+		.nerdctl_mount { $embed_file('scripts/nerdctl_mount.sh').to_string() }
+		.nerdctl_umount { $embed_file('scripts/nerdctl_umount.sh').to_string() }
 		.nerdctl_compose_up { $embed_file('scripts/nerdctl_compose_up.sh').to_string() }
 		.nerdctl_compose_stop { $embed_file('scripts/nerdctl_compose_stop.sh').to_string() }
 		.nerdctl_compose_restart { $embed_file('scripts/nerdctl_compose_restart.sh').to_string() }

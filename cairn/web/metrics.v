@@ -209,7 +209,7 @@ fn (mut s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int
 					metrics.sample_host_cpu_percent(host.cores)
 				}
 				cores:       host.cores
-				mem_used:    if sample.mem_available {
+				mem_used:    if sample.mem_available && sample.mem_working_set > 0 {
 					sample.mem_working_set
 				} else {
 					host.mem_used

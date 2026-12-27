@@ -50,18 +50,22 @@ struct MountInspect {
 }
 
 struct ContainerInspect {
-	name   string
-	id     string
-	image  string
-	mounts []MountInspect
+	name       string
+	id         string
+	image      string
+	merged_dir string
+	upper_dir  string
+	mounts     []MountInspect
 }
 
 // disk_usage measures rootfs, writable-layer, and mount sizes per container.
-// Rootfs and writable come from /proc, because nerdctl's dockercompat inspect
-// does not fill GraphDriver.
+// Running containers are measured through /proc.
+// Nerdctl dockercompat inspect does not fill GraphDriver, so /proc is the reliable source for running containers.
+// Stopped containers have no PID.
+// Stopped containers are measured through GraphDriver when present, else by temporarily mounting their rootfs with nerdctl mount, else by image size.
 pub fn (c Client) disk_usage() !DiskUsage {
 	started := time.now().unix_nano()
-	containers := c.containers()!
+	containers := c.containers_all()!
 	mut names := []string{cap: containers.len}
 	for container in containers {
 		names << container.name.trim_left('/')
@@ -70,8 +74,13 @@ pub fn (c Client) disk_usage() !DiskUsage {
 	inspect_started := time.now().unix_nano()
 	inspects := c.inspect_all(names)
 	inspect_ms := ms_since(inspect_started)
+	images_started := time.now().unix_nano()
+	images := c.image_sizes()
+	images_ms := ms_since(images_started)
 	du_started := time.now().unix_nano()
 	mut result := []ContainerDiskUsage{cap: containers.len}
+	mut mounted_names := []string{}
+	mut mounted_idx := []int{}
 	for container in containers {
 		name := container.name.trim_left('/')
 		insp := match_inspect(inspects, name, container.id)
@@ -100,7 +109,57 @@ pub fn (c Client) disk_usage() !DiskUsage {
 				}
 			}
 		} else {
-			usage.errors << 'container PID not found'
+			mut measured := false
+			if insp.merged_dir != '' {
+				size, ok := du_bytes(insp.merged_dir)
+				if ok {
+					usage.rootfs_bytes = size
+					measured = true
+				}
+			}
+			if insp.upper_dir != '' {
+				writable, ok := du_bytes(insp.upper_dir)
+				if ok {
+					usage.writable_bytes = writable
+					usage.writable_known = true
+				}
+			}
+			if !measured || !usage.writable_known {
+				mountpoint, mount_ok := c.mount_container(name)
+				if mount_ok {
+					mounted_names << name
+					mounted_idx << result.len
+					if !measured {
+						size, du_ok := du_bytes(mountpoint)
+						if du_ok {
+							usage.rootfs_bytes = size
+							measured = true
+						}
+					}
+					if !usage.writable_known {
+						upperdir := mount_overlay_upperdir(mountpoint)
+						if upperdir != '' {
+							writable, du_ok := du_bytes(upperdir)
+							if du_ok {
+								usage.writable_bytes = writable
+								usage.writable_known = true
+							}
+						}
+					}
+				}
+			}
+			if !measured {
+				image_name := if insp.image != '' { insp.image } else { container.image }
+				size, found := image_size_for(images, image_name)
+				if found {
+					usage.rootfs_bytes = size
+					measured = true
+					usage.errors << 'container is not running; rootfs estimated from image size'
+				}
+				if !found {
+					usage.errors << 'container is not running and its rootfs could not be measured'
+				}
+			}
 		}
 		for mount in insp.mounts {
 			mut mount_usage := MountUsage{
@@ -119,10 +178,12 @@ pub fn (c Client) disk_usage() !DiskUsage {
 		}
 		result << usage
 	}
+	for i, mounted_name in mounted_names {
+		if !c.umount_container(mounted_name) {
+			result[mounted_idx[i]].errors << 'temporary rootfs mount for ${mounted_name} could not be removed'
+		}
+	}
 	du_ms := ms_since(du_started)
-	images_started := time.now().unix_nano()
-	images := c.image_sizes()
-	images_ms := ms_since(images_started)
 	total_ms := ms_since(started)
 	if total_ms > 800 {
 		eprintln('cairn containerd: disk_usage slow total=${total_ms}ms inspect=${inspect_ms}ms du=${du_ms}ms images=${images_ms}ms containers=${containers.len}')
@@ -134,6 +195,53 @@ pub fn (c Client) disk_usage() !DiskUsage {
 	}
 }
 
+// mount_container temporarily mounts a stopped container's rootfs and returns its path.
+fn (c Client) mount_container(name string) (string, bool) {
+	result := shell.run(.nerdctl_mount, [c.nerdctl_bin, c.socket, name]) or { return '', false }
+	if result.exit_code != 0 {
+		return '', false
+	}
+	mut lines := []string{}
+	for line in result.stdout.split_into_lines() {
+		if line.trim_space() != '' {
+			lines << line.trim_space()
+		}
+	}
+	if lines.len == 0 {
+		return '', false
+	}
+	return lines[lines.len - 1], true
+}
+
+fn (c Client) umount_container(name string) bool {
+	result := shell.run(.nerdctl_umount, [c.nerdctl_bin, c.socket, name]) or { return false }
+	return result.exit_code == 0
+}
+
+// mount_overlay_upperdir finds the upperdir of an overlay mount in our own mountinfo.
+fn mount_overlay_upperdir(mountpoint string) string {
+	content := os.read_file('/proc/self/mountinfo') or { return '' }
+	return parse_overlay_upperdir_at(content, mountpoint)
+}
+
+// image_size_for finds a local image's size by exact or suffix name match.
+fn image_size_for(images []ImageUsage, name string) (u64, bool) {
+	if name == '' {
+		return u64(0), false
+	}
+	for image in images {
+		if image.name == name {
+			return image.size_bytes, true
+		}
+	}
+	for image in images {
+		if image.name.ends_with('/${name}') || name.ends_with('/${image.name}') {
+			return image.size_bytes, true
+		}
+	}
+	return u64(0), false
+}
+
 // overlay_upperdir reads a container's overlay upper layer from mountinfo.
 fn overlay_upperdir(pid int) string {
 	content := os.read_file('/proc/${pid}/mountinfo') or { return '' }
@@ -142,9 +250,14 @@ fn overlay_upperdir(pid int) string {
 
 // parse_overlay_upperdir finds upperdir= on the overlay root mount.
 fn parse_overlay_upperdir(content string) string {
+	return parse_overlay_upperdir_at(content, '/')
+}
+
+// parse_overlay_upperdir_at finds upperdir= on the overlay mount at mountpoint.
+fn parse_overlay_upperdir_at(content string, mountpoint string) string {
 	for line in content.split_into_lines() {
 		fields := line.split(' ').filter(it != '')
-		if fields.len < 7 || fields[4] != '/' {
+		if fields.len < 7 || fields[4] != mountpoint {
 			continue
 		}
 		dash := fields.index('-')
@@ -239,11 +352,15 @@ fn parse_container_inspect(output string) []ContainerInspect {
 			}
 		}
 		image := any_str(config, 'Image')
+		graph_driver := (obj['GraphDriver'] or { json2.null }).as_map()
+		graph_data := (graph_driver['Data'] or { json2.null }).as_map()
 		inspects << ContainerInspect{
-			name:   any_str(obj, 'Name').trim_left('/')
-			id:     any_str(obj, 'Id')
-			image:  if image != '' { image } else { any_str(obj, 'Image') }
-			mounts: mounts
+			name:       any_str(obj, 'Name').trim_left('/')
+			id:         any_str(obj, 'Id')
+			image:      if image != '' { image } else { any_str(obj, 'Image') }
+			merged_dir: any_str(graph_data, 'MergedDir')
+			upper_dir:  any_str(graph_data, 'UpperDir')
+			mounts:     mounts
 		}
 	}
 	return inspects
