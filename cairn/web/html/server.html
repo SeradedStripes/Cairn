@@ -40,6 +40,34 @@
 		<button type="submit">Save</button>
 	</form>
 </section>
+
+<section class="server-card" aria-label="Registry">
+	<div>
+		<p class="server-kicker">Images</p>
+		<h2>Registry</h2>
+	</div>
+	<p class="meta">Credentials used to pull private images.</p>
+	<details class="registry-details">
+		<summary class="registry-summary">
+			<span>GitHub Container Registry</span>
+			<span class="meta">Status: {{registry_status}}</span>
+		</summary>
+		<div class="registry-body">
+			<p class="meta">Use a GitHub username and personal access token for <code>ghcr.io</code>. Leave both blank to clear.</p>
+			<p class="error">{{registry_error}}</p>
+			<form method="post" action="/server/registry-auth">
+				<label>GitHub username
+					<input name="username" value="{{registry_username}}" maxlength="255" placeholder="github-user">
+				</label>
+				<label>GitHub token
+					<input type="password" name="token" maxlength="4096" placeholder="ghp_...">
+				</label>
+				<p class="meta">Leave token blank to keep the current token.</p>
+				<button type="submit">Save GitHub credentials</button>
+			</form>
+		</div>
+	</details>
+</section>
 </div>
 
 <section class="server-card" aria-label="Entrypoints">

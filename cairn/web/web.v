@@ -211,6 +211,9 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server/letsencrypt-email' {
 					return s.set_letsencrypt_email(req, user)
 				}
+				'/server/registry-auth' {
+					return s.set_registry_auth(req, user)
+				}
 				'/server/entrypoints' {
 					return s.add_entrypoint(req, user)
 				}
@@ -313,6 +316,11 @@ fn (s Server) server_page(user db.User) http.Response {
 }
 
 fn (s Server) server_response(status http.Status, email string, error_message string, entrypoint_error string, expose_error string, user db.User) http.Response {
+	return s.server_response_with_registry(status, email, error_message, entrypoint_error,
+		expose_error, '', user)
+}
+
+fn (s Server) server_response_with_registry(status http.Status, email string, error_message string, entrypoint_error string, expose_error string, registry_error string, user db.User) http.Response {
 	info := s.server_info()
 	update_status := s.update_manager.status()
 	entrypoints := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
@@ -321,8 +329,14 @@ fn (s Server) server_response(status http.Status, email string, error_message st
 		url:     s.store.get_setting('cairn_traefik_url') or { '' }
 		https:   (s.store.get_setting('cairn_traefik_https') or { '' }) == '1'
 	}
+	registry := RegistryAuthView{
+		username:   s.store.get_setting('github_registry_username') or { '' }
+		configured: (s.store.get_setting('github_registry_token') or { '' }) != ''
+		error:      registry_error
+	}
 	return html_response(status, render_server(info, update_status, email, error_message,
-		entrypoints, entrypoint_error, expose, expose_error, user.username, s.auth_enabled))
+		entrypoints, entrypoint_error, expose, expose_error, registry, user.username,
+		s.auth_enabled))
 }
 
 // set_traefik_expose stores how Cairn itself is served through Traefik.
@@ -382,6 +396,61 @@ fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Res
 	s.store.set_setting('letsencrypt_email', email) or {
 		eprintln('cairn server: LetsEncrypt email could not be saved: ${err}')
 		return text_response(.internal_server_error, 'LetsEncrypt email could not be saved.')
+	}
+	return redirect('/server')
+}
+
+fn (mut s Server) set_registry_auth(req http.Request, user db.User) http.Response {
+	if !s.auth_enabled {
+		return text_response(.forbidden, 'Registry credentials require authentication')
+	}
+	form := http.parse_form(req.data)
+	username := form['username'].trim_space()
+	token := form['token']
+	email := s.store.get_setting('letsencrypt_email') or { '' }
+	if username == '' && token == '' {
+		s.store.set_setting('github_registry_username', '') or {
+			return text_response(.internal_server_error, 'Registry credentials could not be saved.')
+		}
+		s.store.set_setting('github_registry_token', '') or {
+			return text_response(.internal_server_error, 'Registry credentials could not be saved.')
+		}
+		if s.update_manager.data_dir != '' {
+			containerd.clear_registry_auth(s.update_manager.data_dir)
+		}
+		return redirect('/server')
+	}
+	if username == '' {
+		return s.server_response_with_registry(.bad_request, email, '', '', '',
+			'GitHub username is required.', user)
+	}
+	mut effective_token := token
+	if effective_token == '' {
+		effective_token = s.store.get_setting('github_registry_token') or { '' }
+	}
+	if effective_token == '' {
+		return s.server_response_with_registry(.bad_request, email, '', '', '',
+			'GitHub token is required.', user)
+	}
+	if username.len > 255 || effective_token.len > 4096 {
+		return s.server_response_with_registry(.bad_request, email, '', '', '',
+			'Registry credentials are too long.', user)
+	}
+	s.store.set_setting('github_registry_username', username) or {
+		return text_response(.internal_server_error, 'Registry credentials could not be saved.')
+	}
+	s.store.set_setting('github_registry_token', effective_token) or {
+		return text_response(.internal_server_error, 'Registry credentials could not be saved.')
+	}
+	if s.update_manager.data_dir != '' {
+		containerd.save_registry_auth(s.update_manager.data_dir, containerd.RegistryAuth{
+			username: username
+			token:    effective_token
+		}) or {
+			return s.server_response_with_registry(.internal_server_error, email, '', '', '',
+				'Registry credentials were saved but could not be written for runtime use.',
+				user)
+		}
 	}
 	return redirect('/server')
 }

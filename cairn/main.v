@@ -15,6 +15,19 @@ fn main() {
 	}
 }
 
+fn sync_registry_auth(store &db.Client, data_dir string) {
+	username := store.get_setting('github_registry_username') or { '' }
+	token := store.get_setting('github_registry_token') or { '' }
+	if username == '' || token == '' {
+		containerd.clear_registry_auth(data_dir)
+		return
+	}
+	containerd.save_registry_auth(data_dir, containerd.RegistryAuth{
+		username: username
+		token:    token
+	}) or { eprintln('cairn: registry auth could not be synced: ${err}') }
+}
+
 fn run() ! {
 	cfg := config.load()!
 	database := db.new(cfg.rqlite_addr)
@@ -35,6 +48,7 @@ fn run() ! {
 	}
 	nerdctl := containerd.new(cfg.nerdctl_bin, cfg.containerd_socket, cfg.data_dir, proxy_enabled,
 		cfg.proxy_dynamic_dir, cfg.proxy_network)
+	sync_registry_auth(&database, cfg.data_dir)
 	updater.reconcile_desired_state(&database, nerdctl) or {
 		eprintln('cairn reconcile: ${err}')
 	}

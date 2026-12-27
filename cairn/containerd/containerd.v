@@ -314,6 +314,7 @@ pub fn (c Client) update(compose string, service db.Service, deployment db.Deplo
 	if image == '' {
 		return error('service ${service.name} has no image to pull')
 	}
+	c.ensure_registry_auth()!
 	result := shell.run(.nerdctl_pull, [c.nerdctl_bin, c.socket, image])!
 	if result.exit_code != 0 {
 		return error('nerdctl pull failed for ${image}: ${result.stderr.trim_space()}')
@@ -351,6 +352,7 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 	if force_recreate {
 		compose_args << 'force-recreate'
 	}
+	c.ensure_registry_auth()!
 	mut result := shell.run(.nerdctl_compose_up, compose_args)!
 	mut attempt := 0
 	for result.exit_code != 0 && attempt < 3 && is_transient_deploy_error(result.stderr) {

@@ -24,6 +24,7 @@ pub enum Script {
 	nerdctl_inspect_all
 	nerdctl_images
 	nerdctl_pull
+	nerdctl_login
 	nerdctl_service_containers
 	nerdctl_network_inspect
 	nerdctl_network_create
@@ -74,6 +75,7 @@ fn source(script Script) string {
 		.nerdctl_inspect_all { $embed_file('scripts/nerdctl_inspect_all.sh').to_string() }
 		.nerdctl_images { $embed_file('scripts/nerdctl_images.sh').to_string() }
 		.nerdctl_pull { $embed_file('scripts/nerdctl_pull.sh').to_string() }
+		.nerdctl_login { $embed_file('scripts/nerdctl_login.sh').to_string() }
 		.nerdctl_service_containers {
 			$embed_file('scripts/nerdctl_service_containers.sh').to_string()
 		}

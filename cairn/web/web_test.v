@@ -642,7 +642,8 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.8'
 		message:           'A newer Cairn image is available.'
 	}
-	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{}, '', 'admin', true)
+	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{},
+		'', RegistryAuthView{}, 'admin', true)
 	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
 	// The current version is only in the info card, never repeated in the update card.
 	assert !same_body.contains('Current version')
@@ -655,7 +656,8 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.9'
 		message:           'A newer Cairn image is available.'
 	}
-	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{}, '', 'admin', true)
+	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{},
+		'', RegistryAuthView{}, 'admin', true)
 	assert newer_body.contains('class="" method="post" action="/server/update"')
 	assert newer_body.contains('class="version-row"')
 	assert newer_body.contains('v0.0.9')
@@ -2065,6 +2067,38 @@ fn test_traefik_expose_settings() {
 	assert disabled.status_code == 303
 	assert store.settings_data['cairn_traefik_enabled'] == '0'
 	assert store.settings_data['cairn_traefik_https'] == '0'
+}
+
+fn test_registry_auth_settings() {
+	mut store := new_test_store()
+	mut server := new(auth.new(store, 1), store, true)
+	user := db.User{
+		uid:      'user1'
+		username: 'admin'
+		is_admin: true
+	}
+
+	page := server.server_response(.ok, '', '', '', '', user)
+	assert page.status_code == 200
+	assert page.body.contains('GitHub Container Registry')
+	assert page.body.contains('Status: not configured')
+
+	saved := server.set_registry_auth(post_request('/server/registry-auth',
+		'username=octocat&token=ghp_secret'), user)
+	assert saved.status_code == 303
+	assert store.get_setting('github_registry_username')! == 'octocat'
+	assert store.get_setting('github_registry_token')! == 'ghp_secret'
+
+	updated := server.server_response(.ok, '', '', '', '', user)
+	assert updated.body.contains('Status: configured')
+	assert updated.body.contains('value="octocat"')
+	assert !updated.body.contains('ghp_secret')
+
+	cleared := server.set_registry_auth(post_request('/server/registry-auth', 'username=&token='),
+		user)
+	assert cleared.status_code == 303
+	assert store.get_setting('github_registry_username')! == ''
+	assert store.get_setting('github_registry_token')! == ''
 }
 
 fn test_env_set_and_delete() {
