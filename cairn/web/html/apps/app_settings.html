@@ -38,9 +38,11 @@
 			<td colspan="8">
 				<form class="service-settings" method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/settings">
 					<h3>{{service_name}}</h3>
-					<div class="service-edit-grid">
+					<div class="checkbox-row">
 						<label class="checkbox"><input type="checkbox" name="rolling" value="1" {{service_rolling_checked}}> Rolling release</label>
 						<label class="checkbox"><input type="checkbox" name="https" value="1" {{service_https_checked}}> HTTPS (LetsEncrypt)</label>
+					</div>
+					<div class="service-edit-grid">
 						<label>HTTP host
 							<input name="http_host" value="{{service_http_host}}" placeholder="web-app.example.org">
 						</label>
