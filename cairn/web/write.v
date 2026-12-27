@@ -282,48 +282,36 @@ fn (mut s Server) save_service_settings(req http.Request, app_uid string, servic
 	}
 	form := http.parse_form(req.data)
 	rolling := form['rolling'] != ''
-	https_requested := form['https'] != ''
-	if https_requested && !rolling {
-		return s.settings_response(app_uid, .bad_request,
-			'Service ${service.name} HTTPS requires rolling release.', user)
-	}
-	mut https_enabled := https_requested
-	mut http_host := form['http_host'].trim_space()
+	https_enabled := form['https'] != ''
+	http_host := form['http_host'].trim_space()
 	mut http_port := 0
-	mut tcp_routes := form['tcp_routes'].trim_space()
-	mut udp_routes := form['udp_routes'].trim_space()
-	if rolling {
-		port_text := form['http_port'].trim_space()
-		if port_text != '' {
-			http_port = port_text.int()
-			if port_text != http_port.str() {
-				return s.settings_response(app_uid, .bad_request,
-					'Service ${service.name} HTTP port must be a number.', user)
-			}
-		}
-		routes := proxy.parse_service_routes(db.Service{
-			uid:        service.uid
-			name:       service.name
-			rolling:    rolling
-			http_host:  http_host
-			http_port:  http_port
-			tcp_routes: tcp_routes
-			udp_routes: udp_routes
-			https:      https_enabled
-		}) or {
+	port_text := form['http_port'].trim_space()
+	if port_text != '' {
+		http_port = port_text.int()
+		if port_text != http_port.str() {
 			return s.settings_response(app_uid, .bad_request,
-				'Service ${service.name}: ${err}', user)
+				'Service ${service.name} HTTP port must be a number.', user)
 		}
-		if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
-			return s.settings_response(app_uid, .bad_request,
-				'Service ${service.name} has rolling release on but no routing configured.',
-				user)
-		}
-	} else {
-		http_host = ''
-		tcp_routes = ''
-		udp_routes = ''
-		https_enabled = false
+	}
+	tcp_routes := form['tcp_routes'].trim_space()
+	udp_routes := form['udp_routes'].trim_space()
+	routes := proxy.parse_service_routes(db.Service{
+		uid:        service.uid
+		name:       service.name
+		rolling:    rolling
+		http_host:  http_host
+		http_port:  http_port
+		tcp_routes: tcp_routes
+		udp_routes: udp_routes
+		https:      https_enabled
+	}) or {
+		return s.settings_response(app_uid, .bad_request,
+			'Service ${service.name}: ${err}', user)
+	}
+	if rolling && routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+		return s.settings_response(app_uid, .bad_request,
+			'Service ${service.name} has rolling release on but no routing configured.',
+			user)
 	}
 	s.store.update_service_settings(service.uid, service.image, rolling, http_host,
 		http_port, tcp_routes, udp_routes, https_enabled) or {

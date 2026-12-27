@@ -346,7 +346,13 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 		routes = manager.routes(service)!
 		c.ensure_network(c.proxy_network, false)!
 		old_ids = c.service_container_ids(service.uid)!
+	} else if c.proxy_enabled {
+		routes = manager.routes(service)!
+		if routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0 {
+			c.ensure_network(c.proxy_network, false)!
+		}
 	}
+	routed := routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0
 	mut deploy_source := compose
 	if candidate_deploy && !first_app_deploy {
 		deploy_source = prune_to_service(compose, service.name)!
@@ -382,6 +388,10 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 	}
 	if !candidate_deploy {
 		c.verify_service_running(service, project_name)!
+		if routed {
+			backend := c.service_proxy_ip(service)!
+			manager.publish(routes, backend)!
+		}
 	}
 	if candidate_deploy {
 		candidate := proxy.candidate_name(service, deployment)
@@ -410,6 +420,7 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 
 // stop stops one service.
 // A rolling service unpublishes its routes and removes its candidate containers.
+// A routed non-rolling service unpublishes its routes before the compose stop.
 pub fn (c Client) stop(compose string, service db.Service, deployment db.Deployment) ! {
 	manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
 	if c.proxy_enabled && service.rolling {
@@ -424,6 +435,9 @@ pub fn (c Client) stop(compose string, service db.Service, deployment db.Deploym
 			}
 		}
 		return
+	}
+	if c.proxy_enabled {
+		manager.unpublish(service.uid)!
 	}
 	compose_path := os.join_path(c.data_dir, 'apps', service.app_uid, 'compose.yaml')
 	if !os.exists(compose_path) {
@@ -443,10 +457,19 @@ pub fn (c Client) stop(compose string, service db.Service, deployment db.Deploym
 
 // restart restarts one service.
 // A rolling service restarts by deploying a fresh candidate and cutting over to it.
+// A routed non-rolling service restarts by redeploying so its routes are published with the current backend address.
 pub fn (c Client) restart(compose string, service db.Service, deployment db.Deployment) ! {
 	if c.proxy_enabled && service.rolling {
 		c.deploy(compose, service, deployment)!
 		return
+	}
+	if c.proxy_enabled {
+		manager := proxy.new(c.proxy_dynamic_dir, c.proxy_network, c.proxy_enabled)
+		routes := manager.routes(service)!
+		if routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0 {
+			c.deploy(compose, service, deployment)!
+			return
+		}
 	}
 	c.ensure_network('cairn-app-${service.app_uid}', true)!
 	compose_path, override_path := c.write_compose_files(compose, service, deployment)!
@@ -512,6 +535,20 @@ fn (c Client) write_compose_files(compose string, service db.Service, deployment
 	os.write_file(env_path, deployment.env)!
 	os.chmod(env_path, 0o600)!
 	return compose_path, override_path
+}
+
+// service_proxy_ip returns the service container address on the Traefik network.
+fn (c Client) service_proxy_ip(service db.Service) !string {
+	ids := c.service_container_ids(service.uid)!
+	if ids.len == 0 {
+		return error('no container found for service ${service.name}')
+	}
+	result := shell.run(.nerdctl_inspect, [c.nerdctl_bin, c.socket, ids[0]])!
+	if result.exit_code != 0 {
+		return error('nerdctl inspect failed for ${service.name}: ${result.stderr.trim_space()}')
+	}
+	state := inspect_state(result.stdout)!
+	return state.proxy_ip_matching(c.proxy_network, c.network_id(c.proxy_network), ids[0])
 }
 
 fn (c Client) service_container_ids(service_uid string) ![]string {

@@ -17,16 +17,13 @@ struct DesiredEntrypoint {
 	port     int
 }
 
-// sync_entrypoints adds entrypoints needed by rolling routes to the static config.
+// sync_entrypoints adds entrypoints needed by service routes to the static config.
 // Existing entrypoints keep their configured addresses.
 // Missing entrypoints listen on the route target port.
 // It also writes the Compose ports override needed to publish those ports.
 pub fn sync_entrypoints(static_path string, ports_override_path string, services []db.Service, email string, custom []db.TraefikEntrypoint) !EntrypointSyncResult {
 	mut desired := map[string]DesiredEntrypoint{}
 	for service in services {
-		if !service.rolling {
-			continue
-		}
 		routes := parse_service_routes(service)!
 		for route in routes.tcp {
 			add_desired_entrypoint(mut desired, route.entrypoint, 'tcp', route.port)!

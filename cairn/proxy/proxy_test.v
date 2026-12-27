@@ -41,6 +41,47 @@ fn test_transform_adds_candidate_and_shared_networks() {
 	assert routes.udp.len == 0
 }
 
+fn test_transform_routed_non_rolling_joins_proxy_network_without_candidate() {
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
+	service := db.Service{
+		uid:        'svc1'
+		app_uid:    'app1'
+		name:       'web'
+		rolling:    false
+		tcp_routes: 'dns-tcp:53'
+		udp_routes: 'dns-udp:5353'
+	}
+	deployment := db.Deployment{
+		uid: 'dep1'
+	}
+	transformed := manager.transform(compose_source, db.App{
+		uid: 'app1'
+	}, service, deployment)!
+	doc := yaml.parse_text(transformed)!
+	labels := doc.value('services.web.labels').as_map()
+	assert doc.value('services.web.container_name') is yaml.Null
+	assert (labels['io.cairn.service'] or { yaml.null }).string() == 'svc1'
+	assert (labels['io.cairn.deployment'] or { yaml.null }) is yaml.Null
+	assert (labels['traefik.docker.network'] or { yaml.null }).string() == 'cairn-traefik'
+	assert doc.value('services.web.networks.cairn_app_app1') is yaml.Null
+	assert doc.value('services.web.networks.cairn_proxy_svc1') is yaml.Null
+	assert doc.value('networks.cairn_proxy_svc1.name').string() == 'cairn-traefik'
+	routes := manager.routes(service)!
+	assert routes.http_host == ''
+	assert routes.tcp.len == 1 && routes.tcp[0].entrypoint == 'dns-tcp' && routes.tcp[0].port == 53
+	assert routes.udp.len == 1 && routes.udp[0].entrypoint == 'dns-udp' && routes.udp[0].port == 5353
+}
+
+fn test_routes_non_rolling_without_routes_is_empty() {
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
+	routes := manager.routes(db.Service{
+		uid:  'svc1'
+		name: 'web'
+	})!
+	assert routes.http_host == ''
+	assert routes.tcp.len == 0 && routes.udp.len == 0
+}
+
 fn test_transform_preserves_non_rolling_compose() {
 	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	service := db.Service{
@@ -301,6 +342,27 @@ fn test_sync_entrypoints_adds_missing_and_preserves_existing() {
 	again := sync_entrypoints(static_path, ports_path, services, '', [])!
 	assert !again.changed
 	assert !again.recreate
+}
+
+fn test_sync_entrypoints_for_non_rolling_service() {
+	dir := os.join_path(os.temp_dir(), 'cairn-static-nonrolling-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	static_path := os.join_path(dir, 'traefik.yml')
+	ports_path := os.join_path(dir, 'ports.yaml')
+	os.write_file(static_path, 'entryPoints:\n  web:\n    address: ":80"\n')!
+	services := [db.Service{
+		uid:        'svc1'
+		name:       'dns'
+		rolling:    false
+		udp_routes: 'dns-udp:53'
+	}]
+	result := sync_entrypoints(static_path, ports_path, services, '', [])!
+	assert result.changed && result.recreate
+	doc := yaml.parse_text(os.read_file(static_path)!)!
+	assert doc.value('entryPoints.dns-udp.address').string() == ':53/udp'
 }
 
 fn test_sync_entrypoints_rejects_listen_conflict_without_writing() {

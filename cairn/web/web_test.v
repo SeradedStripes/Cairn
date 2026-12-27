@@ -1434,6 +1434,31 @@ fn test_service_settings_rejects_rolling_without_routing() {
 	assert !store.services('app1')![0].rolling
 }
 
+fn test_service_settings_saves_routes_without_rolling() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services/svc1/settings',
+		'https=1&http_host=example.test&http_port=8080&tcp_routes=dns-tcp%3A53&udp_routes=dns-udp%3A53'))
+	assert resp.status_code == 303
+	assert required_header(resp, .location) == '/apps/app1/settings'
+	service := store.services('app1')![0]
+	assert !service.rolling
+	assert service.https
+	assert service.http_host == 'example.test'
+	assert service.http_port == 8080
+	assert service.tcp_routes == 'dns-tcp:53'
+	assert service.udp_routes == 'dns-udp:53'
+}
+
+fn test_service_settings_rejects_https_without_http_host() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+	resp := server.handle(post_request('/apps/app1/services/svc1/settings', 'https=1'))
+	assert resp.status_code == 400
+	assert resp.body.contains('HTTPS requires an HTTP host')
+	assert !store.services('app1')![0].https
+}
+
 fn test_service_settings_turns_rolling_off_and_clears_routing() {
 	mut store := seeded_app_store('stopped')
 	store.service_data['app1'][0] = db.Service{

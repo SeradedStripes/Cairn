@@ -129,7 +129,8 @@ fn valid_entrypoint(value string) bool {
 
 // transform edits a Compose document before it reaches nerdctl.
 // Every service joins its app network.
-// A rolling service also joins the Traefik network and gets a candidate container name.
+// A routed service also joins the Traefik network.
+// A rolling service additionally gets a candidate container name.
 pub fn (m Manager) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
 	rolling_active := service.rolling && m.enabled
 	if rolling_active && (m.dynamic_dir.trim_space() == '' || m.network.trim_space() == '') {
@@ -150,27 +151,31 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		return error('Compose document has no service named ${service.name}')
 	}, 'Compose service ${service.name}')!.clone()
 	mut labels := map[string]yaml.Any{}
-	if rolling_active {
+	mut routed_active := false
+	if m.enabled {
 		routes := parse_service_routes(service)!
-		if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+		routed_active = routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0
+		if rolling_active && !routed_active {
 			return error('rolling service requires routing configured in Settings')
 		}
-		if routes.https && !deployment.acme_enabled {
+		if routed_active && routes.https && !deployment.acme_enabled {
 			return error('HTTPS requires a LetsEncrypt email set on the Server page')
 		}
-		labels = compose_labels(service_config['labels'] or {
-			yaml.Any(map[string]yaml.Any{})
-		})!.clone()
+		if routed_active {
+			labels = compose_labels(service_config['labels'] or {
+				yaml.Any(map[string]yaml.Any{})
+			})!.clone()
+		}
 	}
 	app_network_key := 'cairn_app_${app.uid}'
 	proxy_network_key := 'cairn_proxy_${service.uid}'
-	if rolling_active {
+	if routed_active {
 		ports := service_config['ports'] or { yaml.null }
 		if ports !is yaml.Null && ports.array().len > 0 {
-			return error('rolling Traefik services cannot publish host ports; use Compose expose')
+			return error('routed Traefik services cannot publish host ports; use Compose expose')
 		}
 		if scalar(service_config['network_mode'] or { yaml.null }) != '' {
-			return error('rolling Traefik services cannot set network_mode')
+			return error('routed Traefik services cannot set network_mode')
 		}
 	}
 	mut app_network := map[string]yaml.Any{}
@@ -183,7 +188,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		'Compose networks')!.clone()
 	stabilize_volumes(mut root, app.uid)!
 	networks[app_network_key] = yaml.Any(app_network)
-	if rolling_active {
+	if routed_active {
 		networks[proxy_network_key] = yaml.Any(proxy_network)
 	}
 	for service_name, raw_config in services {
@@ -192,19 +197,20 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 			yaml.Any(map[string]yaml.Any{})
 		})!.clone()
 		service_networks[app_network_key] = yaml.null
-		if service_name == service.name && rolling_active {
+		if service_name == service.name && routed_active {
 			service_networks[proxy_network_key] = yaml.null
-			config['container_name'] = yaml.Any(candidate_name(service, deployment))
+			if rolling_active {
+				config['container_name'] = yaml.Any(candidate_name(service, deployment))
+				labels['io.cairn.deployment'] = yaml.Any(deployment.uid)
+			}
 			labels['io.cairn.service'] = yaml.Any(service.uid)
-			labels['io.cairn.deployment'] = yaml.Any(deployment.uid)
 			labels['traefik.enable'] = yaml.Any('true')
 			labels['traefik.docker.network'] = yaml.Any(m.network)
 			config['labels'] = yaml.Any(labels)
 		}
 		config['networks'] = yaml.Any(service_networks)
 		// Cairn owns env vars via the Environment editor.
-		// Strip any env_file from Compose so a missing or relative
-		// reference can never fail the deploy.
+		// Strip any env_file from Compose so a missing or relative reference can never fail the deploy.
 		config.delete('env_file')
 		if app.env.trim_space() != '' && m.data_dir != '' && app.uid.trim_space() != '' {
 			config = with_env_file(config,
@@ -217,15 +223,16 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 	return yaml.Any(root).to_yaml()
 }
 
-// routes returns the configured Traefik routes for a rolling service.
+// routes returns the configured Traefik routes for a service.
+// An error is returned for a rolling service with no routing configured.
 pub fn (m Manager) routes(service db.Service) !ServiceRoutes {
-	if !service.rolling || !m.enabled {
+	if !m.enabled {
 		return ServiceRoutes{
 			uid: service.uid
 		}
 	}
 	routes := parse_service_routes(service)!
-	if routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+	if service.rolling && routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
 		return error('rolling service requires routing configured in Settings')
 	}
 	return routes
