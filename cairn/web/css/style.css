@@ -1031,6 +1031,7 @@ html.app-sidebar-collapsed {
 	height: 100vh;
 	height: 100dvh;
 	overflow-y: auto;
+	overflow-x: hidden;
 	display: grid;
 	gap: 0.35rem;
 	align-content: start;
