@@ -4,6 +4,8 @@ import auth
 import config
 import db
 import containerd
+import dev
+import os
 import proxy
 import updater
 import web
@@ -30,6 +32,10 @@ fn sync_registry_auth(store &db.Client, data_dir string) {
 
 fn run() ! {
 	cfg := config.load()!
+	if os.getenv('CAIRN_DEV_UI') == '1' {
+		run_dev_ui(cfg)
+		return
+	}
 	database := db.new(cfg.rqlite_addr)
 	database.init()!
 	mut proxy_manager := proxy.new(cfg.proxy_dynamic_dir, cfg.proxy_network, cfg.enabled('proxy'))
@@ -71,4 +77,22 @@ fn run() ! {
 		}, true, fn [nerdctl] () !containerd.DiskUsage {
 			return nerdctl.disk_usage()
 		}, true)
+}
+
+fn run_dev_ui(cfg config.Config) {
+	mut store := dev.new_store()
+	auth_service := auth.new(store, cfg.auth_session_ttl_hours)
+	update_manager := updater.new_server_update_manager(cfg.nerdctl_bin, cfg.containerd_socket,
+		cfg.data_dir, cfg.web_addr.all_after_last(':'))
+	traefik_sync := updater.TraefikSyncConfig{}
+	web.run_with_runtime(cfg.web_addr, auth_service, store, false, update_manager, traefik_sync,
+		fn () ![]containerd.Container {
+			return []containerd.Container{}
+		}, false, fn () ![]containerd.ContainerStats {
+			return []containerd.ContainerStats{}
+		}, false, fn () !containerd.CgroupUsage {
+			return containerd.CgroupUsage{}
+		}, false, fn () !containerd.DiskUsage {
+			return containerd.DiskUsage{}
+		}, false)
 }
