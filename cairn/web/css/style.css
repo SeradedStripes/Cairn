@@ -443,18 +443,38 @@ td {
 
 .server-metrics {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 0.8rem;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 1rem;
+	margin: 1rem 0 2rem;
+}
+
+@media (max-width: 900px) {
+	.server-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (max-width: 560px) {
+	.server-metrics {
+		grid-template-columns: 1fr;
+	}
 }
 
 .server-metric,
 .version-row {
 	display: grid;
 	gap: 0.2rem;
+}
+
+.server-metric {
 	padding: 0.85rem;
 	border: 1px solid var(--border);
 	border-radius: 0.65rem;
 	background: var(--surface);
+}
+
+.version-row {
+	padding: 0.85rem 0;
 }
 
 .server-metric > span,

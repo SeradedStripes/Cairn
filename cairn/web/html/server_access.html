@@ -1,0 +1,31 @@
+<h1>Access</h1>
+<p class="meta">How Cairn is exposed and how certificates are issued.</p>
+
+<section aria-label="LetsEncrypt">
+	<h2>LetsEncrypt</h2>
+	<p class="meta">Email used for HTTPS certificates on rolling services with HTTPS enabled in app Settings. Leave blank to disable HTTPS.</p>
+	<p class="error">{{letsencrypt_error}}</p>
+	<form method="post" action="/server/letsencrypt-email">
+		<label>LetsEncrypt email
+			<input type="email" name="email" value="{{letsencrypt_email}}" placeholder="admin@example.org">
+		</label>
+		<button type="submit">Save email</button>
+	</form>
+</section>
+
+<section aria-label="Traefik exposure">
+	<h2>Serve through Traefik</h2>
+	<p class="error">{{traefik_expose_error}}</p>
+	<form method="post" action="/server/traefik-expose">
+		<label class="checkbox">
+			<input type="checkbox" name="enabled" value="1" {{traefik_expose_enabled_checked}}> Serve through Traefik
+		</label>
+		<label>Traefik serve URL
+			<input name="url" value="{{traefik_expose_url}}" maxlength="253" placeholder="cairn.example.org">
+		</label>
+		<label class="checkbox">
+			<input type="checkbox" name="https" value="1" {{traefik_expose_https_checked}}> HTTPS
+		</label>
+		<button type="submit">Save</button>
+	</form>
+</section>

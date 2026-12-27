@@ -642,8 +642,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.8'
 		message:           'A newer Cairn image is available.'
 	}
-	same_body := render_server(info, same_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{},
-		'', RegistryAuthView{}, 'admin', true)
+	same_body := render_server_overview(info, same_version, 'admin', true)
 	assert same_body.contains('class="update-action-hidden" method="post" action="/server/update"')
 	// The current version is only in the info card, never repeated in the update card.
 	assert !same_body.contains('Current version')
@@ -656,8 +655,7 @@ fn test_update_button_hides_when_available_version_matches_current() {
 		available_version: 'v0.0.9'
 		message:           'A newer Cairn image is available.'
 	}
-	newer_body := render_server(info, newer_version, '', '', []db.TraefikEntrypoint{}, '', TraefikExpose{},
-		'', RegistryAuthView{}, 'admin', true)
+	newer_body := render_server_overview(info, newer_version, 'admin', true)
 	assert newer_body.contains('class="" method="post" action="/server/update"')
 	assert newer_body.contains('class="version-row"')
 	assert newer_body.contains('v0.0.9')
@@ -1504,7 +1502,7 @@ fn test_server_letsencrypt_email_saves_and_validates() {
 	login := server.handle(post_request('/login', 'username=admin&password=longpassword123'))
 	token := cookie_value(required_header(login, .set_cookie), auth.session_cookie)!
 
-	page := server.handle(get_request_with_cookie('/server', token))
+	page := server.handle(get_request_with_cookie('/server/access', token))
 	assert page.status_code == 200
 	assert page.body.contains('name="email"')
 	assert page.body.contains('LetsEncrypt email')
@@ -1512,9 +1510,10 @@ fn test_server_letsencrypt_email_saves_and_validates() {
 	saved := server.handle(post_request_with_cookie('/server/letsencrypt-email',
 		'email=admin%40example.org', token))
 	assert saved.status_code == 303
+	assert required_header(saved, .location) == '/server/access'
 	assert store.get_setting('letsencrypt_email')! == 'admin@example.org'
 
-	shown := server.handle(get_request_with_cookie('/server', token))
+	shown := server.handle(get_request_with_cookie('/server/access', token))
 	assert shown.body.contains('value="admin@example.org"')
 
 	invalid := server.handle(post_request_with_cookie('/server/letsencrypt-email',
@@ -1549,7 +1548,7 @@ fn test_server_entrypoints_add_list_and_delete() {
 	assert conflict.status_code == 400
 	assert conflict.body.contains('already listens')
 
-	page := server.handle(get_request_with_cookie('/server', token))
+	page := server.handle(get_request_with_cookie('/server/routing', token))
 	assert page.status_code == 200
 	assert page.body.contains('<td>dns-udp</td>')
 	assert page.body.contains('<td>:5353/udp</td>')
@@ -1900,11 +1899,22 @@ fn test_server_page_compact_forms() {
 	mut store := new_test_store()
 	store.entrypoint_data['dns-udp'] = ':53/udp'
 	mut server := new(auth.new(store, 1), store, false)
-	page := server.handle(get_request('/server'))
-	assert page.status_code == 200
-	assert page.body.contains('class="server-settings-grid"')
-	assert page.body.contains('class="entrypoint-form"')
-	assert page.body.contains('compact-button')
+
+	overview := server.handle(get_request('/server'))
+	assert overview.status_code == 200
+	assert overview.body.contains('data-live-url="/server/live"')
+	assert overview.body.contains('Cairn updates')
+	assert overview.body.contains('class="app-sidebar"')
+
+	access := server.handle(get_request('/server/access'))
+	assert access.status_code == 200
+	assert access.body.contains('LetsEncrypt')
+	assert access.body.contains('Serve through Traefik')
+
+	routing := server.handle(get_request('/server/routing'))
+	assert routing.status_code == 200
+	assert routing.body.contains('class="entrypoint-form"')
+	assert routing.body.contains('compact-button')
 }
 
 fn test_format_load_time_units() {
@@ -2056,7 +2066,7 @@ fn test_traefik_expose_settings() {
 	assert store.settings_data['cairn_traefik_url'] == 'cairn.test'
 	assert store.settings_data['cairn_traefik_https'] == '1'
 
-	page := server.server_response(.ok, 'admin@example.org', '', '', '', user)
+	page := server.server_access_response(.ok, '', '', user)
 	assert page.status_code == 200
 	assert page.body.contains('Serve through Traefik')
 	assert page.body.contains('action="/server/traefik-expose"')
@@ -2078,7 +2088,7 @@ fn test_registry_auth_settings() {
 		is_admin: true
 	}
 
-	page := server.server_response(.ok, '', '', '', '', user)
+	page := server.server_registry_response(.ok, '', user)
 	assert page.status_code == 200
 	assert page.body.contains('GitHub Container Registry')
 	assert page.body.contains('Status: not configured')
@@ -2089,7 +2099,7 @@ fn test_registry_auth_settings() {
 	assert store.get_setting('github_registry_username')! == 'octocat'
 	assert store.get_setting('github_registry_token')! == 'ghp_secret'
 
-	updated := server.server_response(.ok, '', '', '', '', user)
+	updated := server.server_registry_response(.ok, '', user)
 	assert updated.body.contains('Status: configured')
 	assert updated.body.contains('value="octocat"')
 	assert !updated.body.contains('ghp_secret')

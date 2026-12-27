@@ -127,6 +127,15 @@ fn (mut s Server) route(req http.Request, path string, user db.User) http.Respon
 				'/server' {
 					return s.server_page(user)
 				}
+				'/server/access' {
+					return s.server_access_response(.ok, '', '', user)
+				}
+				'/server/registry' {
+					return s.server_registry_response(.ok, '', user)
+				}
+				'/server/routing' {
+					return s.server_routing_response(.ok, '', user)
+				}
 				'/api' {
 					return s.api_page(user, '', '')
 				}
@@ -311,32 +320,40 @@ fn (mut s Server) deployments_page(user db.User) http.Response {
 }
 
 fn (s Server) server_page(user db.User) http.Response {
-	email := s.store.get_setting('letsencrypt_email') or { '' }
-	return s.server_response(.ok, email, '', '', '', user)
+	return s.server_overview_response(.ok, user)
 }
 
-fn (s Server) server_response(status http.Status, email string, error_message string, entrypoint_error string, expose_error string, user db.User) http.Response {
-	return s.server_response_with_registry(status, email, error_message, entrypoint_error,
-		expose_error, '', user)
-}
-
-fn (s Server) server_response_with_registry(status http.Status, email string, error_message string, entrypoint_error string, expose_error string, registry_error string, user db.User) http.Response {
+fn (s Server) server_overview_response(status http.Status, user db.User) http.Response {
 	info := s.server_info()
 	update_status := s.update_manager.status()
-	entrypoints := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
+	return html_response(status, render_server_overview(info, update_status, user.username,
+		s.auth_enabled))
+}
+
+fn (s Server) server_access_response(status http.Status, error_message string, expose_error string, user db.User) http.Response {
+	email := s.store.get_setting('letsencrypt_email') or { '' }
 	expose := TraefikExpose{
 		enabled: (s.store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
 		url:     s.store.get_setting('cairn_traefik_url') or { '' }
 		https:   (s.store.get_setting('cairn_traefik_https') or { '' }) == '1'
 	}
+	return html_response(status, render_server_access(email, error_message, expose,
+		expose_error, user.username, s.auth_enabled))
+}
+
+fn (s Server) server_registry_response(status http.Status, registry_error string, user db.User) http.Response {
 	registry := RegistryAuthView{
 		username:   s.store.get_setting('github_registry_username') or { '' }
 		configured: (s.store.get_setting('github_registry_token') or { '' }) != ''
 		error:      registry_error
 	}
-	return html_response(status, render_server(info, update_status, email, error_message,
-		entrypoints, entrypoint_error, expose, expose_error, registry, user.username,
-		s.auth_enabled))
+	return html_response(status, render_server_registry(registry, user.username, s.auth_enabled))
+}
+
+fn (s Server) server_routing_response(status http.Status, entrypoint_error string, user db.User) http.Response {
+	entrypoints := s.store.traefik_entrypoints() or { []db.TraefikEntrypoint{} }
+	return html_response(status, render_server_routing(entrypoints, entrypoint_error,
+		user.username, s.auth_enabled))
 }
 
 // set_traefik_expose stores how Cairn itself is served through Traefik.
@@ -352,11 +369,11 @@ fn (mut s Server) set_traefik_expose(req http.Request, user db.User) http.Respon
 	email := s.store.get_setting('letsencrypt_email') or { '' }
 	if enabled {
 		if !valid_expose_host(serve_url) {
-			return s.server_response(.bad_request, email, '', '',
+			return s.server_access_response(.bad_request, '',
 				'Traefik serve URL must be a host like cairn.example.org.', user)
 		}
 		if https && email.trim_space() == '' {
-			return s.server_response(.bad_request, email, '', '',
+			return s.server_access_response(.bad_request, '',
 				'HTTPS requires a LetsEncrypt email set on this page.', user)
 		}
 	}
@@ -369,7 +386,7 @@ fn (mut s Server) set_traefik_expose(req http.Request, user db.User) http.Respon
 	s.store.set_setting('cairn_traefik_https', if https { '1' } else { '0' }) or {
 		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
 	}
-	return redirect('/server')
+	return redirect('/server/access')
 }
 
 fn valid_expose_host(value string) bool {
@@ -391,13 +408,14 @@ fn (mut s Server) set_letsencrypt_email(req http.Request, user db.User) http.Res
 	form := http.parse_form(req.data)
 	email := form['email'].trim_space()
 	if email != '' && !valid_email(email) {
-		return s.server_response(.bad_request, email, 'Enter a valid email address.', '', '', user)
+		return s.server_access_response(.bad_request, 'Enter a valid email address.', '',
+			user)
 	}
 	s.store.set_setting('letsencrypt_email', email) or {
 		eprintln('cairn server: LetsEncrypt email could not be saved: ${err}')
 		return text_response(.internal_server_error, 'LetsEncrypt email could not be saved.')
 	}
-	return redirect('/server')
+	return redirect('/server/access')
 }
 
 fn (mut s Server) set_registry_auth(req http.Request, user db.User) http.Response {
@@ -407,7 +425,6 @@ fn (mut s Server) set_registry_auth(req http.Request, user db.User) http.Respons
 	form := http.parse_form(req.data)
 	username := form['username'].trim_space()
 	token := form['token']
-	email := s.store.get_setting('letsencrypt_email') or { '' }
 	if username == '' && token == '' {
 		s.store.set_setting('github_registry_username', '') or {
 			return text_response(.internal_server_error, 'Registry credentials could not be saved.')
@@ -418,23 +435,21 @@ fn (mut s Server) set_registry_auth(req http.Request, user db.User) http.Respons
 		if s.update_manager.data_dir != '' {
 			containerd.clear_registry_auth(s.update_manager.data_dir)
 		}
-		return redirect('/server')
+		return redirect('/server/registry')
 	}
 	if username == '' {
-		return s.server_response_with_registry(.bad_request, email, '', '', '',
-			'GitHub username is required.', user)
+		return s.server_registry_response(.bad_request, 'GitHub username is required.', user)
 	}
 	mut effective_token := token
 	if effective_token == '' {
 		effective_token = s.store.get_setting('github_registry_token') or { '' }
 	}
 	if effective_token == '' {
-		return s.server_response_with_registry(.bad_request, email, '', '', '',
-			'GitHub token is required.', user)
+		return s.server_registry_response(.bad_request, 'GitHub token is required.', user)
 	}
 	if username.len > 255 || effective_token.len > 4096 {
-		return s.server_response_with_registry(.bad_request, email, '', '', '',
-			'Registry credentials are too long.', user)
+		return s.server_registry_response(.bad_request, 'Registry credentials are too long.',
+			user)
 	}
 	s.store.set_setting('github_registry_username', username) or {
 		return text_response(.internal_server_error, 'Registry credentials could not be saved.')
@@ -447,12 +462,12 @@ fn (mut s Server) set_registry_auth(req http.Request, user db.User) http.Respons
 			username: username
 			token:    effective_token
 		}) or {
-			return s.server_response_with_registry(.internal_server_error, email, '', '', '',
+			return s.server_registry_response(.internal_server_error,
 				'Registry credentials were saved but could not be written for runtime use.',
 				user)
 		}
 	}
-	return redirect('/server')
+	return redirect('/server/registry')
 }
 
 fn (mut s Server) add_entrypoint(req http.Request, user db.User) http.Response {
@@ -463,35 +478,34 @@ fn (mut s Server) add_entrypoint(req http.Request, user db.User) http.Response {
 	name := form['name'].trim_space()
 	port_text := form['port'].trim_space()
 	protocol := form['protocol'].trim_space().to_lower()
-	email := s.store.get_setting('letsencrypt_email') or { '' }
 	if !valid_entrypoint_name(name) {
-		return s.server_response(.bad_request, email, '',
-			'Entrypoint name must use letters, digits, dash, or underscore.', '', user)
+		return s.server_routing_response(.bad_request,
+			'Entrypoint name must use letters, digits, dash, or underscore.', user)
 	}
 	if name == 'web' || name == 'websecure' {
-		return s.server_response(.bad_request, email, '',
-			'The web and websecure entrypoints are built in.', '', user)
+		return s.server_routing_response(.bad_request,
+			'The web and websecure entrypoints are built in.', user)
 	}
 	port := port_text.int()
 	if port_text != port.str() || port < 1 || port > 65535 {
-		return s.server_response(.bad_request, email, '',
-			'Entrypoint port must be between 1 and 65535.', '', user)
+		return s.server_routing_response(.bad_request,
+			'Entrypoint port must be between 1 and 65535.', user)
 	}
 	if protocol !in ['tcp', 'udp'] {
-		return s.server_response(.bad_request, email, '',
-			'Entrypoint protocol must be TCP or UDP.', '', user)
+		return s.server_routing_response(.bad_request,
+			'Entrypoint protocol must be TCP or UDP.', user)
 	}
 	address := if protocol == 'udp' { ':${port}/udp' } else { ':${port}' }
 	if s.entrypoint_conflicts(name, protocol, port) {
-		return s.server_response(.bad_request, email, '',
-			'Another entrypoint already listens on ${protocol}:${port}.', '', user)
+		return s.server_routing_response(.bad_request,
+			'Another entrypoint already listens on ${protocol}:${port}.', user)
 	}
 	s.store.upsert_traefik_entrypoint(name, address) or {
 		eprintln('cairn server: entrypoint could not be saved: ${err}')
-		return s.server_response(.internal_server_error, email, '',
-			'Entrypoint could not be saved.', '', user)
+		return s.server_routing_response(.internal_server_error,
+			'Entrypoint could not be saved.', user)
 	}
-	return redirect('/server')
+	return redirect('/server/routing')
 }
 
 fn (mut s Server) delete_entrypoint(req http.Request, user db.User) http.Response {
@@ -501,9 +515,8 @@ fn (mut s Server) delete_entrypoint(req http.Request, user db.User) http.Respons
 	form := http.parse_form(req.data)
 	name := form['name'].trim_space()
 	if name == 'web' || name == 'websecure' {
-		email := s.store.get_setting('letsencrypt_email') or { '' }
-		return s.server_response(.bad_request, email, '',
-			'The web and websecure entrypoints are built in.', '', user)
+		return s.server_routing_response(.bad_request,
+			'The web and websecure entrypoints are built in.', user)
 	}
 	s.store.delete_traefik_entrypoint(name) or {
 		eprintln('cairn server: entrypoint could not be deleted: ${err}')
@@ -519,7 +532,7 @@ fn (mut s Server) delete_entrypoint(req http.Request, user db.User) http.Respons
 			}
 		}
 	}
-	return redirect('/server')
+	return redirect('/server/routing')
 }
 
 fn (s Server) entrypoint_conflicts(name string, protocol string, port int) bool {

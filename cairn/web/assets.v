@@ -28,7 +28,11 @@ const api_template = $embed_file('html/api.html').to_string()
 const profile_template = $embed_file('html/profile.html').to_string()
 const new_app_template = $embed_file('html/app_new.html').to_string()
 const deployments_template = $embed_file('html/deployments.html').to_string()
-const server_template = $embed_file('html/server.html').to_string()
+const server_nav_template = $embed_file('html/server_nav.html').to_string()
+const server_overview_template = $embed_file('html/server_overview.html').to_string()
+const server_access_template = $embed_file('html/server_access.html').to_string()
+const server_registry_template = $embed_file('html/server_registry.html').to_string()
+const server_routing_template = $embed_file('html/server_routing.html').to_string()
 const server_cards_template = $embed_file('html/server_cards.html').to_string()
 const live_script = $embed_file('js/live.js').to_string()
 const new_app_script = $embed_file('js/new_app.js').to_string()
@@ -351,27 +355,57 @@ fn render_server_cards(info ServerInfo, status updater.ServerUpdateStatus, auth_
 	})
 }
 
-fn render_server(info ServerInfo, status updater.ServerUpdateStatus, email string, error_message string, entrypoints []db.TraefikEntrypoint, entrypoint_error string, expose TraefikExpose, expose_error string, registry RegistryAuthView, username string, auth_enabled bool) string {
-	mut content := server_template.replace('{{server_cards}}',
+fn render_server_nav(current string) string {
+	overview_active := if current == 'overview' { 'aria-current="page"' } else { '' }
+	access_active := if current == 'access' { 'aria-current="page"' } else { '' }
+	registry_active := if current == 'registry' { 'aria-current="page"' } else { '' }
+	routing_active := if current == 'routing' { 'aria-current="page"' } else { '' }
+	return server_nav_template.replace('{{overview_active}}', overview_active).replace('{{access_active}}',
+		access_active).replace('{{registry_active}}', registry_active).replace('{{routing_active}}',
+		routing_active)
+}
+
+fn render_server_dashboard(current string, content string) string {
+	return app_dashboard_template.replace('{{app_nav}}', render_server_nav(current)).replace('{{content}}',
+		content)
+}
+
+fn render_server_overview(info ServerInfo, status updater.ServerUpdateStatus, username string, auth_enabled bool) string {
+	content := server_overview_template.replace('{{server_cards}}',
 		render_server_cards(info, status, auth_enabled))
-	content = render_section(content, 'entrypoints', entrypoint_rows(entrypoints))
-	content = content.replace('{{letsencrypt_email}}', escape_html(email))
+	return render_layout('Server', render_server_dashboard('overview', content),
+		render_navigation('server'), render_account(username, auth_enabled))
+}
+
+fn render_server_access(email string, error_message string, expose TraefikExpose, expose_error string, username string, auth_enabled bool) string {
+	mut content := server_access_template.replace('{{letsencrypt_email}}', escape_html(email))
 	content = content.replace('{{letsencrypt_error}}', escape_html(error_message))
-	content = content.replace('{{entrypoint_error}}', escape_html(entrypoint_error))
 	content = content.replace('{{traefik_expose_error}}', escape_html(expose_error))
 	content = content.replace('{{traefik_expose_url}}', escape_html(expose.url))
 	content = content.replace('{{traefik_expose_enabled_checked}}',
 		if expose.enabled { 'checked' } else { '' })
 	content = content.replace('{{traefik_expose_https_checked}}',
 		if expose.https { 'checked' } else { '' })
-	content = content.replace('{{registry_username}}', escape_html(registry.username))
+	return render_layout('Server access', render_server_dashboard('access', content),
+		render_navigation('server'), render_account(username, auth_enabled))
+}
+
+fn render_server_registry(registry RegistryAuthView, username string, auth_enabled bool) string {
+	mut content := server_registry_template.replace('{{registry_username}}', escape_html(registry.username))
 	content = content.replace('{{registry_status}}',
 		if registry.configured { 'configured' } else { 'not configured' })
 	content = content.replace('{{registry_error}}', escape_html(registry.error))
+	return render_layout('Server registry', render_server_dashboard('registry', content),
+		render_navigation('server'), render_account(username, auth_enabled))
+}
+
+fn render_server_routing(entrypoints []db.TraefikEntrypoint, entrypoint_error string, username string, auth_enabled bool) string {
+	mut content := render_section(server_routing_template, 'entrypoints', entrypoint_rows(entrypoints))
+	content = content.replace('{{entrypoint_error}}', escape_html(entrypoint_error))
 	content = content.replace('{{empty_entrypoints}}',
 		if entrypoints.len == 0 { 'No custom entrypoints yet.' } else { '' })
-	return render_layout('Server', content, render_navigation('server'), render_account(username,
-		auth_enabled))
+	return render_layout('Server routing', render_server_dashboard('routing', content),
+		render_navigation('server'), render_account(username, auth_enabled))
 }
 
 // TraefikExpose is the Serve through Traefik form state.
