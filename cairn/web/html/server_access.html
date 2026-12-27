@@ -17,14 +17,16 @@
 	<h2>Serve through Traefik</h2>
 	<p class="error">{{traefik_expose_error}}</p>
 	<form method="post" action="/server/traefik-expose">
-		<label class="checkbox">
-			<input type="checkbox" name="enabled" value="1" {{traefik_expose_enabled_checked}}> Serve through Traefik
-		</label>
+		<div class="checkbox-row">
+			<label class="checkbox">
+				<input type="checkbox" name="enabled" value="1" {{traefik_expose_enabled_checked}}> Serve through Traefik
+			</label>
+			<label class="checkbox">
+				<input type="checkbox" name="https" value="1" {{traefik_expose_https_checked}}> HTTPS
+			</label>
+		</div>
 		<label>Traefik serve URL
 			<input name="url" value="{{traefik_expose_url}}" maxlength="253" placeholder="cairn.example.org">
-		</label>
-		<label class="checkbox">
-			<input type="checkbox" name="https" value="1" {{traefik_expose_https_checked}}> HTTPS
 		</label>
 		<button type="submit">Save</button>
 	</form>
