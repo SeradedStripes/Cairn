@@ -72,38 +72,48 @@ pub fn (c Client) cgroup_usage() !CgroupUsage {
 	return usage
 }
 
-// locate_container_refs maps containers to cgroup paths through their init PIDs.
-// PIDs resolve in one batched inspect, with per-container inspect for misses.
+// locate_container_refs maps containers to cgroup paths by matching container IDs in the cgroup filesystem.
+// Containers not found by directory scan fall back to batched inspect.
 fn (c Client) locate_container_refs(containers []Container) ([]PidRef, i64, i64) {
-	mut names := []string{cap: containers.len}
-	for container in containers {
-		names << container.name.trim_left('/')
-	}
-	inspect_started := time.now().unix_nano()
-	mut pid_by_name := c.container_pids(names)
-	// Resolve any names the batch missed with one inspect each.
-	// Partial batch results must not strand the remaining containers.
-	for name in names {
-		if (pid_by_name[name] or { 0 }) > 0 {
-			continue
-		}
-		pid := c.container_pid(name) or { 0 }
-		if pid > 0 {
-			pid_by_name[name] = pid
-		}
-	}
+	started := time.now().unix_nano()
+	mut path_by_name := scan_cgroup_dirs(containers)
 	mut refs := []PidRef{cap: containers.len}
-	for name in names {
-		pid := pid_by_name[name] or { 0 }
-		if pid <= 0 {
-			continue
-		}
-		path, ok := cgroup_path_for_pid(pid)
-		if ok {
+	mut missing := []string{cap: containers.len}
+	for container in containers {
+		name := container.name.trim_left('/')
+		path := path_by_name[name] or { '' }
+		if path != '' {
 			refs << PidRef{ name: name, cgroup_path: path }
+		} else {
+			missing << name
 		}
 	}
-	return refs, 0, ms_since(inspect_started)
+	mut inspect_ms := i64(0)
+	if missing.len > 0 {
+		inspect_started := time.now().unix_nano()
+		mut pid_by_name := c.container_pids(missing)
+		for name in missing {
+			if (pid_by_name[name] or { 0 }) > 0 {
+				continue
+			}
+			pid := c.container_pid(name) or { 0 }
+			if pid > 0 {
+				pid_by_name[name] = pid
+			}
+		}
+		for name in missing {
+			pid := pid_by_name[name] or { 0 }
+			if pid <= 0 {
+				continue
+			}
+			path, ok := cgroup_path_for_pid(pid)
+			if ok {
+				refs << PidRef{ name: name, cgroup_path: path }
+			}
+		}
+		inspect_ms = ms_since(inspect_started)
+	}
+	return refs, ms_since(started) - inspect_ms, inspect_ms
 }
 
 // resource_counters reads raw cpu.stat and memory counters once, without sampling.
@@ -310,6 +320,52 @@ fn host_cgroup_root() string {
 	return '/proc/1/root/sys/fs/cgroup'
 }
 
+// scan_cgroup_dirs maps container names to cgroup paths by finding directories whose names contain the container ID.
+fn scan_cgroup_dirs(containers []Container) map[string]string {
+	mut found := map[string]string{}
+	if containers.len == 0 {
+		return found
+	}
+	root := host_cgroup_root()
+	mut pending := []string{}
+	pending << root
+	mut depth := 0
+	for pending.len > 0 && found.len < containers.len {
+		mut next := []string{}
+		for dir in pending {
+			entries := os.ls(dir) or { continue }
+			for entry in entries {
+				if !is_cgroup_dir_entry(entry) {
+					continue
+				}
+				child := dir + '/' + entry
+				for container in containers {
+					name := container.name.trim_left('/')
+					if name in found {
+						continue
+					}
+					if cgroup_dir_matches(entry, container.id) {
+						// Store path relative to cgroup root.
+						rel := if child.starts_with(root) {
+							child[root.len..]
+						} else {
+							child
+						}
+						found[name] = if rel == '' { '/' } else { rel }
+					}
+				}
+				// Only descend further when we still have containers to find.
+				if found.len < containers.len && depth < 6 {
+					next << child
+				}
+			}
+		}
+		pending = next.clone()
+		depth++
+	}
+	return found
+}
+
 fn cgroup_path_for_pid(pid int) (string, bool) {
 	content := os.read_file('/proc/${pid}/cgroup') or { return '', false }
 	path := parse_cgroup_path(content)
@@ -317,6 +373,30 @@ fn cgroup_path_for_pid(pid int) (string, bool) {
 		return '', false
 	}
 	return path, true
+}
+
+fn is_cgroup_dir_entry(name string) bool {
+	if name == '' || name.starts_with('.') {
+		return false
+	}
+	// cgroup control files are not directories we need to descend into.
+	if name.starts_with('cgroup.') || name.starts_with('cpu.') || name.starts_with('memory.')
+		|| name.starts_with('io.') || name.starts_with('pids.') || name.starts_with('rdma.') {
+		return false
+	}
+	return true
+}
+
+// cgroup_dir_matches reports whether a cgroup directory name embeds the container ID.
+fn cgroup_dir_matches(name string, container_id string) bool {
+	if container_id == '' || name == '' {
+		return false
+	}
+	if name.contains(container_id) {
+		return true
+	}
+	// Handle short-vs-full ID forms (both directions) with a minimum length.
+	return container_id.len >= 12 && name.len >= 12 && container_id.starts_with(name)
 }
 
 // sample_cgroup_usage reads working-set memory and CPU deltas under root.

@@ -188,10 +188,9 @@ fn (mut s Server) metrics_data() (metrics.HostMetrics, []metrics.MetricsRow, int
 	mut host_cpu_ms := i64(0)
 	if s.cgroup_enabled {
 		cgroup_started := time.now().unix_nano()
-		// Reuse samples younger than 2s so concurrent tabs and polls share one
-		// ps/scan/inspect pass and one 100ms CPU sampling window.
+		// Reuse recent samples so concurrent tabs and polls share one inspect pass and one 100ms CPU sampling window.
 		mut sample := containerd.CgroupUsage{}
-		if s.cgroup_cache_nano > 0 && cgroup_started - s.cgroup_cache_nano < 2000000000 {
+		if s.cgroup_cache_nano > 0 && cgroup_started - s.cgroup_cache_nano < 10000000000 {
 			sample = s.cgroup_cache
 		} else {
 			sample = s.cgroup_fn() or { containerd.CgroupUsage{} }
