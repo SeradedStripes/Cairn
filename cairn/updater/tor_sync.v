@@ -58,6 +58,13 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 			identity:    identity
 		}
 	}
+	if (store.get_setting('cairn_tor_enabled') or { '' }) == '1' {
+		identity := store.ensure_onion_identity('self')!
+		targets << TorTarget{
+			service_uid: 'self'
+			identity:    identity
+		}
+	}
 	if targets.len == 0 {
 		if tor_container_exists(cfg) {
 			remove_tor_container(cfg)

@@ -2109,6 +2109,18 @@ fn test_traefik_expose_settings() {
 	assert page.body.contains('action="/server/traefik-expose"')
 	assert page.body.contains('value="cairn.test"')
 	assert page.body.contains('name="https" value="1" checked')
+	assert page.body.contains('name="tor"')
+
+	tor_saved := server.set_traefik_expose(post_request('/server/traefik-expose',
+		'enabled=1&url=cairn.test&https=1&tor=1'), user)
+	assert tor_saved.status_code == 303
+	assert store.settings_data['cairn_tor_enabled'] == '1'
+	self_identity := store.onion_data['self']!
+	assert self_identity.hostname.ends_with('.onion')
+	tor_page := server.server_access_response(.ok, '', '', user)
+	assert tor_page.body.contains('name="tor" value="1" checked')
+	assert tor_page.body.contains(self_identity.hostname)
+	assert tor_page.body.contains('readonly')
 
 	disabled := server.set_traefik_expose(post_request('/server/traefik-expose', ''), user)
 	assert disabled.status_code == 303

@@ -24,9 +24,15 @@
 			<label class="checkbox">
 				<input type="checkbox" name="https" value="1" {{traefik_expose_https_checked}}> HTTPS
 			</label>
+			<label class="checkbox">
+				<input type="checkbox" name="tor" value="1" {{traefik_expose_tor_checked}}> Tor onion
+			</label>
 		</div>
 		<label>Traefik serve URL
 			<input name="url" value="{{traefik_expose_url}}" maxlength="253" placeholder="cairn.example.org">
+		</label>
+		<label>Onion URL
+			<input type="text" value="{{traefik_expose_onion}}" placeholder="generated when enabled" readonly>
 		</label>
 		<button type="submit">Save</button>
 	</form>

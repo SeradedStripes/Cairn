@@ -138,23 +138,40 @@ fn sync_cairn_self_route(store &db.Client, cfg TraefikSyncConfig, email string) 
 	enabled := (store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
 	host := store.get_setting('cairn_traefik_url') or { '' }
 	https := (store.get_setting('cairn_traefik_https') or { '' }) == '1'
-	apply_self_route(mut manager, enabled, host, https, cfg.web_addr)!
+	tor := (store.get_setting('cairn_tor_enabled') or { '' }) == '1'
+	mut onion_host := ''
+	if tor {
+		identity := store.onion_identity('self') or { db.OnionIdentity{} }
+		onion_host = identity.hostname
+	}
+	apply_self_route(mut manager, enabled, host, https, onion_host, cfg.web_addr)!
 }
 
 // apply_self_route publishes or removes the cairn-self Traefik route.
 // Traefik forwards to Cairn's own listen address on the host network.
-fn apply_self_route(mut manager proxy.Manager, enabled bool, host string, https bool, web_addr string) ! {
+fn apply_self_route(mut manager proxy.Manager, enabled bool, host string, https bool, onion_host string, web_addr string) ! {
 	target_host, target_port := self_route_target(web_addr)
-	if !enabled || host.trim_space() == '' || target_port <= 0 {
+	public := enabled && host.trim_space() != ''
+	onion := onion_host.trim_space() != ''
+	if (!public && !onion) || target_port <= 0 {
 		manager.unpublish('self')!
 		return
 	}
-	manager.publish(proxy.ServiceRoutes{
-		uid:       'self'
-		http_host: host.trim_space()
-		http_port: target_port
-		https:     https
-	}, target_host)!
+	mut routes := proxy.ServiceRoutes{
+		uid:        'self'
+		http_port:  target_port
+		onion_host: onion_host.trim_space()
+	}
+	if public {
+		routes = proxy.ServiceRoutes{
+			uid:        'self'
+			http_host:  host.trim_space()
+			http_port:  target_port
+			https:      https
+			onion_host: onion_host.trim_space()
+		}
+	}
+	manager.publish(routes, target_host)!
 }
 
 // self_route_target turns a listen address into a dialable host and port.

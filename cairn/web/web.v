@@ -332,10 +332,19 @@ fn (s Server) server_overview_response(status http.Status, user db.User) http.Re
 
 fn (s Server) server_access_response(status http.Status, error_message string, expose_error string, user db.User) http.Response {
 	email := s.store.get_setting('letsencrypt_email') or { '' }
+	mut onion_host := ''
+	for identity in s.store.onion_identities() or { []db.OnionIdentity{} } {
+		if identity.service_uid == 'self' {
+			onion_host = identity.hostname
+			break
+		}
+	}
 	expose := TraefikExpose{
-		enabled: (s.store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
-		url:     s.store.get_setting('cairn_traefik_url') or { '' }
-		https:   (s.store.get_setting('cairn_traefik_https') or { '' }) == '1'
+		enabled:    (s.store.get_setting('cairn_traefik_enabled') or { '' }) == '1'
+		url:        s.store.get_setting('cairn_traefik_url') or { '' }
+		https:      (s.store.get_setting('cairn_traefik_https') or { '' }) == '1'
+		tor:        (s.store.get_setting('cairn_tor_enabled') or { '' }) == '1'
+		onion_host: onion_host
 	}
 	return html_response(status, render_server_access(email, error_message, expose,
 		expose_error, user.username, s.auth_enabled))
@@ -366,6 +375,7 @@ fn (mut s Server) set_traefik_expose(req http.Request, user db.User) http.Respon
 	enabled := form['enabled'] != ''
 	serve_url := form['url'].trim_space()
 	https := form['https'] != ''
+	tor := form['tor'] != ''
 	email := s.store.get_setting('letsencrypt_email') or { '' }
 	if enabled {
 		if !valid_expose_host(serve_url) {
@@ -377,6 +387,12 @@ fn (mut s Server) set_traefik_expose(req http.Request, user db.User) http.Respon
 				'HTTPS requires a LetsEncrypt email set on this page.', user)
 		}
 	}
+	if tor {
+		s.store.ensure_onion_identity('self') or {
+			return s.server_access_response(.internal_server_error, '',
+				'Tor onion identity could not be created.', user)
+		}
+	}
 	s.store.set_setting('cairn_traefik_enabled', if enabled { '1' } else { '0' }) or {
 		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
 	}
@@ -384,6 +400,9 @@ fn (mut s Server) set_traefik_expose(req http.Request, user db.User) http.Respon
 		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
 	}
 	s.store.set_setting('cairn_traefik_https', if https { '1' } else { '0' }) or {
+		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
+	}
+	s.store.set_setting('cairn_tor_enabled', if tor { '1' } else { '0' }) or {
 		return text_response(.internal_server_error, 'Traefik exposure could not be saved.')
 	}
 	return redirect('/server/access')

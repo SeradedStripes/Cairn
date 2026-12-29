@@ -400,6 +400,9 @@ fn render_server_access(email string, error_message string, expose TraefikExpose
 		if expose.enabled { 'checked' } else { '' })
 	content = content.replace('{{traefik_expose_https_checked}}',
 		if expose.https { 'checked' } else { '' })
+	content = content.replace('{{traefik_expose_tor_checked}}',
+		if expose.tor { 'checked' } else { '' })
+	content = content.replace('{{traefik_expose_onion}}', escape_html(expose.onion_host))
 	return render_layout('Server access', render_server_dashboard('access', content),
 		render_navigation('server'), render_account(username, auth_enabled))
 }
@@ -424,9 +427,11 @@ fn render_server_routing(entrypoints []db.TraefikEntrypoint, entrypoint_error st
 
 // TraefikExpose is the Serve through Traefik form state.
 struct TraefikExpose {
-	enabled bool
-	url     string
-	https   bool
+	enabled    bool
+	url        string
+	https      bool
+	tor        bool
+	onion_host string
 }
 
 // RegistryAuthView is the GitHub registry credentials form state.
