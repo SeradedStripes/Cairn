@@ -8,8 +8,7 @@ curl -sS --max-time 10 -b "$cookie_file" -o /dev/null \
 	--data-urlencode 'https=1' \
 	--data-urlencode 'http_host=cairn-ci.local' \
 	--data-urlencode 'http_port=80' \
-	--data-urlencode 'tor=1' \
-	--data-urlencode 'tor_port=80'
+	--data-urlencode 'tor=1'
 curl -sS --max-time 10 -b "$cookie_file" -o /dev/null -X POST "${web_addr}${service_path}"
 wait_for_deployment "/apps/${app_uid}"
 

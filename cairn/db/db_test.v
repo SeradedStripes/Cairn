@@ -69,7 +69,7 @@ fn test_row_mapping_uses_uids() {
 	assert app.description == 'A demo app'
 	assert app.compose == 'services: {}'
 	assert app.env == 'FOO=bar'
-	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026","example.test",8080,"dns-tcp:53","dns-udp:53",1,1,25565]',
+	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026","example.test",8080,"dns-tcp:53","dns-udp:53",1,1,"abc.onion"]',
 		json2.DecoderOptions{})!
 	service := service_from_row(service_row)!
 	assert service.uid == 'svc1'
@@ -80,7 +80,8 @@ fn test_row_mapping_uses_uids() {
 	assert service.tcp_routes == 'dns-tcp:53'
 	assert service.udp_routes == 'dns-udp:53'
 	assert service.https
-	assert service.tor_enabled && service.tor_port == 25565
+	assert service.tor_enabled
+	assert service.onion_host == 'abc.onion'
 	deployment_row := json2.decode[[]json2.Any]('["dep1","app1","svc1","nginx","succeeded","","2026","2026","restart"]',
 		json2.DecoderOptions{})!
 	deployment := deployment_from_row(deployment_row)!

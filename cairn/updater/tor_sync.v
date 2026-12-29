@@ -19,8 +19,6 @@ pub:
 
 struct TorTarget {
 	service_uid string
-	port        int
-	ip          string
 	identity    db.OnionIdentity
 }
 
@@ -51,18 +49,12 @@ pub fn run_tor_sync(store &db.Client, nerdctl containerd.Client, cfg TorSyncConf
 fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig) ! {
 	mut targets := []TorTarget{}
 	for service in store.all_services()! {
-		if !service.tor_enabled || service.tor_port < 1 || service.tor_port > 65535 {
+		if !service.tor_enabled {
 			continue
 		}
 		identity := store.ensure_onion_identity(service.uid)!
-		ip := nerdctl.service_proxy_ip(service) or { '' }
-		if !valid_tor_target_ip(ip) {
-			continue
-		}
 		targets << TorTarget{
 			service_uid: service.uid
-			port:        service.tor_port
-			ip:          ip
 			identity:    identity
 		}
 	}
@@ -71,6 +63,10 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 			remove_tor_container(cfg)
 		}
 		return
+	}
+	traefik_ip := nerdctl.container_proxy_ip('cairn-traefik') or { '' }
+	if !valid_tor_target_ip(traefik_ip) {
+		return error('Traefik proxy IP is not available for Tor routing')
 	}
 	tor_dir := os.join_path(cfg.data_dir, 'tor')
 	data_dir := os.join_path(tor_dir, 'data')
@@ -86,7 +82,7 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 		write_tor_file(os.join_path(service_dir, 'hostname'), target.identity.hostname + '\n',
 			0o600)!
 	}
-	content := render_torrc(targets)
+	content := render_torrc(targets, traefik_ip)
 	torrc_path := os.join_path(tor_dir, 'torrc')
 	current := os.read_file(torrc_path) or { '' }
 	running := tor_container_running(cfg)
@@ -113,11 +109,11 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 }
 
 // render_torrc renders the Tor configuration for the given onion targets.
-fn render_torrc(targets []TorTarget) string {
+fn render_torrc(targets []TorTarget, traefik_ip string) string {
 	mut content := 'DataDirectory /var/lib/cairn-tor/data\nSocksPort 0\nPublishServerDescriptor 1\n'
 	for target in targets {
 		content += 'HiddenServiceDir /var/lib/cairn-tor/data/${target.service_uid}\n'
-		content += 'HiddenServicePort ${target.port} ${target.ip}:${target.port}\n'
+		content += 'HiddenServicePort 80 ${traefik_ip}:80\n'
 	}
 	return content
 }

@@ -4,21 +4,17 @@ fn test_render_torrc_includes_hidden_services() {
 	content := render_torrc([
 		TorTarget{
 			service_uid: 'svc1'
-			port:        25565
-			ip:          '10.4.0.9'
 		},
 		TorTarget{
 			service_uid: 'svc2'
-			port:        80
-			ip:          '10.4.0.10'
 		},
-	])
+	], '10.4.0.2')
 	assert content == 'DataDirectory /var/lib/cairn-tor/data\nSocksPort 0\nPublishServerDescriptor 1\n' +
 		'HiddenServiceDir /var/lib/cairn-tor/data/svc1\n' +
-		'HiddenServicePort 25565 10.4.0.9:25565\n' +
+		'HiddenServicePort 80 10.4.0.2:80\n' +
 		'HiddenServiceDir /var/lib/cairn-tor/data/svc2\n' +
-		'HiddenServicePort 80 10.4.0.10:80\n'
-	assert render_torrc([]) == 'DataDirectory /var/lib/cairn-tor/data\nSocksPort 0\nPublishServerDescriptor 1\n'
+		'HiddenServicePort 80 10.4.0.2:80\n'
+	assert render_torrc([], '10.4.0.2') == 'DataDirectory /var/lib/cairn-tor/data\nSocksPort 0\nPublishServerDescriptor 1\n'
 }
 
 fn test_valid_tor_target_ip() {

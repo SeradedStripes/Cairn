@@ -24,12 +24,13 @@ pub:
 // ServiceRoutes is the Traefik routing configured for one service in Settings.
 pub struct ServiceRoutes {
 pub:
-	uid       string
-	http_host string
-	http_port int
-	https     bool
-	tcp       []PortRoute
-	udp       []PortRoute
+	uid        string
+	http_host  string
+	http_port  int
+	https      bool
+	tcp        []PortRoute
+	udp        []PortRoute
+	onion_host string
 }
 
 pub fn new(dynamic_dir string, network string, enabled bool) Manager {
@@ -43,8 +44,8 @@ pub fn new(dynamic_dir string, network string, enabled bool) Manager {
 // parse_service_routes validates the routing fields stored on a service.
 pub fn parse_service_routes(service db.Service) !ServiceRoutes {
 	host := service.http_host.trim_space()
-	if host == '' && service.http_port != 0 {
-		return error('HTTP port requires an HTTP host')
+	if host == '' && service.http_port != 0 && (service.http_port < 1 || service.http_port > 65535) {
+		return error('HTTP port must be between 1 and 65535')
 	}
 	if host != '' && (service.http_port < 1 || service.http_port > 65535) {
 		return error('HTTP host requires a port between 1 and 65535')
@@ -58,12 +59,13 @@ pub fn parse_service_routes(service db.Service) !ServiceRoutes {
 	tcp_routes := parse_port_routes(service.tcp_routes, 'TCP')!
 	udp_routes := parse_port_routes(service.udp_routes, 'UDP')!
 	return ServiceRoutes{
-		uid:       service.uid
-		http_host: host
-		http_port: service.http_port
-		https:     service.https && host != ''
-		tcp:       tcp_routes
-		udp:       udp_routes
+		uid:        service.uid
+		http_host:  host
+		http_port:  service.http_port
+		https:      service.https && host != ''
+		tcp:        tcp_routes
+		udp:        udp_routes
+		onion_host: service.onion_host.trim_space()
 	}
 }
 
@@ -233,7 +235,8 @@ pub fn (m Manager) routes(service db.Service) !ServiceRoutes {
 		}
 	}
 	routes := parse_service_routes(service)!
-	if service.rolling && routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0 {
+	if service.rolling && routes.http_host == '' && routes.tcp.len == 0 && routes.udp.len == 0
+		&& routes.onion_host == '' {
 		return error('rolling service requires routing configured in Settings')
 	}
 	return routes
@@ -247,11 +250,7 @@ pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 	os.mkdir_all(m.dynamic_dir, mode: 0o755)!
 	router_id := 'cairn-${routes.uid}'
 	mut root := map[string]yaml.Any{}
-	if routes.http_host != '' {
-		mut router := map[string]yaml.Any{}
-		router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
-		router['service'] = yaml.Any(router_id)
-		router['entryPoints'] = yaml.Any([yaml.Any('web')])
+	if routes.http_host != '' || routes.onion_host != '' {
 		mut servers := []yaml.Any{}
 		servers << yaml.Any({
 			'url': yaml.Any('http://${backend}:${routes.http_port}')
@@ -262,26 +261,39 @@ pub fn (m Manager) publish(routes ServiceRoutes, backend string) ! {
 		backend_config['loadBalancer'] = yaml.Any(load_balancer)
 		mut routers := map[string]yaml.Any{}
 		mut middlewares := map[string]yaml.Any{}
-		if routes.https && m.acme_enabled {
-			// HTTPS is enabled, so plain HTTP redirects instead of serving.
-			redirect_id := '${router_id}-redirect'
-			router['middlewares'] = yaml.Any([yaml.Any(redirect_id)])
-			middlewares[redirect_id] = yaml.Any({
-				'redirectScheme': yaml.Any({
-					'scheme':    yaml.Any('https')
-					'permanent': yaml.Any(true)
+		if routes.http_host != '' {
+			mut router := map[string]yaml.Any{}
+			router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
+			router['service'] = yaml.Any(router_id)
+			router['entryPoints'] = yaml.Any([yaml.Any('web')])
+			if routes.https && m.acme_enabled {
+				// HTTPS is enabled, so plain HTTP redirects instead of serving.
+				redirect_id := '${router_id}-redirect'
+				router['middlewares'] = yaml.Any([yaml.Any(redirect_id)])
+				middlewares[redirect_id] = yaml.Any({
+					'redirectScheme': yaml.Any({
+						'scheme':    yaml.Any('https')
+						'permanent': yaml.Any(true)
+					})
 				})
-			})
-			mut secure_router := map[string]yaml.Any{}
-			secure_router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
-			secure_router['service'] = yaml.Any(router_id)
-			secure_router['entryPoints'] = yaml.Any([yaml.Any('websecure')])
-			secure_router['tls'] = yaml.Any({
-				'certResolver': yaml.Any('letsencrypt')
-			})
-			routers['${router_id}-secure'] = yaml.Any(secure_router)
+				mut secure_router := map[string]yaml.Any{}
+				secure_router['rule'] = yaml.Any('Host(`${routes.http_host}`)')
+				secure_router['service'] = yaml.Any(router_id)
+				secure_router['entryPoints'] = yaml.Any([yaml.Any('websecure')])
+				secure_router['tls'] = yaml.Any({
+					'certResolver': yaml.Any('letsencrypt')
+				})
+				routers['${router_id}-secure'] = yaml.Any(secure_router)
+			}
+			routers[router_id] = yaml.Any(router)
 		}
-		routers[router_id] = yaml.Any(router)
+		if routes.onion_host != '' {
+			mut onion_router := map[string]yaml.Any{}
+			onion_router['rule'] = yaml.Any('Host(`${routes.onion_host}`)')
+			onion_router['service'] = yaml.Any(router_id)
+			onion_router['entryPoints'] = yaml.Any([yaml.Any('web')])
+			routers['${router_id}-onion'] = yaml.Any(onion_router)
+		}
 		mut services := map[string]yaml.Any{}
 		services[router_id] = yaml.Any(backend_config)
 		mut http_config := map[string]yaml.Any{}

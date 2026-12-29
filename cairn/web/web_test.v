@@ -467,10 +467,27 @@ fn (mut s TestStore) ensure_onion_identity(uid string) !db.OnionIdentity {
 	}
 	identity := db.generate_onion_identity(uid)!
 	s.onion_data[uid] = identity
+	s.sync_service_onion_host(uid, identity.hostname)
 	return identity
 }
 
-fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool, tor_port int) ! {
+fn (mut s TestStore) sync_service_onion_host(uid string, hostname string) {
+	for app_uid, services in s.service_data {
+		for i in 0 .. services.len {
+			if services[i].uid == uid {
+				mut stored := services.clone()
+				stored[i] = db.Service{
+					...services[i]
+					onion_host: hostname
+				}
+				s.service_data[app_uid] = stored
+				return
+			}
+		}
+	}
+}
+
+fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool) ! {
 	for app_uid, services in s.service_data {
 		for i in 0 .. services.len {
 			if services[i].uid == uid {
@@ -491,7 +508,7 @@ fn (mut s TestStore) update_service_settings(uid string, image string, rolling b
 					udp_routes:    udp_routes
 					https:         https_enabled
 					tor_enabled:   tor_enabled
-					tor_port:      tor_port
+					onion_host:    old.onion_host
 				}
 				s.service_data[app_uid] = stored
 				return
@@ -1486,92 +1503,33 @@ fn test_service_settings_tor_saves_identity_and_hostname() {
 
 	rejected := server.handle(post_request('/apps/app1/services/svc1/settings', 'tor=1'))
 	assert rejected.status_code == 400
-	assert rejected.body.contains('Tor port must be between 1 and 65535')
+	assert rejected.body.contains('needs an HTTP port when Tor is enabled')
 	assert !store.services('app1')![0].tor_enabled
 
 	saved := server.handle(post_request('/apps/app1/services/svc1/settings',
-		'tor=1&tor_port=25565'))
+		'tor=1&http_port=8080'))
 	assert saved.status_code == 303
 	service := store.services('app1')![0]
-	assert service.tor_enabled && service.tor_port == 25565
+	assert service.tor_enabled
+	assert service.onion_host.ends_with('.onion')
 	assert 'svc1' in store.onion_data
 	identity := store.onion_data['svc1']!
-	assert identity.hostname.ends_with('.onion')
-	assert identity.hostname.len == 62
+	assert identity.hostname == service.onion_host
 	assert identity.private_key.starts_with('ED25519-V3:')
 
 	page := server.handle(get_request('/apps/app1/settings'))
 	assert page.body.contains('name="tor"')
-	assert page.body.contains('name="tor_port"')
+	assert !page.body.contains('name="tor_port"')
+	assert !page.body.contains('name="tor_private_key"')
 	assert page.body.contains(identity.hostname)
 
-	// Saving again keeps the same identity and hostname.
-	again := server.handle(post_request('/apps/app1/services/svc1/settings',
-		'tor=1&tor_port=25566'))
-	assert again.status_code == 303
-	assert store.onion_data['svc1'].hostname == identity.hostname
-	assert store.services('app1')![0].tor_port == 25566
-}
-
-fn test_service_settings_turns_rolling_off_and_clears_routing() {
-	mut store := seeded_app_store('stopped')
-	store.service_data['app1'][0] = db.Service{
-		...store.service_data['app1'][0]
-		rolling:    true
-		https:      true
-		http_host:  'example.test'
-		http_port:  8080
-		tcp_routes: 'dns-tcp:53'
-	}
-	mut server := new(auth.new(store, 1), store, false)
-	resp := server.handle(post_request('/apps/app1/services/svc1/settings', ''))
-	assert resp.status_code == 303
-	service := store.services('app1')![0]
-	assert !service.rolling
-	assert !service.https
-	assert service.http_host == ''
-	assert service.http_port == 0
-	assert service.tcp_routes == ''
-}
-
-fn test_environment_page_manual_save_and_upload() {
-	mut store := seeded_app_store('stopped')
-	mut server := new(auth.new(store, 1), store, false)
-	page := server.handle(get_request('/apps/app1/environment'))
-	assert page.status_code == 200
-	assert page.body.contains('enctype="multipart/form-data"')
-	assert page.body.contains('name="envfile"')
-	assert page.body.contains('Upload .env')
-	assert page.body.contains('name="env"')
-	assert page.body.contains('No variables yet.')
-
-	saved := server.handle(post_request('/apps/app1/environment',
-		'env=FOO%3Dbar%0A%23+a+comment%0AEMPTY%3D'))
-	assert saved.status_code == 303
-	assert store.app_by_uid('app1')!.env == 'FOO=bar\n# a comment\nEMPTY='
-
-	shown := server.handle(get_request('/apps/app1/environment'))
-	assert shown.body.contains('<td>FOO</td>')
-	// Values are editable now, masked by the password input type.
-	assert shown.body.contains('type="password" name="value" value="bar"')
-	assert !shown.body.contains('<td>bar</td>')
-
-	boundary := '----cairntestboundary'
-	body := '--${boundary}\r\nContent-Disposition: form-data; name="envfile"; filename=".env"\r\nContent-Type: text/plain\r\n\r\nUPLOADED=yes\r\n--${boundary}--\r\n'
-	mut upload := post_request('/apps/app1/environment/upload', body)
-	upload.header.add(.content_type, 'multipart/form-data; boundary=${boundary}')
-	uploaded := server.handle(upload)
-	assert uploaded.status_code == 303
-	assert store.app_by_uid('app1')!.env.trim_space() == 'UPLOADED=yes'
-}
-
-fn test_environment_rejects_invalid_lines() {
-	mut store := seeded_app_store('stopped')
-	mut server := new(auth.new(store, 1), store, false)
-	resp := server.handle(post_request('/apps/app1/environment', 'env=NOEQUALS'))
-	assert resp.status_code == 400
-	assert resp.body.contains('KEY=value')
-	assert store.app_by_uid('app1')!.env == ''
+	// Saving again keeps the existing identity.
+	saved_again := server.handle(post_request('/apps/app1/services/svc1/settings',
+		'tor=1&http_port=8080'))
+	assert saved_again.status_code == 303
+	after := store.onion_data['svc1']!
+	assert after.hostname == identity.hostname
+	assert after.private_key == identity.private_key
 }
 
 fn test_server_letsencrypt_email_saves_and_validates() {

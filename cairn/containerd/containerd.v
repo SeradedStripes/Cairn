@@ -348,11 +348,13 @@ fn (c Client) deploy_internal(compose string, service db.Service, deployment db.
 		old_ids = c.service_container_ids(service.uid)!
 	} else if c.proxy_enabled {
 		routes = manager.routes(service)!
-		if routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0 {
+		if routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0
+			|| routes.onion_host != '' {
 			c.ensure_network(c.proxy_network, false)!
 		}
 	}
 	routed := routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0
+		|| routes.onion_host != ''
 	mut deploy_source := compose
 	if candidate_deploy && !first_app_deploy {
 		deploy_source = prune_to_service(compose, service.name)!
@@ -543,12 +545,17 @@ pub fn (c Client) service_proxy_ip(service db.Service) !string {
 	if ids.len == 0 {
 		return error('no container found for service ${service.name}')
 	}
-	result := shell.run(.nerdctl_inspect, [c.nerdctl_bin, c.socket, ids[0]])!
+	return c.container_proxy_ip(ids[0])
+}
+
+// container_proxy_ip returns a container's address on the Traefik network.
+pub fn (c Client) container_proxy_ip(name string) !string {
+	result := shell.run(.nerdctl_inspect, [c.nerdctl_bin, c.socket, name])!
 	if result.exit_code != 0 {
-		return error('nerdctl inspect failed for ${service.name}: ${result.stderr.trim_space()}')
+		return error('nerdctl inspect failed for ${name}: ${result.stderr.trim_space()}')
 	}
 	state := inspect_state(result.stdout)!
-	return state.proxy_ip_matching(c.proxy_network, c.network_id(c.proxy_network), ids[0])
+	return state.proxy_ip_matching(c.proxy_network, c.network_id(c.proxy_network), name)
 }
 
 pub fn (c Client) service_container_ids(service_uid string) ![]string {

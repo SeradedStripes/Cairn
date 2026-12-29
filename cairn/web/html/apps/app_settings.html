@@ -45,10 +45,9 @@
 					</div>
 					<div class="checkbox-row tor-row">
 						<label class="checkbox"><input type="checkbox" name="tor" value="1" {{service_tor_checked}}> Tor onion service</label>
-						<label class="tor-port-field">Tor port
-							<input type="number" name="tor_port" value="{{service_tor_port}}" min="1" max="65535" placeholder="25565">
+						<label class="tor-host-field">Onion address
+							<input type="text" value="{{service_tor_hostname}}" placeholder="generated when enabled" readonly>
 						</label>
-						<code class="meta onion-hostname">{{service_tor_hostname}}</code>
 					</div>
 					<div class="service-edit-grid">
 						<label>HTTP host

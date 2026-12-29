@@ -89,7 +89,6 @@ fn test_transform_tor_only_service_joins_proxy_network_without_candidate() {
 		app_uid:     'app1'
 		name:        'web'
 		tor_enabled: true
-		tor_port:    25565
 	}
 	transformed := manager.transform(compose_source, db.App{
 		uid: 'app1'

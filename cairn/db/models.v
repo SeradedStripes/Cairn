@@ -51,7 +51,8 @@ pub:
 	udp_routes    string
 	https         bool
 	tor_enabled   bool
-	tor_port      int
+	// onion_host is populated from onion_identities when present.
+	onion_host string
 }
 
 pub struct Deployment {
@@ -175,8 +176,8 @@ pub fn (mut c Client) update_app_env(uid string, env string) ! {
 	expect_one_affected(results, 'update app env')!
 }
 
-pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool, tor_port int) ! {
-	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, https = ?, tor_enabled = ?, tor_port = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool) ! {
+	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, https = ?, tor_enabled = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
 		[
 			Param(image),
 			Param(rolling),
@@ -186,7 +187,6 @@ pub fn (mut c Client) update_service_settings(uid string, image string, rolling 
 			Param(udp_routes),
 			Param(https_enabled),
 			Param(tor_enabled),
-			Param(tor_port),
 			Param(uid),
 		])!
 	expect_one_affected(results, 'update service')!
@@ -202,8 +202,8 @@ pub fn (mut c Client) set_service_desired_state(uid string, desired_state string
 }
 
 pub fn (c Client) service_by_uid(uid string) !Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https, tor_enabled, tor_port
-		FROM services WHERE uid = ?',
+	rows := c.query("SELECT s.uid, s.app_uid, s.name, s.image, s.rolling, s.desired_state, s.created_at, s.updated_at, s.http_host, s.http_port, s.tcp_routes, s.udp_routes, s.https, s.tor_enabled, COALESCE(o.hostname, '')
+		FROM services s LEFT JOIN onion_identities o ON o.service_uid = s.uid WHERE s.uid = ?",
 		[Param(uid)])!
 	if rows.values.len == 0 {
 		return error('service not found: ${uid}')
@@ -212,8 +212,8 @@ pub fn (c Client) service_by_uid(uid string) !Service {
 }
 
 pub fn (c Client) services(app_uid string) ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https, tor_enabled, tor_port
-		FROM services WHERE app_uid = ? ORDER BY name',
+	rows := c.query("SELECT s.uid, s.app_uid, s.name, s.image, s.rolling, s.desired_state, s.created_at, s.updated_at, s.http_host, s.http_port, s.tcp_routes, s.udp_routes, s.https, s.tor_enabled, COALESCE(o.hostname, '')
+		FROM services s LEFT JOIN onion_identities o ON o.service_uid = s.uid WHERE s.app_uid = ? ORDER BY s.name",
 		[Param(app_uid)])!
 	mut services := []Service{cap: rows.values.len}
 	for row in rows.values {
@@ -223,8 +223,8 @@ pub fn (c Client) services(app_uid string) ![]Service {
 }
 
 pub fn (c Client) all_services() ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https, tor_enabled, tor_port
-		FROM services ORDER BY app_uid, name',
+	rows := c.query("SELECT s.uid, s.app_uid, s.name, s.image, s.rolling, s.desired_state, s.created_at, s.updated_at, s.http_host, s.http_port, s.tcp_routes, s.udp_routes, s.https, s.tor_enabled, COALESCE(o.hostname, '')
+		FROM services s LEFT JOIN onion_identities o ON o.service_uid = s.uid ORDER BY s.app_uid, s.name",
 		[])!
 	mut services := []Service{cap: rows.values.len}
 	for row in rows.values {
@@ -360,7 +360,7 @@ fn service_from_row(row []json2.Any) !Service {
 		udp_routes:    text(row[11])
 		https:         row[12].int() != 0
 		tor_enabled:   row[13].int() != 0
-		tor_port:      row[14].int()
+		onion_host:    text(row[14])
 	}
 }
 

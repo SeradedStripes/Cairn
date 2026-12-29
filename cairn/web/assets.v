@@ -191,9 +191,8 @@ fn render_app_deployments(app db.App, services []db.Service, deployments []db.De
 		render_account(username, auth_enabled))
 }
 
-fn render_app_settings(app db.App, services []db.Service, onion_by_service map[string]db.OnionIdentity, error_message string, username string, auth_enabled bool) string {
-	mut content := render_section(app_settings_template, 'services', service_setting_rows(services,
-		onion_by_service))
+fn render_app_settings(app db.App, services []db.Service, error_message string, username string, auth_enabled bool) string {
+	mut content := render_section(app_settings_template, 'services', service_setting_rows(services))
 	content = render(content, {
 		'app_uid':        app.uid
 		'app_name':       app.name
@@ -260,7 +259,7 @@ fn env_rows(entries []EnvEntry) []map[string]string {
 	return rows
 }
 
-fn service_setting_rows(services []db.Service, onion_by_service map[string]db.OnionIdentity) []map[string]string {
+fn service_setting_rows(services []db.Service) []map[string]string {
 	mut rows := []map[string]string{cap: services.len}
 	for service in services {
 		rows << {
@@ -282,32 +281,22 @@ fn service_setting_rows(services []db.Service, onion_by_service map[string]db.On
 			}
 			'service_tcp_routes':      service.tcp_routes
 			'service_udp_routes':      service.udp_routes
-			'service_tor':             service_tor_label(service,
-				onion_by_service[service.uid] or { db.OnionIdentity{} })
+			'service_tor':             service_tor_label(service)
 			'service_tor_checked':     if service.tor_enabled { 'checked' } else { '' }
-			'service_tor_port':        if service.tor_port == 0 {
-				''
-			} else {
-				service.tor_port.str()
-			}
-			'service_tor_hostname':    if service.tor_enabled {
-				(onion_by_service[service.uid] or { db.OnionIdentity{} }).hostname
-			} else {
-				''
-			}
+			'service_tor_hostname':    service.onion_host
 		}
 	}
 	return rows
 }
 
-fn service_tor_label(service db.Service, identity db.OnionIdentity) string {
+fn service_tor_label(service db.Service) string {
+	if service.onion_host != '' {
+		return service.onion_host
+	}
 	if !service.tor_enabled {
 		return '-'
 	}
-	if identity.hostname != '' {
-		return identity.hostname
-	}
-	return 'yes'
+	return 'enabled'
 }
 
 fn service_http_label(service db.Service) string {

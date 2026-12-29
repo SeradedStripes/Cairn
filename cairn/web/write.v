@@ -195,12 +195,8 @@ fn (mut s Server) settings_response(app_uid string, status http.Status, error_me
 		return internal_error()
 	}
 	services := s.store.services(app_uid) or { return internal_error() }
-	mut onion_by_service := map[string]db.OnionIdentity{}
-	for identity in s.store.onion_identities() or { []db.OnionIdentity{} } {
-		onion_by_service[identity.service_uid] = identity
-	}
-	return html_response(status, render_app_settings(app, services, onion_by_service,
-		error_message, user.username, s.auth_enabled))
+	return html_response(status, render_app_settings(app, services, error_message,
+		user.username, s.auth_enabled))
 }
 
 fn (mut s Server) save_settings(req http.Request, app_uid string, user db.User) http.Response {
@@ -300,19 +296,6 @@ fn (mut s Server) save_service_settings(req http.Request, app_uid string, servic
 	tcp_routes := form['tcp_routes'].trim_space()
 	udp_routes := form['udp_routes'].trim_space()
 	tor_enabled := form['tor'] != ''
-	mut tor_port := 0
-	tor_port_text := form['tor_port'].trim_space()
-	if tor_port_text != '' {
-		tor_port = tor_port_text.int()
-		if tor_port_text != tor_port.str() {
-			return s.settings_response(app_uid, .bad_request,
-				'Service ${service.name} Tor port must be a number.', user)
-		}
-	}
-	if tor_enabled && (tor_port < 1 || tor_port > 65535) {
-		return s.settings_response(app_uid, .bad_request,
-			'Service ${service.name} Tor port must be between 1 and 65535.', user)
-	}
 	routes := proxy.parse_service_routes(db.Service{
 		uid:        service.uid
 		name:       service.name
@@ -331,6 +314,10 @@ fn (mut s Server) save_service_settings(req http.Request, app_uid string, servic
 			'Service ${service.name} has rolling release on but no routing configured.',
 			user)
 	}
+	if tor_enabled && routes.http_port < 1 {
+		return s.settings_response(app_uid, .bad_request,
+			'Service ${service.name} needs an HTTP port when Tor is enabled.', user)
+	}
 	if tor_enabled {
 		s.store.ensure_onion_identity(service.uid) or {
 			return s.settings_response(app_uid, .internal_server_error,
@@ -338,7 +325,7 @@ fn (mut s Server) save_service_settings(req http.Request, app_uid string, servic
 		}
 	}
 	s.store.update_service_settings(service.uid, service.image, rolling, http_host,
-		http_port, tcp_routes, udp_routes, https_enabled, tor_enabled, tor_port) or {
+		http_port, tcp_routes, udp_routes, https_enabled, tor_enabled) or {
 		return s.settings_response(app_uid, .internal_server_error,
 			'Could not save the service settings.', user)
 	}
