@@ -313,7 +313,7 @@ fn host_cgroup_root() string {
 fn cgroup_path_for_pid(pid int) (string, bool) {
 	content := os.read_file('/proc/${pid}/cgroup') or { return '', false }
 	path := parse_cgroup_path(content)
-	if path == '' {
+	if path == '' || path == '/' {
 		return '', false
 	}
 	return path, true
