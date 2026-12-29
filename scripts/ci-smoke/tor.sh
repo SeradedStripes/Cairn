@@ -17,7 +17,7 @@ attempt=0
 onion_host=''
 while [ "$attempt" -lt 60 ]; do
 	torrc_file="${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/tor/torrc"
-	if [ -s "$torrc_file" ] && grep -q 'HiddenServicePort 80 ' "$torrc_file" \
+	if sudo test -s "$torrc_file" && sudo grep -q 'HiddenServicePort 80 ' "$torrc_file" \
 		&& sudo nerdctl --address "$containerd_socket" ps --format '{{.Names}}' 2>/dev/null | grep -q 'cairn-tor'; then
 		settings_page=$(curl -fsS --max-time 10 -b "$cookie_file" "${web_addr}/apps/${app_uid}/settings" || true)
 		onion_host=$(printf '%s' "$settings_page" | grep -oE '[a-z2-7]{56}\.onion' | head -n 1)
@@ -30,6 +30,7 @@ while [ "$attempt" -lt 60 ]; do
 done
 if [ "$onion_host" = '' ]; then
 	echo 'cairn integration: Tor onion service was not provisioned with a hostname' >&2
+	sudo cat "${CAIRN_HOST_DATA_DIR:-/var/lib/cairn}/tor/torrc" >&2 || true
 	sudo nerdctl --address "$containerd_socket" ps -a >&2 || true
 	sudo nerdctl --address "$containerd_socket" logs cairn-tor >&2 || true
 	exit 1
