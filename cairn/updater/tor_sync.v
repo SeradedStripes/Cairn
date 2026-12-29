@@ -71,10 +71,7 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 		}
 		return
 	}
-	traefik_ip := nerdctl.container_proxy_ip('cairn-traefik') or { '' }
-	if !valid_tor_target_ip(traefik_ip) {
-		return error('Traefik proxy IP is not available for Tor routing')
-	}
+	traefik_ip := '127.0.0.1'
 	tor_dir := os.join_path(cfg.data_dir, 'tor')
 	data_dir := os.join_path(tor_dir, 'data')
 	os.mkdir_all(data_dir, mode: 0o700)!
@@ -98,7 +95,6 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 	}
 	// Ensure every replacement prerequisite succeeds before touching the live config.
 	// A failed prerequisite must leave the previous torrc and container untouched.
-	nerdctl.ensure_network(cfg.proxy_network, true)!
 	ensure_tor_image(cfg)!
 	write_tor_file(torrc_path, content, 0o644)!
 	remove_tor_container(cfg)
