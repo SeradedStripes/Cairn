@@ -212,10 +212,53 @@ fn run_tor_container(cfg TorSyncConfig) ! {
 		cfg.nerdctl_bin,
 		cfg.socket,
 		cfg.image,
-		tor_dir,
+		host_mount_path(tor_dir),
 		cfg.proxy_network,
 	])!
 	if result.exit_code != 0 {
 		return error('nerdctl run cairn-tor failed: ${result.stderr.trim_space()}')
 	}
+}
+
+// host_mount_path translates a path in this mount namespace to its host path.
+// Nerdctl resolves bind mount sources on the host, where the data directory
+// may live at a different path than inside the Cairn container.
+fn host_mount_path(path string) string {
+	content := os.read_file('/proc/self/mountinfo') or { return path }
+	return parse_host_mount_path(content, path)
+}
+
+// parse_host_mount_path finds the longest mount covering path and rewrites it to the host source.
+fn parse_host_mount_path(mountinfo string, path string) string {
+	mut best := ''
+	mut best_len := -1
+	for line in mountinfo.split_into_lines() {
+		fields := line.split(' ').filter(it != '')
+		if fields.len < 5 {
+			continue
+		}
+		mountpoint := unescape_mountinfo(fields[4])
+		if mountpoint.len <= best_len {
+			continue
+		}
+		if path == mountpoint || path.starts_with(mountpoint.trim_right('/') + '/') {
+			best_len = mountpoint.len
+			best = unescape_mountinfo(fields[3]).trim_right('/') + path[mountpoint.len..]
+		}
+	}
+	if best == '' {
+		return path
+	}
+	if !best.starts_with('/') {
+		return '/' + best
+	}
+	return best
+}
+
+// unescape_mountinfo decodes the octal escapes used in mountinfo paths.
+fn unescape_mountinfo(value string) string {
+	mut result := value.replace('\\040', ' ')
+	result = result.replace('\\011', '\t')
+	result = result.replace('\\012', '\n')
+	return result.replace('\\134', '\\')
 }
