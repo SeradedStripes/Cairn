@@ -72,51 +72,38 @@ pub fn (c Client) cgroup_usage() !CgroupUsage {
 	return usage
 }
 
-// locate_container_refs maps containers to cgroup paths via /proc scan.
-// Containers the scan misses fall back to batched and per-container inspect.
+// locate_container_refs maps containers to cgroup paths through their init PIDs.
+// PIDs resolve in one batched inspect, with per-container inspect for misses.
 fn (c Client) locate_container_refs(containers []Container) ([]PidRef, i64, i64) {
-	scan_started := time.now().unix_nano()
-	path_by_name := scan_container_cgroup_paths(containers)
-	mut scan_ms := ms_since(scan_started)
-	mut refs := []PidRef{cap: containers.len}
-	mut missing := []string{cap: containers.len}
+	mut names := []string{cap: containers.len}
 	for container in containers {
-		name := container.name.trim_left('/')
-		path := path_by_name[name] or { '' }
-		if path != '' {
+		names << container.name.trim_left('/')
+	}
+	inspect_started := time.now().unix_nano()
+	mut pid_by_name := c.container_pids(names)
+	// Resolve any names the batch missed with one inspect each.
+	// Partial batch results must not strand the remaining containers.
+	for name in names {
+		if (pid_by_name[name] or { 0 }) > 0 {
+			continue
+		}
+		pid := c.container_pid(name) or { 0 }
+		if pid > 0 {
+			pid_by_name[name] = pid
+		}
+	}
+	mut refs := []PidRef{cap: containers.len}
+	for name in names {
+		pid := pid_by_name[name] or { 0 }
+		if pid <= 0 {
+			continue
+		}
+		path, ok := cgroup_path_for_pid(pid)
+		if ok {
 			refs << PidRef{ name: name, cgroup_path: path }
-		} else {
-			missing << name
 		}
 	}
-	mut inspect_ms := i64(0)
-	if missing.len > 0 {
-		inspect_started := time.now().unix_nano()
-		mut pid_by_name := c.container_pids(missing)
-		// Resolve any names the batch missed with one inspect each.
-		// Partial batch results must not strand the remaining containers.
-		for name in missing {
-			if (pid_by_name[name] or { 0 }) > 0 {
-				continue
-			}
-			pid := c.container_pid(name) or { 0 }
-			if pid > 0 {
-				pid_by_name[name] = pid
-			}
-		}
-		for name in missing {
-			pid := pid_by_name[name] or { 0 }
-			if pid <= 0 {
-				continue
-			}
-			path, ok := cgroup_path_for_pid(pid)
-			if ok {
-				refs << PidRef{ name: name, cgroup_path: path }
-			}
-		}
-		inspect_ms = ms_since(inspect_started)
-	}
-	return refs, scan_ms, inspect_ms
+	return refs, 0, ms_since(inspect_started)
 }
 
 // resource_counters reads raw cpu.stat and memory counters once, without sampling.
@@ -323,58 +310,6 @@ fn host_cgroup_root() string {
 	return '/proc/1/root/sys/fs/cgroup'
 }
 
-// scan_container_cgroup_paths maps container names to cgroup paths via /proc.
-// Container cgroup paths embed the container ID, so no inspect calls are needed.
-fn scan_container_cgroup_paths(containers []Container) map[string]string {
-	mut found := map[string]string{}
-	if containers.len == 0 {
-		return found
-	}
-	entries := os.ls('/proc') or { return found }
-	// Ascending PID order finds long-running containers sooner on busy hosts.
-	mut pids := []int{cap: entries.len}
-	for entry in entries {
-		pid := entry.int()
-		if pid > 0 && entry == pid.str() {
-			pids << pid
-		}
-	}
-	pids.sort()
-	for pid in pids {
-		if found.len == containers.len {
-			break
-		}
-		content := os.read_file('/proc/${pid}/cgroup') or { continue }
-		path := parse_cgroup_path(content)
-		if path == '' {
-			continue
-		}
-		for container in containers {
-			name := container.name.trim_left('/')
-			if name in found {
-				continue
-			}
-			if cgroup_path_matches(path, container.id) {
-				found[name] = path
-			}
-		}
-	}
-	return found
-}
-
-// cgroup_path_matches reports whether a path segment embeds the container ID.
-fn cgroup_path_matches(path string, container_id string) bool {
-	if container_id == '' {
-		return false
-	}
-	for segment in path.split('/') {
-		if segment.contains(container_id) {
-			return true
-		}
-	}
-	return false
-}
-
 fn cgroup_path_for_pid(pid int) (string, bool) {
 	content := os.read_file('/proc/${pid}/cgroup') or { return '', false }
 	path := parse_cgroup_path(content)
@@ -456,12 +391,12 @@ fn read_memory_current(dir string) (u64, bool) {
 }
 
 // read_memory_stat_working_set estimates memory from memory.stat fields.
-// It sums anon, file, kernel, and other resident categories, then subtracts inactive_file.
+// It sums the top-level anon, file, kernel, sock, and vmalloc charges, then subtracts inactive_file.
+// Subset fields such as slab, pagetables, and shmem are already counted inside those totals.
 fn read_memory_stat_working_set(dir string) (u64, bool) {
 	content := os.read_file(dir + '/memory.stat') or { return u64(0), false }
 	mut total := u64(0)
-	for key in ['anon', 'file', 'kernel', 'sock', 'vmalloc', 'shmem', 'slab_reclaimable',
-		'slab_unreclaimable', 'pagetables', 'percpu', 'unevictable'] {
+	for key in ['anon', 'file', 'kernel', 'sock', 'vmalloc'] {
 		total += parse_stat_value(content, key)
 	}
 	if total == 0 {

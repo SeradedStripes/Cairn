@@ -814,13 +814,6 @@ fn test_working_set_and_cpu_percent_between() {
 	assert cpu_percent_between(0, 500000, 0.0) == 0.0
 }
 
-fn test_cgroup_path_matches_container_id() {
-	assert cgroup_path_matches('/system.slice/containerd-abc123def4567890.scope', 'abc123')
-	assert cgroup_path_matches('/system.slice/containerd.service/abc123def4567890', 'abc123def4567890')
-	assert !cgroup_path_matches('/user.slice/user-1000.slice', 'abc123')
-	assert !cgroup_path_matches('/system.slice/abc', '')
-}
-
 fn test_sample_cgroup_usage_reads_fake_root() {
 	pid := os.getpid()
 	path := parse_cgroup_path(os.read_file('/proc/${pid}/cgroup')!)
@@ -865,9 +858,9 @@ fn test_read_resource_counters_keeps_cpu_when_memory_current_missing() {
 	defer { os.rmdir_all(root) or {} }
 	container_dir := root + path
 	os.mkdir_all(container_dir)!
-	os.write_file(root + '/memory.stat', 'anon 1073741824\nfile 536870912\ninactive_file 268435456\n')!
+	os.write_file(root + '/memory.stat', 'anon 1073741824\nfile 536870912\nkernel 100000000\nsock 2000000\nvmalloc 3000000\nslab_reclaimable 999999999\nshmem 999999999\npagetables 999999999\ninactive_file 268435456\n')!
 	os.write_file(root + '/cpu.stat', 'usage_usec 2000000\n')!
-	os.write_file(container_dir + '/memory.stat', 'anon 104857600\nfile 52428800\ninactive_file 10485760\n')!
+	os.write_file(container_dir + '/memory.stat', 'anon 104857600\nfile 52428800\nkernel 10000000\nsock 1000000\nvmalloc 1000000\nslab_reclaimable 999999999\nshmem 999999999\npagetables 999999999\ninactive_file 10485760\n')!
 	os.write_file(container_dir + '/cpu.stat', 'usage_usec 500000\n')!
 	counters := read_resource_counters(root, [PidRef{
 		name:        'demo-web'
@@ -876,8 +869,8 @@ fn test_read_resource_counters_keeps_cpu_when_memory_current_missing() {
 	assert counters.available && counters.root_cpu_known && counters.root_mem_known
 	assert counters.containers.len == 1
 	assert counters.containers[0].cpu_known && counters.containers[0].cpu_usage_usec == 500000
-	assert counters.containers[0].mem_known && counters.containers[0].mem_working_set == 146800640
-	assert counters.root_mem == 1342177280
+	assert counters.containers[0].mem_known && counters.containers[0].mem_working_set == 158800640
+	assert counters.root_mem == 1447177280
 }
 
 fn test_read_resource_counters_reads_fake_root() {
