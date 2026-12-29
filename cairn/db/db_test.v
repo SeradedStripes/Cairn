@@ -111,7 +111,7 @@ fn test_generated_onion_identity_round_trips() {
 	// This is the property database restore relies on.
 	assert onion_hostname(identity.private_key)! == identity.hostname
 	// The stored key must be byte-identical to the key rebuilt from its own seed half.
-	secret := base64.decode_strict(identity.private_key['ED25519-V3:'.len..])!
+	secret := base64.decode(identity.private_key['ED25519-V3:'.len..])
 	assert secret.len == 64
 	rebuilt := ed25519.new_key_from_seed(secret[..ed25519.seed_size])
 	assert 'ED25519-V3:' + base64.encode(rebuilt) == identity.private_key

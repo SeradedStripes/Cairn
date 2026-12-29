@@ -28,13 +28,36 @@ pub fn onion_public_key(private_key string) ![]u8 {
 	if !encoded.starts_with('ED25519-V3:') {
 		return error('onion private key has no ED25519-V3 prefix')
 	}
-	secret := base64.decode_strict(encoded['ED25519-V3:'.len..])!
-	if secret.len != ed25519.private_key_size {
-		return error('onion private key has ${secret.len} bytes, expected ${ed25519.private_key_size}')
-	}
+	secret := decode_onion_secret(encoded['ED25519-V3:'.len..])!
 	mut pubkey := []u8{len: ed25519.public_key_size}
 	copy(mut pubkey, secret[ed25519.seed_size..])
 	return pubkey
+}
+
+// decode_onion_secret decodes a Tor private key payload.
+// It rejects payloads with characters outside the standard base64 alphabet.
+fn decode_onion_secret(encoded string) ![]u8 {
+	if encoded.len == 0 || encoded.len % 4 != 0 {
+		return error('onion private key is not valid base64')
+	}
+	mut padding := 0
+	for ch in encoded.bytes() {
+		if ch == `=` {
+			padding++
+			continue
+		}
+		if padding > 0 || !(ch.is_alnum() || ch == `+` || ch == `/`) {
+			return error('onion private key is not valid base64')
+		}
+	}
+	if padding > 2 {
+		return error('onion private key is not valid base64')
+	}
+	secret := base64.decode(encoded)
+	if secret.len != ed25519.private_key_size {
+		return error('onion private key has ${secret.len} bytes, expected ${ed25519.private_key_size}')
+	}
+	return secret
 }
 
 // onion_hostname_for_public_key computes the v3 onion hostname for a public key.
