@@ -1,5 +1,8 @@
 module db
 
+import crypto.ed25519
+import encoding.base64
+import encoding.hex
 import x.json2
 
 fn test_statement_encodes_params() {
@@ -66,7 +69,7 @@ fn test_row_mapping_uses_uids() {
 	assert app.description == 'A demo app'
 	assert app.compose == 'services: {}'
 	assert app.env == 'FOO=bar'
-	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026","example.test",8080,"dns-tcp:53","dns-udp:53",1]',
+	service_row := json2.decode[[]json2.Any]('["svc1","app1","web","nginx",1,"running","2026","2026","example.test",8080,"dns-tcp:53","dns-udp:53",1,1,25565]',
 		json2.DecoderOptions{})!
 	service := service_from_row(service_row)!
 	assert service.uid == 'svc1'
@@ -77,6 +80,7 @@ fn test_row_mapping_uses_uids() {
 	assert service.tcp_routes == 'dns-tcp:53'
 	assert service.udp_routes == 'dns-udp:53'
 	assert service.https
+	assert service.tor_enabled && service.tor_port == 25565
 	deployment_row := json2.decode[[]json2.Any]('["dep1","app1","svc1","nginx","succeeded","","2026","2026","restart"]',
 		json2.DecoderOptions{})!
 	deployment := deployment_from_row(deployment_row)!
@@ -85,6 +89,48 @@ fn test_row_mapping_uses_uids() {
 	assert deployment.service_uid == 'svc1'
 	assert deployment.status == .succeeded
 	assert deployment.action == .restart
+}
+
+fn test_onion_hostname_from_rfc8032_vector() {
+	seed := hex.decode('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60')!
+	assert seed.len == 32
+	private_key := ed25519.new_key_from_seed(seed)
+	encoded := 'ED25519-V3:' + base64.encode(private_key)
+	assert encoded == 'ED25519-V3:nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2DXWpgBgrEKt9VL/tPJZAc6DuFy89qmIyWvAhpo9wdRGg=='
+	assert onion_hostname(encoded)! == '25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenl5sid.onion'
+	pubkey := onion_public_key(encoded)!
+	assert hex.encode(pubkey, hex.EncodeParams{}) == 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'
+}
+
+fn test_generated_onion_identity_round_trips() {
+	identity := generate_onion_identity('svc1')!
+	assert identity.service_uid == 'svc1'
+	assert identity.private_key.starts_with('ED25519-V3:')
+	assert identity.hostname.ends_with('.onion') && identity.hostname.len == 62
+	// The hostname must be reconstructable from the stored private key alone.
+	// This is the property database restore relies on.
+	assert onion_hostname(identity.private_key)! == identity.hostname
+	// The stored key must be byte-identical to the key rebuilt from its own seed half.
+	secret := base64.decode_strict(identity.private_key['ED25519-V3:'.len..])!
+	assert secret.len == 64
+	rebuilt := ed25519.new_key_from_seed(secret[..ed25519.seed_size])
+	assert 'ED25519-V3:' + base64.encode(rebuilt) == identity.private_key
+	mut pubkey := []u8{len: ed25519.public_key_size}
+	copy(mut pubkey, secret[ed25519.seed_size..])
+	assert onion_public_key(identity.private_key)! == pubkey
+	assert onion_hostname_for_public_key(pubkey)! == identity.hostname
+}
+
+fn test_onion_hostname_rejects_malformed_keys() {
+	onion_hostname('not-a-tor-key') or {
+		assert err.str().contains('ED25519-V3')
+		onion_hostname('ED25519-V3:aGVsbG8=') or {
+			assert err.str().contains('bytes')
+			return
+		}
+		assert false, 'expected short key to be rejected'
+	}
+	assert false, 'expected missing prefix to be rejected'
 }
 
 fn test_user_and_session_row_mapping() {

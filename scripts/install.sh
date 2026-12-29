@@ -95,6 +95,7 @@ cairn_traefik_http_port=${TRAEFIK_HTTP_PORT:-80}
 cairn_traefik_https_port=${TRAEFIK_HTTPS_PORT:-443}
 cairn_image=${CAIRN_IMAGE:-ghcr.io/seradedstripes/cairn:${cairn_version}}
 traefik_image=${TRAEFIK_IMAGE:-ghcr.io/seradedstripes/cairn-traefik:latest}
+tor_image=${CAIRN_TOR_IMAGE:-ghcr.io/seradedstripes/cairn-tor:latest}
 case "$cairn_pull_policy" in
 	always | missing | never) ;;
 	*)
@@ -155,6 +156,7 @@ TRAEFIK_HTTP_PORT=${cairn_traefik_http_port}
 TRAEFIK_HTTPS_PORT=${cairn_traefik_https_port}
 CAIRN_IMAGE=${cairn_image}
 TRAEFIK_IMAGE=${traefik_image}
+CAIRN_TOR_IMAGE=${tor_image}
 EOF
 chmod 0600 "$cairn_compose_env"
 
@@ -178,6 +180,7 @@ if [ ! -f "$cairn_config" ]; then
   "flags": {
     "auth": true,
     "proxy": true,
+    "tor": true,
     "self_update": false
   }
 }
@@ -219,10 +222,22 @@ export TRAEFIK_HTTP_PORT="$cairn_traefik_http_port"
 export TRAEFIK_HTTPS_PORT="$cairn_traefik_https_port"
 export CAIRN_IMAGE="$cairn_image"
 export TRAEFIK_IMAGE="$traefik_image"
+export CAIRN_TOR_IMAGE="$tor_image"
 
 if [ "$cairn_pull_policy" = always ]; then
 	nerdctl --address "$containerd_socket" compose --project-name cairn \
 		-f "$cairn_compose_file" pull
+fi
+# Pull the Tor image at install time so enabling Tor never needs a fresh pull.
+# A failed pull only warns, since Tor is optional and pulls again on first use.
+if [ "$cairn_pull_policy" = always ]; then
+	nerdctl --address "$containerd_socket" pull "$tor_image" \
+		|| echo 'cairn installer: warning: could not pull the Tor image' >&2
+elif [ "$cairn_pull_policy" = missing ]; then
+	if ! nerdctl --address "$containerd_socket" image inspect "$tor_image" >/dev/null 2>&1; then
+		nerdctl --address "$containerd_socket" pull "$tor_image" \
+			|| echo 'cairn installer: warning: could not pull the Tor image' >&2
+	fi
 fi
 compose_up_pull_policy=$cairn_pull_policy
 if [ "$cairn_pull_policy" = always ]; then

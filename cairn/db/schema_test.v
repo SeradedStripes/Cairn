@@ -21,11 +21,12 @@ fn test_migrations_create_schema() {
 	assert table_exists(conn, 'resource_samples')!
 	assert table_exists(conn, 'disk_samples')!
 	assert table_exists(conn, 'api_tokens')!
+	assert table_exists(conn, 'onion_identities')!
 }
 
 fn test_migration_files_are_embedded() {
 	list := migrations()
-	assert list.len == 10
+	assert list.len == 11
 	assert list[0].version == 1
 	assert list[0].name == 'initial'
 	assert list[0].source.contains('CREATE TABLE IF NOT EXISTS apps')
@@ -60,6 +61,11 @@ fn test_migration_files_are_embedded() {
 	assert list[9].version == 10
 	assert list[9].name == 'api_tokens'
 	assert list[9].source.contains('CREATE TABLE IF NOT EXISTS api_tokens')
+	assert list[10].version == 11
+	assert list[10].name == 'tor'
+	assert list[10].source.contains('ADD COLUMN tor_enabled')
+	assert list[10].source.contains('ADD COLUMN tor_port')
+	assert list[10].source.contains('CREATE TABLE IF NOT EXISTS onion_identities')
 }
 
 fn test_split_sql_statements() {

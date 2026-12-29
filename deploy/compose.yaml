@@ -13,6 +13,7 @@ services:
       CAIRN_NERDCTL: ${NERDCTL_BIN}
       CAIRN_UPDATE_IMAGE: ${CAIRN_UPDATE_IMAGE:-ghcr.io/seradedstripes/cairn:latest}
       CAIRN_UPDATE_PULL_POLICY: ${CAIRN_UPDATE_PULL_POLICY:-always}
+      CAIRN_TOR_IMAGE: ${CAIRN_TOR_IMAGE:-ghcr.io/seradedstripes/cairn-tor:latest}
       CAIRN_TRAEFIK_CONFIG: /etc/cairn/traefik.yml
       CAIRN_COMPOSE_FILE: /etc/cairn/compose.yaml
       CAIRN_COMPOSE_ENV: /etc/cairn/compose.env

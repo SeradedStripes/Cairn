@@ -23,6 +23,7 @@ mut:
 	recent_data      []db.DeploymentSummary
 	api_token_data   map[string]db.ApiToken
 	api_token_hashes map[string]string
+	onion_data       map[string]db.OnionIdentity
 }
 
 fn new_test_store() TestStore {
@@ -34,6 +35,7 @@ fn new_test_store() TestStore {
 		entrypoint_data: map[string]string{}
 		service_data:    map[string][]db.Service{}
 		deployment_data: map[string][]db.Deployment{}
+		onion_data:      map[string]db.OnionIdentity{}
 	}
 }
 
@@ -451,7 +453,24 @@ fn (mut s TestStore) delete_traefik_entrypoint(name string) ! {
 	s.entrypoint_data.delete(name)
 }
 
-fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) ! {
+fn (s TestStore) onion_identities() ![]db.OnionIdentity {
+	mut identities := []db.OnionIdentity{cap: s.onion_data.len}
+	for _, identity in s.onion_data {
+		identities << identity
+	}
+	return identities
+}
+
+fn (mut s TestStore) ensure_onion_identity(uid string) !db.OnionIdentity {
+	if identity := s.onion_data[uid] {
+		return identity
+	}
+	identity := db.generate_onion_identity(uid)!
+	s.onion_data[uid] = identity
+	return identity
+}
+
+fn (mut s TestStore) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool, tor_port int) ! {
 	for app_uid, services in s.service_data {
 		for i in 0 .. services.len {
 			if services[i].uid == uid {
@@ -471,6 +490,8 @@ fn (mut s TestStore) update_service_settings(uid string, image string, rolling b
 					tcp_routes:    tcp_routes
 					udp_routes:    udp_routes
 					https:         https_enabled
+					tor_enabled:   tor_enabled
+					tor_port:      tor_port
 				}
 				s.service_data[app_uid] = stored
 				return
@@ -1457,6 +1478,39 @@ fn test_service_settings_rejects_https_without_http_host() {
 	assert resp.status_code == 400
 	assert resp.body.contains('HTTPS requires an HTTP host')
 	assert !store.services('app1')![0].https
+}
+
+fn test_service_settings_tor_saves_identity_and_hostname() {
+	mut store := seeded_app_store('stopped')
+	mut server := new(auth.new(store, 1), store, false)
+
+	rejected := server.handle(post_request('/apps/app1/services/svc1/settings', 'tor=1'))
+	assert rejected.status_code == 400
+	assert rejected.body.contains('Tor port must be between 1 and 65535')
+	assert !store.services('app1')![0].tor_enabled
+
+	saved := server.handle(post_request('/apps/app1/services/svc1/settings',
+		'tor=1&tor_port=25565'))
+	assert saved.status_code == 303
+	service := store.services('app1')![0]
+	assert service.tor_enabled && service.tor_port == 25565
+	assert 'svc1' in store.onion_data
+	identity := store.onion_data['svc1']!
+	assert identity.hostname.ends_with('.onion')
+	assert identity.hostname.len == 62
+	assert identity.private_key.starts_with('ED25519-V3:')
+
+	page := server.handle(get_request('/apps/app1/settings'))
+	assert page.body.contains('name="tor"')
+	assert page.body.contains('name="tor_port"')
+	assert page.body.contains(identity.hostname)
+
+	// Saving again keeps the same identity and hostname.
+	again := server.handle(post_request('/apps/app1/services/svc1/settings',
+		'tor=1&tor_port=25566'))
+	assert again.status_code == 303
+	assert store.onion_data['svc1'].hostname == identity.hostname
+	assert store.services('app1')![0].tor_port == 25566
 }
 
 fn test_service_settings_turns_rolling_off_and_clears_routing() {

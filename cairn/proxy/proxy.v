@@ -129,7 +129,7 @@ fn valid_entrypoint(value string) bool {
 
 // transform edits a Compose document before it reaches nerdctl.
 // Every service joins its app network.
-// A routed service also joins the Traefik network.
+// A routed or Tor-enabled service also joins the Traefik network.
 // A rolling service additionally gets a candidate container name.
 pub fn (m Manager) transform(compose string, app db.App, service db.Service, deployment db.Deployment) !string {
 	rolling_active := service.rolling && m.enabled
@@ -152,6 +152,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 	}, 'Compose service ${service.name}')!.clone()
 	mut labels := map[string]yaml.Any{}
 	mut routed_active := false
+	tor_active := m.enabled && service.tor_enabled
 	if m.enabled {
 		routes := parse_service_routes(service)!
 		routed_active = routes.http_host != '' || routes.tcp.len > 0 || routes.udp.len > 0
@@ -161,7 +162,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		if routed_active && routes.https && !deployment.acme_enabled {
 			return error('HTTPS requires a LetsEncrypt email set on the Server page')
 		}
-		if routed_active {
+		if routed_active || tor_active {
 			labels = compose_labels(service_config['labels'] or {
 				yaml.Any(map[string]yaml.Any{})
 			})!.clone()
@@ -188,7 +189,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 		'Compose networks')!.clone()
 	stabilize_volumes(mut root, app.uid)!
 	networks[app_network_key] = yaml.Any(app_network)
-	if routed_active {
+	if routed_active || tor_active {
 		networks[proxy_network_key] = yaml.Any(proxy_network)
 	}
 	for service_name, raw_config in services {
@@ -197,7 +198,7 @@ pub fn (m Manager) transform(compose string, app db.App, service db.Service, dep
 			yaml.Any(map[string]yaml.Any{})
 		})!.clone()
 		service_networks[app_network_key] = yaml.null
-		if service_name == service.name && routed_active {
+		if service_name == service.name && (routed_active || tor_active) {
 			service_networks[proxy_network_key] = yaml.null
 			if rolling_active {
 				config['container_name'] = yaml.Any(candidate_name(service, deployment))

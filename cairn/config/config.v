@@ -22,6 +22,7 @@ pub mut:
 	traefik_compose_file     string          = '/etc/cairn/compose.yaml'
 	traefik_compose_env      string          = '/etc/cairn/compose.env'
 	traefik_ports_override   string          = '/var/lib/cairn/traefik-ports.yaml'
+	tor_image                string          = 'ghcr.io/seradedstripes/cairn-tor:latest'
 	flags                    map[string]bool = map[string]bool{}
 }
 
@@ -53,6 +54,7 @@ pub fn load() !Config {
 	cfg.traefik_compose_file = env_or('CAIRN_COMPOSE_FILE', cfg.traefik_compose_file)
 	cfg.traefik_compose_env = env_or('CAIRN_COMPOSE_ENV', cfg.traefik_compose_env)
 	cfg.traefik_ports_override = env_or('CAIRN_TRAEFIK_PORTS_OVERRIDE', cfg.traefik_ports_override)
+	cfg.tor_image = env_or('CAIRN_TOR_IMAGE', cfg.tor_image)
 	return cfg
 }
 

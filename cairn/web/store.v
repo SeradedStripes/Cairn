@@ -25,11 +25,13 @@ pub interface Store {
 	resource_first_ts() !i64
 	disk_first_ts() !i64
 	traefik_entrypoints() ![]db.TraefikEntrypoint
+	onion_identities() ![]db.OnionIdentity
 mut:
 	create_app_with_services(name string, description string, compose string, services []db.NewService) !string
 	update_app(uid string, name string, description string, compose string) !
 	update_app_env(uid string, env string) !
-	update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) !
+	update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool, tor_port int) !
+	ensure_onion_identity(uid string) !db.OnionIdentity
 	set_service_desired_state(uid string, desired_state string) !
 	set_setting(key string, value string) !
 	upsert_traefik_entrypoint(name string, address string) !

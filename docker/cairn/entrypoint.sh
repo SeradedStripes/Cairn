@@ -3,6 +3,7 @@ set -eu
 
 data_dir=${CAIRN_DATA_DIR:-/var/lib/cairn}
 mkdir -p "${data_dir}/rqlite"
+chmod 700 "${data_dir}/rqlite"
 
 /usr/local/bin/rqlited \
 	-node-id cairn \

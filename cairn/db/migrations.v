@@ -65,6 +65,11 @@ fn migrations() []Migration {
 			name:    'api_tokens'
 			source:  $embed_file('migrations/0010_api_tokens.sql').to_string()
 		},
+		Migration{
+			version: 11
+			name:    'tor'
+			source:  $embed_file('migrations/0011_tor.sql').to_string()
+		},
 	]
 }
 

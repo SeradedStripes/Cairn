@@ -1,0 +1,205 @@
+module updater
+
+import containerd
+import db
+import os
+import shell
+import time
+import x.json2
+
+pub struct TorSyncConfig {
+pub:
+	enabled       bool
+	nerdctl_bin   string
+	socket        string
+	data_dir      string
+	image         string
+	proxy_network string
+}
+
+struct TorTarget {
+	service_uid string
+	port        int
+	ip          string
+	identity    db.OnionIdentity
+}
+
+// run_tor_sync reconciles the Tor container with stored onion identities.
+// It syncs once immediately and then rechecks on the sync interval.
+// Tor is recreated only when the rendered config changes or Tor is not running.
+pub fn run_tor_sync(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig, poll_seconds int) {
+	if !cfg.enabled {
+		return
+	}
+	mut interval := time.second * poll_seconds
+	if interval < traefik_sync_interval {
+		interval = traefik_sync_interval
+	}
+	mut last_error := ''
+	for {
+		sync_tor_once(store, nerdctl, cfg) or {
+			message := normalize_sync_error('${err}')
+			if message != last_error {
+				eprintln('cairn tor sync: ${message}')
+				last_error = message
+			}
+		}
+		time.sleep(interval)
+	}
+}
+
+fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig) ! {
+	mut targets := []TorTarget{}
+	for service in store.all_services()! {
+		if !service.tor_enabled || service.tor_port < 1 || service.tor_port > 65535 {
+			continue
+		}
+		identity := store.ensure_onion_identity(service.uid)!
+		ip := nerdctl.service_proxy_ip(service) or { '' }
+		if !valid_tor_target_ip(ip) {
+			continue
+		}
+		targets << TorTarget{
+			service_uid: service.uid
+			port:        service.tor_port
+			ip:          ip
+			identity:    identity
+		}
+	}
+	if targets.len == 0 {
+		if tor_container_exists(cfg) {
+			remove_tor_container(cfg)
+		}
+		return
+	}
+	tor_dir := os.join_path(cfg.data_dir, 'tor')
+	data_dir := os.join_path(tor_dir, 'data')
+	os.mkdir_all(data_dir, mode: 0o700)!
+	os.chmod(tor_dir, 0o700)!
+	os.chmod(data_dir, 0o700)!
+	for target in targets {
+		service_dir := os.join_path(data_dir, target.service_uid)
+		os.mkdir_all(service_dir, mode: 0o700)!
+		os.chmod(service_dir, 0o700)!
+		write_tor_file(os.join_path(service_dir, 'private_key'), target.identity.private_key + '\n',
+			0o600)!
+		write_tor_file(os.join_path(service_dir, 'hostname'), target.identity.hostname + '\n',
+			0o600)!
+	}
+	content := render_torrc(targets)
+	torrc_path := os.join_path(tor_dir, 'torrc')
+	current := os.read_file(torrc_path) or { '' }
+	running := tor_container_running(cfg)
+	if current == content && running {
+		return
+	}
+	// Ensure every replacement prerequisite succeeds before touching the live config.
+	// A failed network ensure must leave the previous torrc and container untouched.
+	nerdctl.ensure_network(cfg.proxy_network, true)!
+	write_tor_file(torrc_path, content, 0o644)!
+	remove_tor_container(cfg)
+	run_tor_container(cfg) or {
+		// Restore the previous torrc and restart Tor from it on a best-effort basis.
+		// The next sync pass retries the new config either way.
+		if current != '' {
+			write_tor_file(torrc_path, current, 0o644) or {}
+		}
+		remove_tor_container(cfg)
+		run_tor_container(cfg) or {}
+		return err
+	}
+	eprintln('cairn tor sync: restarted Tor with ${targets.len} onion service(s)')
+}
+
+// render_torrc renders the Tor configuration for the given onion targets.
+fn render_torrc(targets []TorTarget) string {
+	mut content := 'DataDirectory /var/lib/cairn-tor/data\nSocksPort 0\nPublishServerDescriptor 1\n'
+	for target in targets {
+		content += 'HiddenServiceDir /var/lib/cairn-tor/data/${target.service_uid}\n'
+		content += 'HiddenServicePort ${target.port} ${target.ip}:${target.port}\n'
+	}
+	return content
+}
+
+// valid_tor_target_ip reports whether an address is safe to render into torrc.
+fn valid_tor_target_ip(ip string) bool {
+	if ip == '' || ip.len > 45 {
+		return false
+	}
+	for ch in ip {
+		if !(ch.is_alnum() || ch == `.` || ch == `:` || ch == `-`) {
+			return false
+		}
+	}
+	return true
+}
+
+fn write_tor_file(path string, content string, mode int) ! {
+	if (os.read_file(path) or { '' }) == content {
+		return
+	}
+	staged := '${path}.new-${os.getpid()}'
+	defer {
+		os.rm(staged) or {}
+	}
+	os.write_file(staged, content)!
+	os.chmod(staged, mode)!
+	os.rename(staged, path)!
+	os.chmod(path, mode)!
+}
+
+// tor_container_exists reports whether the cairn-tor container exists.
+fn tor_container_exists(cfg TorSyncConfig) bool {
+	if cfg.nerdctl_bin == '' || cfg.socket == '' {
+		return false
+	}
+	result := shell.run(.nerdctl_inspect, [cfg.nerdctl_bin, cfg.socket, 'cairn-tor']) or {
+		return false
+	}
+	return result.exit_code == 0
+}
+
+// tor_container_running reports whether the cairn-tor container is running.
+fn tor_container_running(cfg TorSyncConfig) bool {
+	if cfg.nerdctl_bin == '' || cfg.socket == '' {
+		return false
+	}
+	result := shell.run(.nerdctl_inspect, [cfg.nerdctl_bin, cfg.socket, 'cairn-tor']) or {
+		return false
+	}
+	if result.exit_code != 0 {
+		return false
+	}
+	return parse_tor_container_running(result.stdout)
+}
+
+// parse_tor_container_running reads State.Status from dockercompat inspect JSON.
+fn parse_tor_container_running(output string) bool {
+	containers := json2.decode[[]json2.Any](output, json2.DecoderOptions{}) or { return false }
+	if containers.len == 0 {
+		return false
+	}
+	state := (containers[0].as_map()['State'] or { json2.null }).as_map()
+	return (state['Status'] or { json2.Any('') }).str() == 'running'
+}
+
+fn remove_tor_container(cfg TorSyncConfig) {
+	if cfg.nerdctl_bin == '' || cfg.socket == '' {
+		return
+	}
+	shell.run(.nerdctl_rm, [cfg.nerdctl_bin, cfg.socket, 'cairn-tor']) or {}
+}
+
+fn run_tor_container(cfg TorSyncConfig) ! {
+	tor_dir := os.join_path(cfg.data_dir, 'tor')
+	result := shell.run(.nerdctl_tor_run, [
+		cfg.nerdctl_bin,
+		cfg.socket,
+		cfg.image,
+		tor_dir,
+		cfg.proxy_network,
+	])!
+	if result.exit_code != 0 {
+		return error('nerdctl run cairn-tor failed: ${result.stderr.trim_space()}')
+	}
+}

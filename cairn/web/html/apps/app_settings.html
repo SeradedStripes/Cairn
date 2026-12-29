@@ -20,7 +20,7 @@
 <div class="table-wrap">
 <table class="services">
 	<thead>
-		<tr><th></th><th>Service</th><th>Image</th><th>Rolling</th><th>HTTPS</th><th>HTTP</th><th>TCP</th><th>UDP</th></tr>
+		<tr><th></th><th>Service</th><th>Image</th><th>Rolling</th><th>HTTPS</th><th>HTTP</th><th>TCP</th><th>UDP</th><th>Tor</th></tr>
 	</thead>
 	<tbody>
 {{#services}}
@@ -33,14 +33,22 @@
 			<td>{{service_http}}</td>
 			<td>{{service_tcp}}</td>
 			<td>{{service_udp}}</td>
+			<td><span class="onion-hostname">{{service_tor}}</span></td>
 		</tr>
 		<tr class="service-edit-row">
-			<td colspan="8">
+			<td colspan="9">
 				<form class="service-settings" method="post" action="/apps/{{app_uid}}/services/{{service_uid}}/settings">
 					<h3>{{service_name}}</h3>
 					<div class="checkbox-row">
 						<label class="checkbox"><input type="checkbox" name="rolling" value="1" {{service_rolling_checked}}> Rolling release</label>
 						<label class="checkbox"><input type="checkbox" name="https" value="1" {{service_https_checked}}> HTTPS (LetsEncrypt)</label>
+					</div>
+					<div class="checkbox-row tor-row">
+						<label class="checkbox"><input type="checkbox" name="tor" value="1" {{service_tor_checked}}> Tor onion service</label>
+						<label class="tor-port-field">Tor port
+							<input type="number" name="tor_port" value="{{service_tor_port}}" min="1" max="65535" placeholder="25565">
+						</label>
+						<code class="meta onion-hostname">{{service_tor_hostname}}</code>
 					</div>
 					<div class="service-edit-grid">
 						<label>HTTP host

@@ -58,8 +58,17 @@ fn run() ! {
 	updater.reconcile_desired_state(&database, nerdctl) or {
 		eprintln('cairn reconcile: ${err}')
 	}
+	tor_sync := updater.TorSyncConfig{
+		enabled:       cfg.enabled('tor')
+		nerdctl_bin:   cfg.nerdctl_bin
+		socket:        cfg.containerd_socket
+		data_dir:      cfg.data_dir
+		image:         cfg.tor_image
+		proxy_network: cfg.proxy_network
+	}
 	go updater.run_app_with_transformer(&database, nerdctl, proxy_manager, cfg.updater_poll_seconds)
 	go updater.run_traefik_sync(&database, traefik_sync, cfg.updater_poll_seconds)
+	go updater.run_tor_sync(&database, nerdctl, tor_sync, cfg.updater_poll_seconds)
 	go updater.run_network_collector(&database, nerdctl, cfg.updater_poll_seconds)
 	if cfg.enabled('self_update') && cfg.self_update_manifest_url != '' {
 		go updater.run_self(cfg.self_update_manifest_url, cfg.self_update_poll_seconds)

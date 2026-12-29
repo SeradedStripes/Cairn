@@ -82,6 +82,26 @@ fn test_routes_non_rolling_without_routes_is_empty() {
 	assert routes.tcp.len == 0 && routes.udp.len == 0
 }
 
+fn test_transform_tor_only_service_joins_proxy_network_without_candidate() {
+	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
+	service := db.Service{
+		uid:         'svc1'
+		app_uid:     'app1'
+		name:        'web'
+		tor_enabled: true
+		tor_port:    25565
+	}
+	transformed := manager.transform(compose_source, db.App{
+		uid: 'app1'
+	}, service, db.Deployment{ uid: 'dep1' })!
+	doc := yaml.parse_text(transformed)!
+	labels := doc.value('services.web.labels').as_map()
+	assert doc.value('services.web.container_name') is yaml.Null
+	assert (labels['io.cairn.service'] or { yaml.null }).string() == 'svc1'
+	assert doc.value('services.web.networks.cairn_proxy_svc1') is yaml.Null
+	assert doc.value('networks.cairn_proxy_svc1.name').string() == 'cairn-traefik'
+}
+
 fn test_transform_preserves_non_rolling_compose() {
 	manager := new('/tmp/traefik-dynamic', 'cairn-traefik', true)
 	service := db.Service{

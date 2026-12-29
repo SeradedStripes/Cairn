@@ -106,7 +106,15 @@ pub fn (mut s Store) update_app_env(_uid string, _env string) ! {
 	return error('dev UI store is read-only')
 }
 
-pub fn (mut s Store) update_service_settings(_uid string, _image string, _rolling bool, _http_host string, _http_port int, _tcp_routes string, _udp_routes string, _https_enabled bool) ! {
+pub fn (s Store) onion_identities() ![]db.OnionIdentity {
+	return []db.OnionIdentity{}
+}
+
+pub fn (mut s Store) ensure_onion_identity(_uid string) !db.OnionIdentity {
+	return error('dev UI store is read-only')
+}
+
+pub fn (mut s Store) update_service_settings(_uid string, _image string, _rolling bool, _http_host string, _http_port int, _tcp_routes string, _udp_routes string, _https_enabled bool, _tor_enabled bool, _tor_port int) ! {
 	return error('dev UI store is read-only')
 }
 

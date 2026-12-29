@@ -529,8 +529,8 @@ fn (c Client) write_compose_files(compose string, service db.Service, deployment
 	os.write_file(override_path, override)!
 	os.chmod(override_path, 0o600)!
 	// Always write the app .env, even when empty.
-	// Compose may reference it directly or via the transform injection,
-	// and a missing file fails the whole compose up.
+	// Compose may reference it directly or via the transform injection.
+	// A missing file fails the whole compose up.
 	env_path := os.join_path(app_dir, '.env')
 	os.write_file(env_path, deployment.env)!
 	os.chmod(env_path, 0o600)!
@@ -538,7 +538,7 @@ fn (c Client) write_compose_files(compose string, service db.Service, deployment
 }
 
 // service_proxy_ip returns the service container address on the Traefik network.
-fn (c Client) service_proxy_ip(service db.Service) !string {
+pub fn (c Client) service_proxy_ip(service db.Service) !string {
 	ids := c.service_container_ids(service.uid)!
 	if ids.len == 0 {
 		return error('no container found for service ${service.name}')
@@ -551,7 +551,7 @@ fn (c Client) service_proxy_ip(service db.Service) !string {
 	return state.proxy_ip_matching(c.proxy_network, c.network_id(c.proxy_network), ids[0])
 }
 
-fn (c Client) service_container_ids(service_uid string) ![]string {
+pub fn (c Client) service_container_ids(service_uid string) ![]string {
 	result := shell.run(.nerdctl_service_containers, [c.nerdctl_bin, c.socket, service_uid])!
 	if result.exit_code != 0 {
 		return error('nerdctl service container lookup failed: ${result.stderr.trim_space()}')
@@ -678,7 +678,7 @@ fn collect_subnets(value json2.Any, found []string) []string {
 	return result
 }
 
-fn (c Client) ensure_network(name string, create bool) !bool {
+pub fn (c Client) ensure_network(name string, create bool) !bool {
 	result := shell.run(.nerdctl_network_inspect, [c.nerdctl_bin, c.socket, name])!
 	if result.exit_code == 0 {
 		return false
@@ -713,8 +713,8 @@ fn is_transient_deploy_error(output string) bool {
 }
 
 // verify_service_running confirms the service container stays up after compose up.
-// compose up --detach exits 0 even when the container starts and immediately exits,
-// so without this check a crash-looping service is recorded as a successful deploy.
+// Compose up --detach exits 0 even when the container starts and immediately exits.
+// Without this check a crash-looping service is recorded as a successful deploy.
 // On failure, the last log lines are included in the error.
 fn (c Client) verify_service_running(service db.Service, project string) ! {
 	deadline := time.now().add(5 * time.second)

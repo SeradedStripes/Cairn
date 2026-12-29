@@ -13,6 +13,19 @@ Early development, production usable for single-server deployments.
 - Deploy service images through the host's containerd and nerdctl.
 - Rolling updates for services through Traefik.
 - Traefik and app containers keep running independently of Cairn.
+- Optional Tor onion services per service, with persistent identities stored in the database.
+
+## Tor onion services
+
+- Enable Tor per service in app Settings and set the Tor port the service listens on.
+- The onion hostname is shown in the service Settings table and editor.
+- Cairn runs a `cairn-tor` container only while at least one service has Tor enabled.
+- Disabling Tor on the last service stops the Tor container.
+- The onion private key is stored in the database and is never regenerated for a service.
+- The same hostname therefore survives redeployments, restarts, and Cairn updates.
+- Database backups contain the onion private keys in plaintext.
+- Protect database backups like any other secret and restore them to recover an onion identity.
+- Hosts created before the `tor` flag existed must add `"tor": true` to the config flags to enable syncing.
 
 ## Install
 

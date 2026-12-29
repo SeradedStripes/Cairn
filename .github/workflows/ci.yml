@@ -99,6 +99,10 @@ jobs:
             image: ghcr.io/seradedstripes/cairn-traefik
             context: docker/traefik
             file: docker/traefik/Dockerfile
+          - name: tor
+            image: ghcr.io/seradedstripes/cairn-tor
+            context: docker/tor
+            file: docker/tor/Dockerfile
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -131,7 +135,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image metadata
-        if: ${{ matrix.name == 'cairn' || steps.traefik-changes.outputs.publish == 'true' }}
+        if: ${{ matrix.name == 'cairn' || matrix.name == 'tor' || steps.traefik-changes.outputs.publish == 'true' }}
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -140,7 +144,7 @@ jobs:
             type=ref,event=tag
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
       - name: Build and push ${{ matrix.name }} image
-        if: ${{ matrix.name == 'cairn' || steps.traefik-changes.outputs.publish == 'true' }}
+        if: ${{ matrix.name == 'cairn' || matrix.name == 'tor' || steps.traefik-changes.outputs.publish == 'true' }}
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
@@ -246,13 +250,15 @@ jobs:
           update_pid=$!
           docker buildx build --load --platform linux/amd64 -t cairn-traefik:ci -f docker/traefik/Dockerfile docker/traefik >"${RUNNER_TEMP}/ci-build-logs/traefik.log" 2>&1 &
           traefik_pid=$!
+          docker buildx build --load --platform linux/amd64 -t cairn-tor:ci -f docker/tor/Dockerfile docker/tor >"${RUNNER_TEMP}/ci-build-logs/tor.log" 2>&1 &
+          tor_pid=$!
           build_failed=0
-          for pid in "$pull_pid" "$cairn_pid" "$update_pid" "$traefik_pid"; do
+          for pid in "$pull_pid" "$cairn_pid" "$update_pid" "$traefik_pid" "$tor_pid"; do
             if ! wait "$pid"; then
               build_failed=1
             fi
           done
-          for log in pull cairn update traefik; do
+          for log in pull cairn update traefik tor; do
             echo "--- ${log} build log ---"
             cat "${RUNNER_TEMP}/ci-build-logs/${log}.log"
           done
@@ -260,7 +266,7 @@ jobs:
             echo 'cairn integration: an image build or pull failed' >&2
             exit 1
           fi
-          docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn:update-ci cairn-traefik:ci nginx:alpine
+          docker save -o "${RUNNER_TEMP}/cairn-images.tar" cairn:ci cairn:update-ci cairn-traefik:ci cairn-tor:ci nginx:alpine
           sudo nerdctl --address /run/containerd/containerd.sock load -i "${RUNNER_TEMP}/cairn-images.tar"
       - name: First-install and rolling-deploy smoke test
         env:
@@ -272,6 +278,7 @@ jobs:
           CAIRN_UPDATE_IMAGE: cairn:update-ci
           CAIRN_UPDATE_PULL_POLICY: never
           TRAEFIK_IMAGE: cairn-traefik:ci
+          CAIRN_TOR_IMAGE: cairn-tor:ci
           CAIRN_PULL_POLICY: never
           CAIRN_WEB_PORT: "18081"
           TRAEFIK_HTTP_PORT: "18080"
@@ -288,6 +295,7 @@ jobs:
             CAIRN_UPDATE_IMAGE="$CAIRN_UPDATE_IMAGE" \
             CAIRN_UPDATE_PULL_POLICY="$CAIRN_UPDATE_PULL_POLICY" \
             TRAEFIK_IMAGE="$TRAEFIK_IMAGE" \
+            CAIRN_TOR_IMAGE="$CAIRN_TOR_IMAGE" \
             CAIRN_PULL_POLICY="$CAIRN_PULL_POLICY" \
             CAIRN_WEB_PORT="$CAIRN_WEB_PORT" \
             TRAEFIK_HTTP_PORT="$TRAEFIK_HTTP_PORT" \
@@ -300,6 +308,7 @@ jobs:
           sudo nerdctl --address /run/containerd/containerd.sock ps -a || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn-traefik || true
+          sudo nerdctl --address /run/containerd/containerd.sock logs cairn-tor || true
           sudo nerdctl --address /run/containerd/containerd.sock logs cairn-update-runner || true
           sudo nerdctl --address /run/containerd/containerd.sock inspect cairn || true
           sudo nerdctl --address /run/containerd/containerd.sock inspect cairn-update-runner || true

@@ -50,6 +50,8 @@ pub:
 	tcp_routes    string
 	udp_routes    string
 	https         bool
+	tor_enabled   bool
+	tor_port      int
 }
 
 pub struct Deployment {
@@ -173,8 +175,8 @@ pub fn (mut c Client) update_app_env(uid string, env string) ! {
 	expect_one_affected(results, 'update app env')!
 }
 
-pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool) ! {
-	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, https = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
+pub fn (mut c Client) update_service_settings(uid string, image string, rolling bool, http_host string, http_port int, tcp_routes string, udp_routes string, https_enabled bool, tor_enabled bool, tor_port int) ! {
+	results := c.execute("UPDATE services SET image = ?, rolling = ?, http_host = ?, http_port = ?, tcp_routes = ?, udp_routes = ?, https = ?, tor_enabled = ?, tor_port = ?, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE uid = ?",
 		[
 			Param(image),
 			Param(rolling),
@@ -183,6 +185,8 @@ pub fn (mut c Client) update_service_settings(uid string, image string, rolling 
 			Param(tcp_routes),
 			Param(udp_routes),
 			Param(https_enabled),
+			Param(tor_enabled),
+			Param(tor_port),
 			Param(uid),
 		])!
 	expect_one_affected(results, 'update service')!
@@ -198,7 +202,7 @@ pub fn (mut c Client) set_service_desired_state(uid string, desired_state string
 }
 
 pub fn (c Client) service_by_uid(uid string) !Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https, tor_enabled, tor_port
 		FROM services WHERE uid = ?',
 		[Param(uid)])!
 	if rows.values.len == 0 {
@@ -208,7 +212,7 @@ pub fn (c Client) service_by_uid(uid string) !Service {
 }
 
 pub fn (c Client) services(app_uid string) ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https, tor_enabled, tor_port
 		FROM services WHERE app_uid = ? ORDER BY name',
 		[Param(app_uid)])!
 	mut services := []Service{cap: rows.values.len}
@@ -219,7 +223,7 @@ pub fn (c Client) services(app_uid string) ![]Service {
 }
 
 pub fn (c Client) all_services() ![]Service {
-	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https
+	rows := c.query('SELECT uid, app_uid, name, image, rolling, desired_state, created_at, updated_at, http_host, http_port, tcp_routes, udp_routes, https, tor_enabled, tor_port
 		FROM services ORDER BY app_uid, name',
 		[])!
 	mut services := []Service{cap: rows.values.len}
@@ -338,8 +342,8 @@ fn app_from_row(row []json2.Any) !App {
 }
 
 fn service_from_row(row []json2.Any) !Service {
-	if row.len != 13 {
-		return error('service row has ${row.len} columns, expected 13')
+	if row.len != 15 {
+		return error('service row has ${row.len} columns, expected 15')
 	}
 	return Service{
 		uid:           text(row[0])
@@ -355,6 +359,8 @@ fn service_from_row(row []json2.Any) !Service {
 		tcp_routes:    text(row[10])
 		udp_routes:    text(row[11])
 		https:         row[12].int() != 0
+		tor_enabled:   row[13].int() != 0
+		tor_port:      row[14].int()
 	}
 }
 

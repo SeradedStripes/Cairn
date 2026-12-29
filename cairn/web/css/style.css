@@ -705,6 +705,22 @@ td form {
 	display: table-row;
 }
 
+.tor-port-field {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+}
+
+.tor-port-field input {
+	width: 7rem;
+}
+
+.onion-hostname {
+	overflow-wrap: anywhere;
+	font-size: 0.85rem;
+}
+
 .service-edit-grid {
 	display: grid;
 	grid-template-columns: 2fr 1fr 1fr 1fr;
