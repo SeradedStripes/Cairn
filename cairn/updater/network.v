@@ -22,7 +22,7 @@ pub fn run_network_collector(store &db.Client, nerdctl containerd.Client, poll_s
 	if interval < network_collector_interval {
 		interval = network_collector_interval
 	}
-	mut previous := map[string]NetworkCounters{}
+	mut previous := load_network_baselines(store)
 	mut resource_state := ResourceCollectorState{
 		previous_cpu: map[string]u64{}
 	}
@@ -100,6 +100,7 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 			tx_by_scope['svc:${service.uid}'] = u64(0)
 		}
 	}
+	mut pending := map[string]NetworkCounters{}
 	for container in nerdctl.container_network_counters()! {
 		name := container.name.trim_left('/')
 		// Host-shared containers all expose the host NIC counters.
@@ -107,7 +108,8 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 		if container.hostshared {
 			continue
 		}
-		drx, dtx := counter_delta(mut previous, 'ctr:${name}', container.rx_bytes, container.tx_bytes)
+		drx, dtx := counter_delta(previous, mut pending, 'ctr:${name}', container.rx_bytes,
+			container.tx_bytes)
 		if name in ['cairn', 'cairn-traefik', 'cairn-traefik-next', 'cairn-update-runner'] {
 			rx_by_scope['cairn'] = (rx_by_scope['cairn'] or { u64(0) }) + drx
 			tx_by_scope['cairn'] = (tx_by_scope['cairn'] or { u64(0) }) + dtx
@@ -131,7 +133,8 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 		}
 	}
 	for iface in nerdctl.system_interface_counters()! {
-		drx, dtx := counter_delta(mut previous, 'sys:${iface.name}', iface.rx_bytes, iface.tx_bytes)
+		drx, dtx := counter_delta(previous, mut pending, 'sys:${iface.name}', iface.rx_bytes,
+			iface.tx_bytes)
 		rx_by_scope['system'] = (rx_by_scope['system'] or { u64(0) }) + drx
 		tx_by_scope['system'] = (tx_by_scope['system'] or { u64(0) }) + dtx
 	}
@@ -147,17 +150,62 @@ fn collect_network_once(store &db.Client, nerdctl containerd.Client, mut previou
 		}
 	}
 	store.record_network_samples(samples)!
+	// Commit baselines only after the samples are stored.
+	// A failed record must not discard this interval's traffic.
+	for key, counters in pending {
+		previous[key] = counters
+	}
+	store.set_setting('network_counter_baselines', serialize_network_baselines(previous))!
 }
 
-fn counter_delta(mut previous map[string]NetworkCounters, key string, rx u64, tx u64) (u64, u64) {
+// counter_delta computes an interval delta and stages the new baseline in pending.
+// Decreasing counters are treated as resets and rebaselined without traffic.
+fn counter_delta(previous map[string]NetworkCounters, mut pending map[string]NetworkCounters, key string, rx u64, tx u64) (u64, u64) {
+	pending[key] = NetworkCounters{ rx: rx, tx: tx }
 	old := previous[key] or {
-		previous[key] = NetworkCounters{ rx: rx, tx: tx }
 		return u64(0), u64(0)
 	}
-	previous[key] = NetworkCounters{ rx: rx, tx: tx }
 	drx := if rx >= old.rx { rx - old.rx } else { u64(0) }
 	dtx := if tx >= old.tx { tx - old.tx } else { u64(0) }
 	return drx, dtx
+}
+
+const baselines_setting_key = 'network_counter_baselines'
+
+// load_network_baselines reads persisted counter baselines from the store.
+// Missing or malformed values yield an empty baseline set.
+fn load_network_baselines(store &db.Client) map[string]NetworkCounters {
+	return parse_network_baselines(store.get_setting(baselines_setting_key) or { '' })
+}
+
+// serialize_network_baselines renders baselines as sorted key rx tx lines.
+fn serialize_network_baselines(baselines map[string]NetworkCounters) string {
+	mut keys := baselines.keys()
+	keys.sort()
+	mut lines := []string{cap: keys.len}
+	for key in keys {
+		counters := baselines[key]
+		lines << '${key} ${counters.rx} ${counters.tx}'
+	}
+	return lines.join('\n')
+}
+
+// parse_network_baselines parses serialized baselines, skipping malformed lines.
+fn parse_network_baselines(content string) map[string]NetworkCounters {
+	mut baselines := map[string]NetworkCounters{}
+	for line in content.split_into_lines() {
+		fields := line.trim_space().split(' ').filter(it != '')
+		if fields.len != 3 {
+			continue
+		}
+		rx := fields[1].u64()
+		tx := fields[2].u64()
+		if fields[1] != rx.str() || fields[2] != tx.str() {
+			continue
+		}
+		baselines[fields[0]] = NetworkCounters{ rx: rx, tx: tx }
+	}
+	return baselines
 }
 
 fn rollup_network(store &db.Client, now i64) ! {
