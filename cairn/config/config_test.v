@@ -22,6 +22,51 @@ fn test_load_applies_file_and_env() {
 	assert !cfg.enabled('missing')
 }
 
+fn test_load_fills_missing_flags_and_rewrites_file() {
+	path := os.join_path(os.temp_dir(), 'cairn-config-fill-test-${os.getpid()}.json')
+	os.write_file(path,
+		'{"containerd_socket":"/tmp/from-file.sock","flags":{"auth":false,"proxy":true}}')!
+	defer {
+		os.rm(path) or {}
+	}
+	old_config := os.getenv('CAIRN_CONFIG')
+	defer {
+		restore_env('CAIRN_CONFIG', old_config)
+	}
+	os.setenv('CAIRN_CONFIG', path, true)
+	cfg := load()!
+	assert cfg.containerd_socket == '/tmp/from-file.sock'
+	assert !cfg.enabled('auth')
+	assert cfg.enabled('proxy')
+	assert cfg.enabled('tor')
+	assert !cfg.enabled('self_update')
+	rewritten := os.read_file(path)!
+	assert rewritten.contains('"tor":true')
+	assert rewritten.contains('"self_update":false')
+	assert rewritten.contains('"/tmp/from-file.sock"')
+}
+
+fn test_load_readonly_config_uses_defaults_in_memory() {
+	dir := os.join_path(os.temp_dir(), 'cairn-config-readonly-test-${os.getpid()}')
+	os.rmdir_all(dir) or {}
+	os.mkdir_all(dir)!
+	path := os.join_path(dir, 'config.json')
+	os.write_file(path, '{"flags":{"proxy":true}}')!
+	defer {
+		os.chmod(dir, 0o755) or {}
+		os.rmdir_all(dir) or {}
+	}
+	old_config := os.getenv('CAIRN_CONFIG')
+	defer {
+		restore_env('CAIRN_CONFIG', old_config)
+	}
+	os.setenv('CAIRN_CONFIG', path, true)
+	os.chmod(dir, 0o555)!
+	cfg := load()!
+	assert cfg.enabled('tor')
+	assert cfg.enabled('proxy')
+}
+
 fn test_missing_explicit_config_is_error() {
 	path := os.join_path(os.temp_dir(), 'cairn-config-missing-${os.getpid()}.json')
 	old_config := os.getenv('CAIRN_CONFIG')

@@ -27,7 +27,6 @@ services:
       - type: bind
         source: ${CAIRN_CONFIG}
         target: /etc/cairn/config.json
-        read_only: true
       - type: bind
         source: ${CAIRN_COMPOSE_FILE}
         target: /etc/cairn/compose.yaml

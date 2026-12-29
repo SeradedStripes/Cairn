@@ -25,7 +25,7 @@ Early development, production usable for single-server deployments.
 - The same hostname therefore survives redeployments, restarts, and Cairn updates.
 - Database backups contain the onion private keys in plaintext.
 - Protect database backups like any other secret and restore them to recover an onion identity.
-- Hosts created before the `tor` flag existed must add `"tor": true` to the config flags to enable syncing.
+- Cairn adds missing config keys with their defaults on startup, so existing installs gain new options without reinstalling.
 
 ## Install
 

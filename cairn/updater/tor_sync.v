@@ -94,8 +94,9 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 		return
 	}
 	// Ensure every replacement prerequisite succeeds before touching the live config.
-	// A failed network ensure must leave the previous torrc and container untouched.
+	// A failed prerequisite must leave the previous torrc and container untouched.
 	nerdctl.ensure_network(cfg.proxy_network, true)!
+	ensure_tor_image(cfg)!
 	write_tor_file(torrc_path, content, 0o644)!
 	remove_tor_container(cfg)
 	run_tor_container(cfg) or {
@@ -188,6 +189,21 @@ fn remove_tor_container(cfg TorSyncConfig) {
 		return
 	}
 	shell.run(.nerdctl_rm, [cfg.nerdctl_bin, cfg.socket, 'cairn-tor']) or {}
+}
+
+// ensure_tor_image pulls the Tor image only when it is not present locally.
+fn ensure_tor_image(cfg TorSyncConfig) ! {
+	if cfg.image == '' {
+		return error('Tor image is not configured')
+	}
+	present := shell.run(.nerdctl_image_exists, [cfg.nerdctl_bin, cfg.socket, cfg.image])!
+	if present.exit_code == 0 {
+		return
+	}
+	pulled := shell.run(.nerdctl_pull, [cfg.nerdctl_bin, cfg.socket, cfg.image])!
+	if pulled.exit_code != 0 {
+		return error('nerdctl pull failed for ${cfg.image}: ${pulled.stderr.trim_space()}')
+	}
 }
 
 fn run_tor_container(cfg TorSyncConfig) ! {

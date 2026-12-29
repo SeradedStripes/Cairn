@@ -18,6 +18,7 @@ pub enum Script {
 	nerdctl_mount
 	nerdctl_umount
 	nerdctl_tor_run
+	nerdctl_image_exists
 	nerdctl_compose_up
 	nerdctl_compose_stop
 	nerdctl_compose_restart
@@ -73,6 +74,7 @@ fn source(script Script) string {
 		.nerdctl_mount { $embed_file('scripts/nerdctl_mount.sh').to_string() }
 		.nerdctl_umount { $embed_file('scripts/nerdctl_umount.sh').to_string() }
 		.nerdctl_tor_run { $embed_file('scripts/nerdctl_tor_run.sh').to_string() }
+		.nerdctl_image_exists { $embed_file('scripts/nerdctl_image_exists.sh').to_string() }
 		.nerdctl_compose_up { $embed_file('scripts/nerdctl_compose_up.sh').to_string() }
 		.nerdctl_compose_stop { $embed_file('scripts/nerdctl_compose_stop.sh').to_string() }
 		.nerdctl_compose_restart { $embed_file('scripts/nerdctl_compose_restart.sh').to_string() }
