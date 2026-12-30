@@ -103,6 +103,22 @@ fn test_onion_hostname_from_rfc8032_vector() {
 	assert hex.encode(pubkey, hex.EncodeParams{}) == 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'
 }
 
+fn test_onion_tor_key_files_from_rfc8032_vector() {
+	seed := hex.decode('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60')!
+	private_key := ed25519.new_key_from_seed(seed)
+	encoded := 'ED25519-V3:' + base64.encode(private_key)
+	secret_file := onion_secret_key_file(encoded)!
+	assert secret_file.len == 96
+	assert secret_file[..29].bytestr() == '== ed25519v1-secret: type0 =='
+	assert secret_file[29] == 0 && secret_file[30] == 0 && secret_file[31] == 0
+	assert hex.encode(secret_file[32..], hex.EncodeParams{}) == '307c83864f2833cb427a2ef1c00a013cfdff2768d980c0a3a520f006904de94f9b4f0afe280b746a778684e75442502057b7473a03f08f96f5a38e9287e01f8f'
+	public_file := onion_public_key_file(encoded)!
+	assert public_file.len == 64
+	assert public_file[..29].bytestr() == '== ed25519v1-public: type0 =='
+	assert public_file[29] == 0 && public_file[30] == 0 && public_file[31] == 0
+	assert hex.encode(public_file[32..], hex.EncodeParams{}) == 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'
+}
+
 fn test_generated_onion_identity_round_trips() {
 	identity := generate_onion_identity('svc1')!
 	assert identity.service_uid == 'svc1'

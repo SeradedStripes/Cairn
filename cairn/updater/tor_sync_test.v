@@ -1,5 +1,29 @@
 module updater
 
+import os
+import time
+
+fn test_write_tor_bytes_preserves_binary_and_reports_change() {
+	dir := os.join_path(os.temp_dir(), 'cairn-tor-bytes-test-${os.getpid()}-${time.now().unix_nano()}')
+	os.mkdir_all(dir)!
+	defer {
+		os.rmdir_all(dir) or {}
+	}
+	path := os.join_path(dir, 'hs_ed25519_secret_key')
+	mut content := '== ed25519v1-secret: type0 =='.bytes()
+	content << u8(0)
+	content << u8(0)
+	content << u8(0)
+	content << u8(0)
+	content << u8(255)
+	assert write_tor_bytes(path, content, 0o600)!
+	assert os.read_bytes(path)! == content
+	assert !write_tor_bytes(path, content, 0o600)!
+	content << u8(1)
+	assert write_tor_bytes(path, content, 0o600)!
+	assert os.read_bytes(path)! == content
+}
+
 fn test_render_torrc_includes_hidden_services() {
 	content := render_torrc([
 		TorTarget{

@@ -77,14 +77,25 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 	os.mkdir_all(data_dir, mode: 0o700)!
 	os.chmod(tor_dir, 0o700)!
 	os.chmod(data_dir, 0o700)!
+	mut keys_changed := false
 	for target in targets {
 		service_dir := os.join_path(data_dir, target.service_uid)
 		os.mkdir_all(service_dir, mode: 0o700)!
 		os.chmod(service_dir, 0o700)!
 		chown_to_dir_owner(service_dir, data_dir)
-		private_key_path := os.join_path(service_dir, 'private_key')
-		write_tor_file(private_key_path, target.identity.private_key + '\n', 0o600)!
-		chown_to_dir_owner(private_key_path, data_dir)
+		os.rm(os.join_path(service_dir, 'private_key')) or {}
+		secret_key_path := os.join_path(service_dir, 'hs_ed25519_secret_key')
+		if write_tor_bytes(secret_key_path, db.onion_secret_key_file(target.identity.private_key)!,
+			0o600)! {
+			keys_changed = true
+		}
+		chown_to_dir_owner(secret_key_path, data_dir)
+		public_key_path := os.join_path(service_dir, 'hs_ed25519_public_key')
+		if write_tor_bytes(public_key_path, db.onion_public_key_file(target.identity.private_key)!,
+			0o600)! {
+			keys_changed = true
+		}
+		chown_to_dir_owner(public_key_path, data_dir)
 		hostname_path := os.join_path(service_dir, 'hostname')
 		write_tor_file(hostname_path, target.identity.hostname + '\n', 0o600)!
 		chown_to_dir_owner(hostname_path, data_dir)
@@ -93,7 +104,7 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 	torrc_path := os.join_path(tor_dir, 'torrc')
 	current := os.read_file(torrc_path) or { '' }
 	running := tor_container_running(cfg)
-	if current == content && running {
+	if current == content && running && !keys_changed {
 		return
 	}
 	// Ensure every replacement prerequisite succeeds before touching the live config.
@@ -151,6 +162,24 @@ fn write_tor_file(path string, content string, mode int) ! {
 	os.chmod(staged, mode)!
 	os.rename(staged, path)!
 	os.chmod(path, mode)!
+}
+
+// write_tor_bytes writes binary Tor key files atomically and reports whether the content changed.
+fn write_tor_bytes(path string, content []u8, mode int) !bool {
+	existing := os.read_bytes(path) or { []u8{} }
+	if existing == content {
+		os.chmod(path, mode)!
+		return false
+	}
+	staged := '${path}.new-${os.getpid()}'
+	defer {
+		os.rm(staged) or {}
+	}
+	os.write_file_array(staged, content)!
+	os.chmod(staged, mode)!
+	os.rename(staged, path)!
+	os.chmod(path, mode)!
+	return true
 }
 
 fn chown_to_dir_owner(path string, dir string) {

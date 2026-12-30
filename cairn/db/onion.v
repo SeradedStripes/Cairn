@@ -2,6 +2,7 @@ module db
 
 import crypto.ed25519
 import crypto.sha3
+import crypto.sha512
 import encoding.base32
 import encoding.base64
 import x.json2
@@ -24,14 +25,46 @@ pub fn onion_hostname(private_key string) !string {
 
 // onion_public_key extracts the public key half of a stored private key.
 pub fn onion_public_key(private_key string) ![]u8 {
+	secret := decoded_onion_secret(private_key)!
+	mut pubkey := []u8{len: ed25519.public_key_size}
+	copy(mut pubkey, secret[ed25519.seed_size..])
+	return pubkey
+}
+
+// decoded_onion_secret decodes a stored Tor private key into its seed and public key halves.
+fn decoded_onion_secret(private_key string) ![]u8 {
 	encoded := private_key.trim_space()
 	if !encoded.starts_with('ED25519-V3:') {
 		return error('onion private key has no ED25519-V3 prefix')
 	}
-	secret := decode_onion_secret(encoded['ED25519-V3:'.len..])!
-	mut pubkey := []u8{len: ed25519.public_key_size}
-	copy(mut pubkey, secret[ed25519.seed_size..])
-	return pubkey
+	return decode_onion_secret(encoded['ED25519-V3:'.len..])!
+}
+
+// onion_secret_key_file renders a stored private key in Tor's hs_ed25519_secret_key file format.
+// The file holds the expanded secret derived from the stored seed.
+pub fn onion_secret_key_file(private_key string) ![]u8 {
+	secret := decoded_onion_secret(private_key)!
+	mut expanded := sha512.sum512(secret[..ed25519.seed_size])
+	expanded[0] &= 248
+	expanded[31] &= 63
+	expanded[31] |= 64
+	mut content := '== ed25519v1-secret: type0 =='.bytes()
+	content << u8(0)
+	content << u8(0)
+	content << u8(0)
+	content << expanded
+	return content
+}
+
+// onion_public_key_file renders a stored private key in Tor's hs_ed25519_public_key file format.
+pub fn onion_public_key_file(private_key string) ![]u8 {
+	pubkey := onion_public_key(private_key)!
+	mut content := '== ed25519v1-public: type0 =='.bytes()
+	content << u8(0)
+	content << u8(0)
+	content << u8(0)
+	content << pubkey
+	return content
 }
 
 // decode_onion_secret decodes a Tor private key payload.
