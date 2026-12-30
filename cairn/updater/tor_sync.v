@@ -81,10 +81,13 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 		service_dir := os.join_path(data_dir, target.service_uid)
 		os.mkdir_all(service_dir, mode: 0o700)!
 		os.chmod(service_dir, 0o700)!
-		write_tor_file(os.join_path(service_dir, 'private_key'), target.identity.private_key + '\n',
-			0o600)!
-		write_tor_file(os.join_path(service_dir, 'hostname'), target.identity.hostname + '\n',
-			0o600)!
+		chown_to_dir_owner(service_dir, data_dir)
+		private_key_path := os.join_path(service_dir, 'private_key')
+		write_tor_file(private_key_path, target.identity.private_key + '\n', 0o600)!
+		chown_to_dir_owner(private_key_path, data_dir)
+		hostname_path := os.join_path(service_dir, 'hostname')
+		write_tor_file(hostname_path, target.identity.hostname + '\n', 0o600)!
+		chown_to_dir_owner(hostname_path, data_dir)
 	}
 	content := render_torrc(targets, traefik_ip)
 	torrc_path := os.join_path(tor_dir, 'torrc')
@@ -97,6 +100,7 @@ fn sync_tor_once(store &db.Client, nerdctl containerd.Client, cfg TorSyncConfig)
 	// A failed prerequisite must leave the previous torrc and container untouched.
 	ensure_tor_image(cfg)!
 	write_tor_file(torrc_path, content, 0o644)!
+	chown_to_dir_owner(torrc_path, data_dir)
 	remove_tor_container(cfg)
 	run_tor_container(cfg) or {
 		// Restore the previous torrc and restart Tor from it on a best-effort basis.
@@ -136,6 +140,7 @@ fn valid_tor_target_ip(ip string) bool {
 
 fn write_tor_file(path string, content string, mode int) ! {
 	if (os.read_file(path) or { '' }) == content {
+		os.chmod(path, mode)!
 		return
 	}
 	staged := '${path}.new-${os.getpid()}'
@@ -146,6 +151,11 @@ fn write_tor_file(path string, content string, mode int) ! {
 	os.chmod(staged, mode)!
 	os.rename(staged, path)!
 	os.chmod(path, mode)!
+}
+
+fn chown_to_dir_owner(path string, dir string) {
+	info := os.stat(dir) or { return }
+	os.chown(path, int(info.uid), int(info.gid)) or {}
 }
 
 // tor_container_exists reports whether the cairn-tor container exists.
